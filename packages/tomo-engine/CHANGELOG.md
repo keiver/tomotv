@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.1
+
+- Link-probe rate tests use scripted deliveries and timestamps, with separate checks for session result forwarding and real HTTP requests. The probe runner and URLSession configuration are injectable; production defaults retain the existing behavior.
+
 ## 1.8.0
 
 ### Copied files (issue 115)

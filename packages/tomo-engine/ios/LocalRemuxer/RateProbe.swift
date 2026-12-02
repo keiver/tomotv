@@ -22,15 +22,15 @@ final class RateProbe: NSObject, URLSessionDataDelegate {
     /// reads into the next one's range before the budget ends; the wire carries those bytes all the same.
     static let connectionStride: Int64 = 8 << 20
 
-    private let request: URLRequest
-    private let budget: Double
-    private let firstByteWithin: Double
+    let request: URLRequest
+    let budget: Double
+    let firstByteWithin: Double
     /// Asks again when a body ends first: a fixed-size test body can be shorter than the budget.
     private let repeats: Bool
-    private let connections: Int
-    private let beside: () -> Int64
-    private let settled: ((RateMeter.Reading) -> Bool)?
-    private let settleAfter: Double
+    let connections: Int
+    let beside: () -> Int64
+    let settled: ((RateMeter.Reading) -> Bool)?
+    let settleAfter: Double
     private let clock: () -> Double
     private let done = DispatchSemaphore(value: 0)
     private let lock = NSLock()
@@ -59,8 +59,7 @@ final class RateProbe: NSObject, URLSessionDataDelegate {
     }
 
     /// Blocks until the probe has its answer. A nil reading means nothing flowed.
-    func run() -> Outcome {
-        let configuration = URLSessionConfiguration.ephemeral
+    func run(configuration: URLSessionConfiguration = .ephemeral) -> Outcome {
         configuration.urlCache = nil
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpMaximumConnectionsPerHost = connections
