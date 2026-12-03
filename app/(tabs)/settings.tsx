@@ -185,7 +185,14 @@ function SettingsScreen() {
     router.push("/connect/servers");
   };
 
-  if (screenState === "NOT_CONNECTED") return <WhoIsWatchingScreen title={t("tab.settings")} onConnected={handleConnected} />;
+  if (screenState === "NOT_CONNECTED") {
+    return (
+      <WhoIsWatchingScreen title={t("tab.settings")} onConnected={handleConnected}>
+        <UiSection signedIn={false} />
+        <PlaybackSection signedIn={false} />
+      </WhoIsWatchingScreen>
+    );
+  }
 
   if (screenState === "LOADING") {
     return (

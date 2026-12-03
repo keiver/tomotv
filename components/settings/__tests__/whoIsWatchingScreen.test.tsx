@@ -153,4 +153,20 @@ describe("WhoIsWatchingScreen", () => {
     cells(renderer)[1].onPress();
     expect(mockPush).toHaveBeenCalledWith("/connect/servers");
   });
+
+  it("draws the sections it is given", async () => {
+    mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [], accountsByServer: {} });
+    function Section() {
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <WhoIsWatchingScreen>
+          <Section />
+        </WhoIsWatchingScreen>,
+      );
+    });
+    expect(renderer.root.findAllByType(Section)).toHaveLength(1);
+  });
 });

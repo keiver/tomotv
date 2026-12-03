@@ -5,14 +5,16 @@ import { serverHost } from "@/components/settings/NotConnectedSection";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useFinishLogin } from "@/hooks/useFinishLogin";
+import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useSelectSavedServer } from "@/hooks/useSelectSavedServer";
 import { t } from "@/services/i18n";
 import { connectToDemoServer, getSavedServersWithAccounts, isAddressTitle } from "@/services/jellyfinApi";
 import { SavedAccount, SavedServer } from "@/types/jellyfin";
+import { avatarSeed } from "@/utils/avatarSvg";
 import { logger } from "@/utils/logger";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useState } from "react";
-import { Alert, Platform, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -27,6 +29,8 @@ interface WhoIsWatchingScreenProps {
   title?: string;
   /** Runs after the demo server logs in. */
   onConnected?: () => void | Promise<void>;
+  /** Phone and pad: sections drawn under the faces, in a scroll. */
+  children?: React.ReactNode;
 }
 
 /** One saved sign-in on the screen. */
@@ -44,9 +48,10 @@ export function sortedPeople(servers: SavedServer[], accountsByServer: Record<st
  * Who's watching: the saved accounts as faces, a Demo face while none is saved, and Add Account.
  * The logged-out screen, as the root route and inside a tab that stays for its downloads.
  */
-export function WhoIsWatchingScreen({ title, onConnected }: WhoIsWatchingScreenProps) {
+export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatchingScreenProps) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const miniPlayerInset = useMiniPlayerInset();
   const finishLogin = useFinishLogin();
   const { continueAs, accountOptions, activatingServerId, activatingUserId } = useSelectSavedServer(onConnected);
   const [people, setPeople] = useState<Person[] | null>(null);
@@ -82,37 +87,57 @@ export function WhoIsWatchingScreen({ title, onConnected }: WhoIsWatchingScreenP
   };
 
   const showTitle = !IS_TV && !!title;
+  const sections = !IS_TV && children != null;
+
+  const faces = (
+    <>
+      {showTitle && <Text style={settingsStyles.screenTitle}>{title}</Text>}
+      <View style={sections ? styles.top : styles.center}>
+        {people !== null ? (
+          <>
+            <Text style={styles.heading}>{t("connect.whoIsWatching")}</Text>
+            <View style={styles.row}>
+              {people.map(({ server, account }) => (
+                <AccountAvatar
+                  key={`${server.id}:${account.userId}`}
+                  size={FACE_SIZE}
+                  label={account.userName}
+                  seed={avatarSeed(account.userName, account.serverId)}
+                  sublabel={isAddressTitle(server.name) ? serverHost(server.name) : server.name}
+                  loading={activatingServerId === server.id && activatingUserId === account.userId}
+                  disabled={connectingDemo}
+                  onPress={() => continueAs(server, account)}
+                  onLongPress={() => accountOptions(server, account, reload)}
+                />
+              ))}
+              {people.length === 0 ? <AccountAvatar size={FACE_SIZE} label={t("connect.demoPerson")} sublabel="Tomo TV" loading={connectingDemo} onPress={() => void connectDemo()} /> : null}
+              <AccountAvatar size={FACE_SIZE} icon="add" label={t("connect.add")} sublabel={t("connect.account")} disabled={connectingDemo} onPress={() => router.push("/connect/servers")} />
+            </View>
+          </>
+        ) : null}
+      </View>
+    </>
+  );
 
   return (
     <View style={settingsStyles.screenContainer}>
       <AmbientBackground />
       <BrandCorners />
-      <View style={[styles.body, sideInsets(insets, pick(0, 24, 16)), !IS_TV && { paddingTop: insets.top + TAB_TITLE_TOP }]}>
-        {showTitle && <Text style={settingsStyles.screenTitle}>{title}</Text>}
-        <View style={styles.center}>
-          {people !== null ? (
-            <>
-              <Text style={styles.heading}>{t("connect.whoIsWatching")}</Text>
-              <View style={styles.row}>
-                {people.map(({ server, account }) => (
-                  <AccountAvatar
-                    key={`${server.id}:${account.userId}`}
-                    size={FACE_SIZE}
-                    label={account.userName}
-                    sublabel={isAddressTitle(server.name) ? serverHost(server.name) : server.name}
-                    loading={activatingServerId === server.id && activatingUserId === account.userId}
-                    disabled={connectingDemo}
-                    onPress={() => continueAs(server, account)}
-                    onLongPress={() => accountOptions(server, account, reload)}
-                  />
-                ))}
-                {people.length === 0 ? <AccountAvatar size={FACE_SIZE} label={t("connect.demoPerson")} sublabel="Tomo TV" loading={connectingDemo} onPress={() => void connectDemo()} /> : null}
-                <AccountAvatar size={FACE_SIZE} icon="add" label={t("connect.add")} sublabel={t("connect.account")} disabled={connectingDemo} onPress={() => router.push("/connect/servers")} />
-              </View>
-            </>
-          ) : null}
-        </View>
-      </View>
+      {sections ? (
+        // Laid out as the signed-in Settings scroll is.
+        <ScrollView
+          style={settingsStyles.scrollView}
+          contentContainerStyle={[settingsStyles.scrollContent, sideInsets(insets), { paddingBottom: settingsStyles.scrollContent.paddingBottom + miniPlayerInset }]}
+          contentInsetAdjustmentBehavior="automatic"
+          showsVerticalScrollIndicator={false}>
+          <View style={settingsStyles.contentContainer}>
+            {faces}
+            {children}
+          </View>
+        </ScrollView>
+      ) : (
+        <View style={[styles.body, sideInsets(insets, pick(0, 24, 16)), !IS_TV && { paddingTop: insets.top + TAB_TITLE_TOP, paddingBottom: miniPlayerInset }]}>{faces}</View>
+      )}
     </View>
   );
 }
@@ -127,6 +152,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingBottom: pick(96, 48, 32),
+  },
+  top: {
+    alignItems: "center",
+    paddingVertical: pick(48, 36, 28),
   },
   heading: {
     fontSize: pick(40, 30, 26),
