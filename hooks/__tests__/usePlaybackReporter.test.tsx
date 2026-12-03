@@ -22,7 +22,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   updateUserItemData: jest.fn().mockResolvedValue(undefined),
   markItemPlayed: jest.fn(),
 }));
-jest.mock("@/services/downloads/offlineProgress", () => ({ recordLocalPosition: jest.fn(), recordOfflinePosition: jest.fn() }));
+jest.mock("@/services/downloads/offlineProgress", () => ({ recordLocalPosition: jest.fn(), recordOfflinePosition: jest.fn(), clearOfflinePosition: jest.fn() }));
 
 import { reportPlaybackStart, reportPlaybackProgress, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
 
@@ -345,6 +345,38 @@ describe("usePlaybackReporter", () => {
       expect(recordOfflinePosition).toHaveBeenCalledWith("video-1", 0, true);
       act(() => renderer.unmount());
       await act(async () => {});
+    });
+
+    it("drops the position held for the server when a later save reaches it", async () => {
+      const { clearOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { clearOfflinePosition: jest.Mock };
+      clearOfflinePosition.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+      clearOfflinePosition.mockClear();
+      mockUserData.mockResolvedValue("ok");
+
+      act(() => renderer.unmount());
+      await act(async () => {});
+
+      expect(clearOfflinePosition).toHaveBeenCalledWith("video-1");
+    });
+
+    it("keeps the position held for the server while the server cannot be reached", async () => {
+      const { clearOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { clearOfflinePosition: jest.Mock };
+      clearOfflinePosition.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      mockUserData.mockResolvedValue("unreachable");
+      await tickPoll();
+
+      act(() => renderer.unmount());
+      await act(async () => {});
+
+      expect(clearOfflinePosition).not.toHaveBeenCalled();
+      mockUserData.mockResolvedValue(undefined);
     });
   });
 

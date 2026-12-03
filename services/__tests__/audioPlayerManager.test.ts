@@ -290,6 +290,18 @@ describe("audioPlayerManager", () => {
       held.mockRestore();
     });
 
+    it("drops the position held for the server when a skip's save reaches it", async () => {
+      const offline = jest.requireActual("../downloads/offlineProgress") as typeof import("../downloads/offlineProgress");
+      const cleared = jest.spyOn(offline, "clearOfflinePosition").mockImplementation(() => {});
+      await startAndOpenFirstTrack();
+
+      mockHandlers!.onTrackChanged({ index: 1, trackId: "b", previousIndex: 0, previousTrackId: "a", previousPosition: 42, natural: false });
+      await flush();
+
+      expect(cleared).toHaveBeenCalledWith("a");
+      cleared.mockRestore();
+    });
+
     it("manual skip: Stopped at the skip position, persists resume, no played mark", async () => {
       await startAndOpenFirstTrack();
 

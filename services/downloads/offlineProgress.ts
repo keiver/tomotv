@@ -20,6 +20,12 @@ export function recordOfflinePosition(itemId: string, positionTicks: number, pla
   patchEntry(itemId, { pendingProgress: { ticks: Math.round(positionTicks), played, at: Date.now() } });
 }
 
+/** The server took a newer position, so a held one would overwrite it at the next flush. */
+export function clearOfflinePosition(itemId: string): void {
+  if (!manifestEntry(itemId)?.pendingProgress) return;
+  patchEntry(itemId, { pendingProgress: undefined });
+}
+
 /**
  * Keep the stored payload's position current, whether or not the server took the write.
  *

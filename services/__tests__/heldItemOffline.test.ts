@@ -25,7 +25,7 @@ jest.mock("@/services/jellyfin/session", () => ({
 jest.mock("@/services/jellyfin/http", () => ({ fetchWithTimeout: (...args: unknown[]) => mockFetch(...args) }));
 
 import { fetchVideoDetails } from "@/services/jellyfin/items";
-import { recordLocalPosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { manifestEntry, putEntry, resetManifestCache } from "@/services/downloads/manifest";
 import { ensureItemDirectory, mediaFile } from "@/services/downloads/paths";
 import { fakeFs } from "./fakeFileSystem";
@@ -93,6 +93,16 @@ describe("a held item never waits on the server", () => {
     expect(entry?.item.UserData?.Played).toBe(true);
     // Nothing is owed to the server, so no replay is queued.
     expect(entry?.pendingProgress).toBeUndefined();
+  });
+
+  it("drops the position held for the server once the server took a newer one", () => {
+    seedReady(0);
+    recordOfflinePosition(ITEM, 0, true);
+    expect(manifestEntry(ITEM)?.pendingProgress).toBeDefined();
+
+    clearOfflinePosition(ITEM);
+
+    expect(manifestEntry(ITEM)?.pendingProgress).toBeUndefined();
   });
 
   it("stamps when a local position was saved", () => {

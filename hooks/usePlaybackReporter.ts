@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { AppState, AppStateStatus } from "react-native";
 import type { VideoRef } from "react-native-video";
 import { JELLYFIN_TIME, markItemPlayed, PlaybackReportBody, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
-import { recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { logger } from "@/utils/logger";
 
 const POLL_INTERVAL_MS = 8_000;
@@ -210,6 +210,7 @@ export function usePlaybackReporter({
       // A downloaded item can be playing with no server at all; hold the position for the
       // next foreground. An item the server answered 404 for is gone, so nothing is held.
       if (result === "unreachable") recordOfflinePosition(session.itemId, ticks, session.playedAtStart);
+      else clearOfflinePosition(session.itemId);
       return result !== "unreachable";
     },
     [durationRef],

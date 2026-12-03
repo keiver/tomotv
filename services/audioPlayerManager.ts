@@ -30,7 +30,7 @@ import { t } from "@/services/i18n";
 import { listenable } from "@/services/lyrics/listener";
 import { resolveLyrics } from "@/services/lyrics/pipeline";
 import { getUiPreferences, subscribeUiPreferences, updateUiPreferences } from "@/services/uiPreferences";
-import { recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import { probeEmit, probeFirstPlaying, probeProgress, setPlaybackProbeEnabled, sourceSummary } from "@/services/playbackProbe";
 import { setPlaybackHold } from "@/services/playbackHold";
@@ -488,6 +488,7 @@ class AudioPlayerManager {
     // foreground. An item the server answered 404 for is gone, so nothing is held.
     recordLocalPosition(session.itemId, ticks, session.playedAtStart);
     if (result === "unreachable") recordOfflinePosition(session.itemId, ticks, session.playedAtStart);
+    else clearOfflinePosition(session.itemId);
     return result !== "unreachable";
   }
 
