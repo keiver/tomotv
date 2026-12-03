@@ -51,12 +51,12 @@ function progressOf(video: JellyfinVideoItem, ticks = video.UserData?.PlaybackPo
 
 /**
  * The row's cards with the device's downloads folded in. With no resume list (null) the started,
- * unwatched downloads stand in, unless a row is already painted, which is kept (null back).
+ * unwatched downloads stand in, unless the server filled the row on screen, which is kept (null back).
  * With one, a download's position still waiting to sync replaces the server's.
  */
-export function localResumeCards(entries: DownloadEntry[], serverItems: JellyfinVideoItem[] | null, painted: number): ResumeItem[] | null {
+export function localResumeCards(entries: DownloadEntry[], serverItems: JellyfinVideoItem[] | null, serverRowShown: boolean): ResumeItem[] | null {
   if (serverItems === null) {
-    if (painted > 0) return null;
+    if (serverRowShown) return null;
     const started = entries.filter((entry) => entry.state === "ready" && !entry.item.UserData?.Played && (entry.item.UserData?.PlaybackPositionTicks ?? 0) > 0);
     return byLastPlayed(started.map((entry) => ({ video: entry.item, progressPercent: progressOf(entry.item) })));
   }
@@ -95,6 +95,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
 
   // The painted list, the card the viewer left through, and the pending focus claim's slot.
   const itemsRef = useRef<ResumeItem[]>([]);
+  const filledByServer = useRef(false);
   const anchorRef = useRef<FocusAnchor | null>(null);
   const [claimIndex, setClaimIndex] = useState<number | null>(null);
   const claimRef = useRef(false);
@@ -177,13 +178,17 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
         }
         if (superseded()) return;
         if (resumeItems === null) {
-          const local = localResumeCards(manifestEntries(), null, itemsRef.current.length);
-          if (local) show(local, true);
+          const local = localResumeCards(manifestEntries(), null, filledByServer.current && itemsRef.current.length > 0);
+          if (local) {
+            filledByServer.current = false;
+            show(local, true);
+          }
           return;
         }
         if (IS_TV) void syncShelfFrames(resumeItems);
 
-        const merged = localResumeCards(manifestEntries(), resumeItems, itemsRef.current.length) ?? [];
+        filledByServer.current = true;
+        const merged = localResumeCards(manifestEntries(), resumeItems, true) ?? [];
 
         // Paint the resume cards first, keeping the previous next-up cards in place so the row
         // doesn't flash while it re-resolves. A container that just became resumable drops its

@@ -27,23 +27,28 @@ describe("localResumeCards", () => {
   ];
 
   it("shows started downloads, newest first, when the resume list fails", () => {
-    const cards = localResumeCards(entries, null, 0);
+    const cards = localResumeCards(entries, null, false);
     expect(ids(cards)).toEqual(["newer", "older"]);
     expect(cards?.[0].progressPercent).toBe(0.5);
   });
 
-  it("keeps the painted row on a failure", () => {
-    expect(localResumeCards(entries, null, 3)).toBeNull();
+  it("keeps a row the server filled when a later fetch fails", () => {
+    expect(localResumeCards(entries, null, true)).toBeNull();
+  });
+
+  it("rebuilds a row filled from downloads when the fetch fails again, so a download just played shows", () => {
+    const played = [...entries, entry("justPlayed", { PlaybackPositionTicks: 300, LastPlayedDate: "2026-11-30T00:00:00Z" })];
+    expect(ids(localResumeCards(played, null, false))).toEqual(["justPlayed", "newer", "older"]);
   });
 
   it("puts an unsynced local position over the server's", () => {
     const server = [{ Id: "newer", Name: "newer", RunTimeTicks: 1000, UserData: { PlaybackPositionTicks: 100 } }] as never;
     const held = [entry("newer", { PlaybackPositionTicks: 800 }, { pendingProgress: { ticks: 800, played: false, at: 1 } })];
-    expect(localResumeCards(held, server, 0)?.[0].progressPercent).toBe(0.8);
+    expect(localResumeCards(held, server, false)?.[0].progressPercent).toBe(0.8);
   });
 
   it("keeps the server's position when nothing is waiting to sync", () => {
     const server = [{ Id: "newer", Name: "newer", RunTimeTicks: 1000, UserData: { PlaybackPositionTicks: 100 } }] as never;
-    expect(localResumeCards(entries, server, 0)?.[0].progressPercent).toBe(0.1);
+    expect(localResumeCards(entries, server, false)?.[0].progressPercent).toBe(0.1);
   });
 });
