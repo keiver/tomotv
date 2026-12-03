@@ -25,6 +25,8 @@ import { logger } from "@/utils/logger";
 import { unwindToLibrary } from "@/utils/rootRoutes";
 import { connectedLine } from "@/utils/syncPlayCopy";
 import { pokeInbox } from "@/services/diagnosticsInbox";
+import { subscribeNetworkPath } from "@/services/localNetworkIdentity";
+import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -97,6 +99,9 @@ function SettingsScreen() {
   const [syncPlay, setSyncPlay] = useState<SyncPlaySnapshot | null>(null);
 
   useEffect(() => subscribeSyncPlay(setSyncPlay), []);
+  const miniPlayerInset = useMiniPlayerInset();
+  const [offline, setOffline] = useState(false);
+  useEffect(() => subscribeNetworkPath((available) => setOffline(!available)), []);
 
   useFocusEffect(
     useCallback(() => {
@@ -219,7 +224,7 @@ function SettingsScreen() {
 
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={[styles.scrollContent, sideInsets(insets)]}
+        contentContainerStyle={[styles.scrollContent, sideInsets(insets), miniPlayerInset > 0 && { paddingBottom: styles.scrollContent.paddingBottom + miniPlayerInset }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="automatic"
@@ -262,6 +267,7 @@ function SettingsScreen() {
             measuredBps={measuredBps}
             measuring={measuring}
             outcome={measureOutcome}
+            offline={offline}
             onRemeasure={handleRemeasure}
             onFocus={() => setStreamingHeadingFocused(true)}
             onBlur={() => setStreamingHeadingFocused(false)}

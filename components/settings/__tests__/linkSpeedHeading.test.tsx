@@ -32,6 +32,15 @@ describe("LinkSpeedHeading", () => {
     expect(StyleSheet.flatten(glyph(tree!).props.style)?.opacity).toBe(0);
   });
 
+  it("shows no reading while the device has no network path", () => {
+    let tree: TestRenderer.ReactTestRenderer | undefined;
+    act(() => {
+      tree = TestRenderer.create(<LinkSpeedHeading measuredBps={null} measuring={false} offline onRemeasure={() => {}} />);
+    });
+    expect(texts(tree!)).not.toContain(t("settings.notMeasured").toUpperCase());
+    expect(StyleSheet.flatten(glyph(tree!).props.style)?.opacity).toBe(0);
+  });
+
   it("answers a failed tap in destructive ink with the glyph shown", () => {
     let tree: TestRenderer.ReactTestRenderer | undefined;
     act(() => {
