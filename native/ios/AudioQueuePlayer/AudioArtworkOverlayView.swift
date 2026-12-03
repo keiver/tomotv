@@ -152,7 +152,6 @@ final class AudioArtworkOverlayView: UIView {
         case .loading:
             glyph.isHidden = true
             spinner.startAnimating()
-            setImage(nil)
         case let .artwork(image):
             glyph.isHidden = true
             spinner.stopAnimating()

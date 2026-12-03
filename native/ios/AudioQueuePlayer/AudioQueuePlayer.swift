@@ -652,10 +652,10 @@ class AudioQueuePlayer: RCTEventEmitter {
             elapsed: 0,
             rate: player?.rate ?? 1
         )
-        // Back to loading until this track's own bytes land, the way Now Playing
-        // drops the previous artwork above.
+        // Loading until this track's own bytes land or are known missing.
         showArtwork(artworkContent(for: entry.index))
         publishCachedArtwork(for: entry.index)
+        fetchMissingArtwork(for: entry.index)
         // The poster shows at once; this track's lyrics replace it when JS answers.
         currentLyrics = nil
         applyLyrics()
@@ -903,6 +903,7 @@ class AudioQueuePlayer: RCTEventEmitter {
             #endif
             artworkOverlay = artwork
             vc.artworkOverlay = artwork
+            fetchMissingArtwork(for: currentIndex)
         }
 
         guard let top = topViewController() else { return }
@@ -1082,6 +1083,16 @@ class AudioQueuePlayer: RCTEventEmitter {
 
     private func showArtwork(_ content: AudioArtworkOverlayView.Content) {
         artworkOverlay?.show(content)
+    }
+
+    /// A poster still loading for the track on screen: fetched here, ending on the art or on the no-art glyph.
+    /// The item's own fetch may have finished while another track was current, leaving the spinner up.
+    private func fetchMissingArtwork(for index: Int) {
+        guard cachedArtworkImage(for: index) == nil, index >= 0, index < tracks.count, let url = tracks[index].artworkUrl else { return }
+        fetchArtworkData(url: url) { [weak self] data in
+            guard let self, index == self.currentIndex else { return }
+            if data == nil { self.showArtwork(.empty) } else { self.publishCachedArtwork(for: index) }
+        }
     }
 
     // MARK: - Lyrics
