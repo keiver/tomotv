@@ -1065,7 +1065,7 @@ class AudioQueuePlayer: RCTEventEmitter {
             guard let self else { return }
             guard let data else {
                 // A poster that never arrives has to stop the poster's spinner.
-                if index == self.currentIndex { self.showArtwork(.empty) }
+                if self.isCurrentArtwork(url, at: index) { self.showArtwork(.empty) }
                 return
             }
             item?.externalMetadata.append(self.artworkMetadata(data))
@@ -1090,7 +1090,7 @@ class AudioQueuePlayer: RCTEventEmitter {
     private func fetchMissingArtwork(for index: Int) {
         guard cachedArtworkImage(for: index) == nil, index >= 0, index < tracks.count, let url = tracks[index].artworkUrl else { return }
         fetchArtworkData(url: url) { [weak self] data in
-            guard let self, index == self.currentIndex else { return }
+            guard let self, self.isCurrentArtwork(url, at: index) else { return }
             if data == nil { self.showArtwork(.empty) } else { self.publishCachedArtwork(for: index) }
         }
     }
@@ -1177,6 +1177,11 @@ class AudioQueuePlayer: RCTEventEmitter {
         if let image = cachedArtworkImage(for: index) { return .artwork(image) }
         guard index >= 0, index < tracks.count, tracks[index].artworkUrl != nil else { return .empty }
         return .loading
+    }
+
+    /// A replaced queue reuses indices, so a fetch answers for the track on screen only if that track still names its URL.
+    private func isCurrentArtwork(_ url: URL, at index: Int) -> Bool {
+        index == currentIndex && index >= 0 && index < tracks.count && tracks[index].artworkUrl == url
     }
 
     private func cachedArtworkImage(for index: Int) -> UIImage? {
