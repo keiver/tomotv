@@ -140,12 +140,6 @@ export async function repackageDownload(entry: DownloadEntry, source: File): Pro
       return keepSource;
     }
 
-    try {
-      source.delete();
-    } catch (error) {
-      logger.warn("Could not remove the source after repackaging", error, { service: "Downloads", itemId: entry.itemId });
-    }
-
     logger.info("Download repackaged for direct play", {
       service: "Downloads",
       itemId: entry.itemId,

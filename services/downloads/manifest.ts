@@ -51,6 +51,8 @@ export interface DownloadEntry {
    * the item's Jellyfin metadata still describes the source.
    */
   repackaged?: boolean;
+  /** The source a rewrap replaced, deleted only after the manifest naming the rewrap is on disk. */
+  replacedFileUri?: string;
   /**
    * The source itself can never become an MP4 this app writes (VP9 video, image
    * subtitles, no carryable audio). Set once and never retried; a decline this build

@@ -126,6 +126,7 @@ class DownloadManager {
           // so the screen offers a re-download instead of the row failing at play time.
           if (!file.exists) patchEntry(entry.itemId, { state: "failed", error: "No longer on this device" });
           else {
+            if (entry.replacedFileUri) this.dropReplacedSource(entry.itemId, resolveItemFile(entry.itemId, entry.replacedFileUri));
             this.queueSide("subs", entry.itemId, () => this.cacheSubtitles(entry.item));
             this.queueSide("subs", entry.itemId, () => this.cacheLyrics(entry.item));
             if (!entry.artworkUri) this.queueSide("art", entry.itemId, () => this.cacheArtwork(entry.item));
@@ -410,6 +411,7 @@ class DownloadManager {
     patchEntry(entry.itemId, { state: "repackaging" });
     this.notify();
     const outcome = await repackageDownload(entry, file);
+    const replaced = outcome.repackaged && outcome.file.uri !== file.uri;
     patchEntry(entry.itemId, {
       state: "ready",
       fileUri: outcome.file.uri,
@@ -420,8 +422,22 @@ class DownloadManager {
       repackageAttempts: outcome.repackaged ? undefined : outcome.skipped ? entry.repackageAttempts : (entry.repackageAttempts ?? 0) + 1,
       subtitleStreamIndices: outcome.subtitleStreamIndices,
       imageSubtitleIndices: outcome.imageSubtitleIndices,
+      replacedFileUri: replaced ? file.uri : undefined,
     });
     this.notify();
+    if (!replaced) return;
+    await flushManifest();
+    this.dropReplacedSource(entry.itemId, file);
+  }
+
+  /** Deletes the source a rewrap replaced, once the manifest on disk names the rewrap. */
+  private dropReplacedSource(itemId: string, source: File): void {
+    try {
+      if (source.exists) source.delete();
+      patchEntry(itemId, { replacedFileUri: undefined });
+    } catch (error) {
+      logger.warn("Could not remove the source after repackaging", error, { service: "Downloads", itemId });
+    }
   }
 
   /**

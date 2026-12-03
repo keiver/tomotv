@@ -8,6 +8,12 @@
  */
 
 jest.mock("expo-file-system", () => require("./fakeFileSystem"));
+jest.mock("expo-file-system/legacy", () => ({
+  writeAsStringAsync: async (uri: string, content: string) => {
+    const { File: FakeFile } = require("./fakeFileSystem");
+    new FakeFile(uri).write(content);
+  },
+}));
 
 const mockRepackage = jest.fn();
 
@@ -36,7 +42,7 @@ jest.mock("@/services/localRemux", () => ({ requestPosterFrame: jest.fn(async ()
 jest.mock("@/services/jellyfin/subtitles", () => ({ getRemoteSubtitleUrl: jest.fn(() => "https://jf/sub"), getTextSubtitleStreams: jest.fn(() => []) }));
 jest.mock("@/services/lyrics/pipeline", () => ({ networkLyrics: jest.fn(async () => null) }));
 
-import { Paths } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 import { downloadManager, HEAL_SETTLE_MS } from "@/services/downloads/manager";
 import { manifestEntry, resetManifestCache } from "@/services/downloads/manifest";
 import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile, retaggedFile } from "@/services/downloads/paths";
@@ -203,6 +209,40 @@ describe("heal sweep", () => {
     expect(entry?.repackaged).toBe(true);
     expect(entry?.state).toBe("ready");
     expect(entry?.fileUri).toBe(repackagedFile(ITEM).uri);
+  });
+
+  it("deletes the source only once the manifest on disk names the rewrap", async () => {
+    await seedReadyMkv();
+    mockRepackage.mockImplementation(async () => {
+      repackagedFile(ITEM).write("rewrapped");
+      return { repackaged: true, subtitleStreamIndices: [] };
+    });
+    const onDiskAtDelete: string[] = [];
+    const remove = jest.spyOn(File.prototype, "delete").mockImplementation(function (this: File) {
+      if (this.uri === mediaFile(ITEM, "mkv").uri) onDiskAtDelete.push(JSON.parse(manifestFile().textSync())[ITEM].fileUri);
+      fakeFs.delete(this.uri);
+    });
+
+    await downloadManager.hydrate();
+    await settle();
+    remove.mockRestore();
+
+    expect(onDiskAtDelete).toEqual([repackagedFile(ITEM).uri]);
+    expect(mediaFile(ITEM, "mkv").exists).toBe(false);
+    expect(manifestEntry(ITEM)?.replacedFileUri).toBeUndefined();
+  });
+
+  it("removes the source a rewrap left behind when the app died after saving it", async () => {
+    await seedReadyMkv({ fileUri: repackagedFile(ITEM).uri, repackaged: true, replacedFileUri: mediaFile(ITEM, "mkv").uri });
+    repackagedFile(ITEM).write("rewrapped");
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(mediaFile(ITEM, "mkv").exists).toBe(false);
+    expect(repackagedFile(ITEM).exists).toBe(true);
+    expect(manifestEntry(ITEM)?.state).toBe("ready");
+    expect(manifestEntry(ITEM)?.replacedFileUri).toBeUndefined();
   });
 
   it("counts a decline this build could undo, and leaves the file playable", async () => {

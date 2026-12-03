@@ -76,8 +76,8 @@ describe("repackageDownload", () => {
 
     expect(outcome.repackaged).toBe(true);
     expect(outcome.file.uri).toBe(repackagedFile(entry.itemId).uri);
-    // The source is gone: two copies of a film is the whole reason to delete it.
-    expect(source.exists).toBe(false);
+    // Kept until the manifest names the new file: the manager deletes it after that write.
+    expect(source.exists).toBe(true);
   });
 
   it("never calls the native side for a container AVFoundation already opens", async () => {
@@ -92,7 +92,7 @@ describe("repackageDownload", () => {
     expect(source.exists).toBe(true);
   });
 
-  it("rewraps hev1 MP4 to a separate file and replaces the source", async () => {
+  it("rewraps hev1 MP4 to a separate file and leaves the source for the manager", async () => {
     const entry = hev1Entry("hev1-rewrap");
     const source = sourceFor(entry, "mp4");
     mockRepackage.mockImplementation(async ({ inputPath, outputPath }: { inputPath: string; outputPath: string }) => {
@@ -105,7 +105,7 @@ describe("repackageDownload", () => {
 
     expect(outcome.repackaged).toBe(true);
     expect(outcome.file.uri).toBe(retaggedFile(entry.itemId).uri);
-    expect(source.exists).toBe(false);
+    expect(source.exists).toBe(true);
   });
 
   it("keeps the original when the native side declines", async () => {
