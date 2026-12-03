@@ -6,6 +6,7 @@ import TestRenderer, { act } from "react-test-renderer";
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, left: 0, right: 86, bottom: 20 }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }), useIsFocused: () => true }));
+jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0 }));
 jest.mock("@/hooks/useCardPalette", () => ({ useCardPalette: () => ({ accent: "#FFC312", onAccent: "#000" }), themedStyles: () => () => ({}) }));
 jest.mock("@/hooks/useItemLongPress", () => ({ useItemLongPress: () => jest.fn() }));
 jest.mock("@/hooks/useRecordingStatus", () => ({ useIsRecording: () => () => false }));

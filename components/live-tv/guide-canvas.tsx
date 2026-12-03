@@ -13,6 +13,7 @@ import { sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import type { GuideRow as GuideRowData, GuideState } from "@/hooks/useGuide";
+import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import type { useLivePreview } from "@/hooks/useLivePreview";
 import { selectionFeedback } from "@/services/haptics";
 import { t } from "@/services/i18n";
@@ -94,6 +95,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
   const { onAccent } = useCardPalette();
 
   const insets = useSafeAreaInsets();
+  const miniPlayerInset = useMiniPlayerInset();
   // Phone: the column reopens at the stop it was last left on.
   const [columnStop, setColumnStop] = useState<ColumnStop>(() => (IS_TV ? "default" : getLiveTvPreferences().columnStop));
   const compact = columnStop === "closed";
@@ -468,7 +470,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
   // TV: the focused row lands as the lowest whole row, so every focus scroll rests on a row edge, the last row's too.
   const snap = rowSnap(canvasHeight, METRICS.rowHeight);
   const rowSnapOffset = IS_TV ? snap.offset : undefined;
-  const listBottomPad = IS_TV ? snap.bottomPad : LIST_BOTTOM_PAD;
+  const listBottomPad = IS_TV ? snap.bottomPad : LIST_BOTTOM_PAD + miniPlayerInset;
 
   const renderRow = useCallback(
     ({ item, index }: { item: GuideRowData; index: number }) => (

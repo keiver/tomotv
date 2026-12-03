@@ -12,6 +12,7 @@ import { ArtworkSlotShape, GRID, gridEdgePadding, itemSlotShape } from "@/consta
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
+import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useIsRecording } from "@/hooks/useRecordingStatus";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
 import { fetchFavoriteItems, fetchLatestItems, isFolder, signOut } from "@/services/jellyfinApi";
@@ -145,14 +146,15 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
   // derive their card widths from the same formula, keeping every row on one column grid.
   // Bottom clearance: the tab bar is at the BOTTOM only on phone — padding the TV scroll
   // by the bar height creates a phantom band of scrollable space below the last shelf.
+  const miniPlayerInset = useMiniPlayerInset();
   const scrollContentStyle = useMemo(
     () => ({
       paddingTop: (IS_TV || isTablet ? 20 : 8) + insets.top,
-      paddingBottom: (IS_TV || isTablet ? 40 : TAB_BAR_HEIGHT + 20) + insets.bottom,
+      paddingBottom: (IS_TV || isTablet ? 40 : TAB_BAR_HEIGHT + 20) + insets.bottom + miniPlayerInset,
       paddingLeft: gridEdgePadding(insets.left, IS_TV),
       paddingRight: gridEdgePadding(insets.right, IS_TV),
     }),
-    [insets.top, insets.bottom, insets.left, insets.right, isTablet],
+    [insets.top, insets.bottom, insets.left, insets.right, isTablet, miniPlayerInset],
   );
 
   // Centred in the safe area, not the screen: iPhone Duo's side column is a right inset.

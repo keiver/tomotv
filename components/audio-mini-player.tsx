@@ -18,7 +18,7 @@ import { t } from "@/services/i18n";
 
 // Sized to the toolbar's pill: artwork and three transports leave the title a narrow column,
 // so it truncates rather than wraps.
-const BAR_HEIGHT = 64;
+export const BAR_HEIGHT = 64;
 const ART = 40;
 /** Apple's minimum target. Three of them are why the pill is as wide as it is. */
 const TRANSPORT = 44;
@@ -64,6 +64,14 @@ export function transportReach(state: Pick<AudioPlayerUIState, "index" | "queueL
 }
 
 /**
+ * Whether the bar is drawn. uiVisible covers both the presented native player and the moment before it
+ * appears; the route check covers the video player, which stops audio but paints its own canvas first.
+ */
+export function miniPlayerShows(state: Pick<AudioPlayerUIState, "active" | "uiVisible">, pathname: string): boolean {
+  return !Platform.isTV && state.active && !state.uiVisible && !PLAYBACK_ROUTES.includes(pathname);
+}
+
+/**
  * The only in-app way to reach music once the native player is dismissed: dismissal leaves the
  * queue running on purpose (audioPlayerManager.handleDismiss). Mounted at the root, beside PlayerHost.
  */
@@ -88,9 +96,7 @@ export function AudioMiniPlayer() {
     [stop],
   );
 
-  // uiVisible covers both the presented native player and the moment before it appears; the
-  // route check covers the video player, which stops audio but paints its own canvas first.
-  if (Platform.isTV || !state.active || state.uiVisible || PLAYBACK_ROUTES.includes(pathname)) return null;
+  if (!miniPlayerShows(state, pathname)) return null;
 
   const track = state.track;
   const { canPrevious, canNext } = transportReach(state);
