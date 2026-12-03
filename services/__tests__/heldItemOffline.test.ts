@@ -95,6 +95,13 @@ describe("a held item never waits on the server", () => {
     expect(entry?.pendingProgress).toBeUndefined();
   });
 
+  it("stamps when a local position was saved", () => {
+    seedReady(0);
+    const before = Date.now();
+    recordLocalPosition(ITEM, 999, false);
+    expect(Date.parse(manifestEntry(ITEM)?.item.UserData?.LastPlayedDate ?? "")).toBeGreaterThanOrEqual(before - 1000);
+  });
+
   it("still asks the server for something that is not downloaded", async () => {
     await expect(fetchVideoDetails("not-downloaded")).rejects.toThrow();
     expect(mockFetch).toHaveBeenCalled();

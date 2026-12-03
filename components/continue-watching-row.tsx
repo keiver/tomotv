@@ -3,6 +3,7 @@ import { VideoGridItem } from "@/components/video-grid-item";
 import { ArtworkSlotShape, itemSlotShape } from "@/constants/app";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
 import { fetchResumeItems, fetchVideoDetails, subscribeResumeChange } from "@/services/jellyfinApi";
+import { manifestEntries, type DownloadEntry } from "@/services/downloads/manifest";
 import { byLastPlayed, containerKey, resolveNextUp } from "@/services/nextUp";
 import { syncShelfFrames } from "@/services/topShelfFrames";
 import { JellyfinVideoItem } from "@/types/jellyfin";
@@ -41,6 +42,26 @@ export function resolveFocusAnchor(anchor: FocusAnchor | null, painted: { id: st
   // The anchor's own index can be -1 (a press on a card the painted list never held).
   if (index < 0) index = Math.max(0, Math.min(anchor.index, painted.length - 1));
   return { claimIndex: painted[index].id === anchor.id && index === anchor.index ? null : index, keepAnchor: !settled };
+}
+
+/** A card's watched fraction from its own runtime, else the server's percentage. */
+function progressOf(video: JellyfinVideoItem, ticks = video.UserData?.PlaybackPositionTicks ?? 0): number {
+  return video.RunTimeTicks && video.RunTimeTicks > 0 ? ticks / video.RunTimeTicks : (video.UserData?.PlayedPercentage ?? 0) / 100;
+}
+
+/**
+ * The row's cards with the device's downloads folded in. With no resume list (null) the started,
+ * unwatched downloads stand in, unless a row is already painted, which is kept (null back).
+ * With one, a download's position still waiting to sync replaces the server's.
+ */
+export function localResumeCards(entries: DownloadEntry[], serverItems: JellyfinVideoItem[] | null, painted: number): ResumeItem[] | null {
+  if (serverItems === null) {
+    if (painted > 0) return null;
+    const started = entries.filter((entry) => entry.state === "ready" && !entry.item.UserData?.Played && (entry.item.UserData?.PlaybackPositionTicks ?? 0) > 0);
+    return byLastPlayed(started.map((entry) => ({ video: entry.item, progressPercent: progressOf(entry.item) })));
+  }
+  const pending = new Map(entries.filter((entry) => entry.pendingProgress && !entry.pendingProgress.played).map((entry) => [entry.itemId, entry.pendingProgress!.ticks]));
+  return serverItems.map((video) => ({ video, progressPercent: progressOf(video, pending.get(video.Id)) }));
 }
 
 interface ContinueWatchingRowProps {
@@ -154,13 +175,15 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
         } else {
           logger.debug("CW row fetch", { service: "ContinueWatching", count: resumeItems.length });
         }
-        if (superseded() || resumeItems === null) return;
+        if (superseded()) return;
+        if (resumeItems === null) {
+          const local = localResumeCards(manifestEntries(), null, itemsRef.current.length);
+          if (local) show(local, true);
+          return;
+        }
         if (IS_TV) void syncShelfFrames(resumeItems);
 
-        const merged: ResumeItem[] = resumeItems.map((video) => ({
-          video,
-          progressPercent: video.RunTimeTicks && video.RunTimeTicks > 0 ? (video.UserData?.PlaybackPositionTicks ?? 0) / video.RunTimeTicks : (video.UserData?.PlayedPercentage ?? 0) / 100,
-        }));
+        const merged = localResumeCards(manifestEntries(), resumeItems, itemsRef.current.length) ?? [];
 
         // Paint the resume cards first, keeping the previous next-up cards in place so the row
         // doesn't flash while it re-resolves. A container that just became resumable drops its

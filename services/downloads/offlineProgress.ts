@@ -31,7 +31,7 @@ export function recordLocalPosition(itemId: string, positionTicks: number, playe
   const entry = manifestEntry(itemId);
   if (!entry) return;
   patchEntry(itemId, {
-    item: { ...entry.item, UserData: { ...entry.item.UserData, PlaybackPositionTicks: Math.round(positionTicks), Played: played } },
+    item: { ...entry.item, UserData: { ...entry.item.UserData, PlaybackPositionTicks: Math.round(positionTicks), Played: played, LastPlayedDate: new Date().toISOString() } },
   });
 }
 

@@ -212,7 +212,14 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
     <View style={styles.container}>
       <AmbientBackground />
       {libraries.length === 0 ? (
-        status
+        <>
+          {!IS_TV && !isLoading ? (
+            <View style={{ paddingTop: scrollContentStyle.paddingTop, paddingLeft: scrollContentStyle.paddingLeft, paddingRight: scrollContentStyle.paddingRight }}>
+              <ContinueWatchingRow onItemFocus={handleItemFocus} />
+            </View>
+          ) : null}
+          {status}
+        </>
       ) : (
         <CardZoomPinch>
           <ScrollView contentContainerStyle={scrollContentStyle} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
