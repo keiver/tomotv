@@ -17,9 +17,10 @@ import { downloadsSupported } from "@/services/downloads/paths";
 import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watchedInGroup, type DownloadGroup, type DownloadListRow } from "@/services/downloads/grouping";
 import type { DownloadEntry } from "@/services/downloads/manifest";
 import { useDownloadPlayback } from "@/hooks/useDownloadPlayback";
+import { useFreeDiskSpace } from "@/hooks/useFreeDiskSpace";
+import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
-import { Paths } from "expo-file-system";
 import { useLocalSearchParams, useNavigation } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
@@ -114,6 +115,8 @@ function DownloadsScreen() {
   // The gauge and Remove All read the whole manifest either way: a half-written file still
   // occupies the disk it is being measured against, and removing everything still removes it.
   const stored = totalDownloadedBytes(state.entries);
+  const free = useFreeDiskSpace(state);
+  const miniPlayerInset = useMiniPlayerInset();
 
   // tvOS moves focus out of a scroller only while its offset is at the matching end
   // (RCTScrollViewComponentView.shouldUpdateFocusInContext), so the capped list pins itself
@@ -313,7 +316,13 @@ function DownloadsScreen() {
 
       {/* The list is the screen's own scroller. A virtualised list inside a ScrollView of the
           same axis is a dev error and keeps every row mounted, which is the whole point of it. */}
-      <View style={[screenStyles.page, { paddingTop: insets.top + (Platform.isTV ? 4 : IS_PAD ? 20 : 8) }, sideInsets(insets)]}>
+      <View
+        style={[
+          screenStyles.page,
+          { paddingTop: insets.top + (Platform.isTV ? 4 : IS_PAD ? 20 : 8) },
+          miniPlayerInset > 0 && { paddingBottom: screenStyles.page.paddingBottom + miniPlayerInset },
+          sideInsets(insets),
+        ]}>
         <View style={[styles.contentContainer, screenStyles.column]}>
           {!Platform.isTV && (
             <Text style={styles.screenTitle} accessibilityRole="header">
@@ -356,7 +365,7 @@ function DownloadsScreen() {
 
                 {/* The card runs out into the gauge rather than stopping above it: square across
                     the top, the card's own corners at the bottom. */}
-                <StorageBar used={stored} free={Paths.availableDiskSpace} onClear={confirmRemoveAll} />
+                <StorageBar used={stored} free={free} onClear={confirmRemoveAll} />
               </View>
             </>
           )}
