@@ -30,7 +30,7 @@ export function offlineResponse({ wasOffline, available, hasReady, onTabs, avail
 export function useOfflineOpensDownloads(): void {
   const router = useRouter();
   const rootNavigation = useNavigation();
-  // Survives an effect re-subscribe: the native monitor re-emits the current path on every new listener,
+  // Survives an effect re-subscribe: subscribeNetworkPath hands every new listener the current path,
   // so a reset-to-false here would toast a second time while already offline.
   const wasOffline = useRef(false);
   const availableSince = useRef<number | null>(null);
