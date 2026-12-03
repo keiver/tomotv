@@ -18,7 +18,7 @@ jest.mock("@/hooks/useFinishLogin", () => ({ useFinishLogin: () => mockFinishLog
 const mockSelect = { continueAs: jest.fn(), accountOptions: jest.fn(), activatingServerId: null as string | null, activatingUserId: null as string | null };
 jest.mock("@/hooks/useSelectSavedServer", () => ({ useSelectSavedServer: () => mockSelect }));
 const mockPush = jest.fn();
-jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0 }));
+jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0, miniPlayerPadding: (own: number) => own }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useFocusEffect: (effect: () => void) => {

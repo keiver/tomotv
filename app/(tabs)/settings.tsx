@@ -26,7 +26,7 @@ import { unwindToLibrary } from "@/utils/rootRoutes";
 import { connectedLine } from "@/utils/syncPlayCopy";
 import { pokeInbox } from "@/services/diagnosticsInbox";
 import { subscribeNetworkPath } from "@/services/localNetworkIdentity";
-import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useFocusEffect, useRouter } from "expo-router";
 import * as SecureStore from "expo-secure-store";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -224,7 +224,7 @@ function SettingsScreen() {
 
       <ScrollView
         style={styles.scrollView}
-        contentContainerStyle={[styles.scrollContent, sideInsets(insets), miniPlayerInset > 0 && { paddingBottom: styles.scrollContent.paddingBottom + miniPlayerInset }]}
+        contentContainerStyle={[styles.scrollContent, sideInsets(insets), { paddingBottom: miniPlayerPadding(styles.scrollContent.paddingBottom, miniPlayerInset) }]}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentInsetAdjustmentBehavior="automatic"

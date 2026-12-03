@@ -2,7 +2,7 @@ import { CardZoomPinch } from "@/components/card-zoom-pinch";
 import { VideoGridItem } from "@/components/video-grid-item";
 import { gridEdgePadding, itemSlotRatio, itemSlotShape, slotCardPadding, slotRowHeights } from "@/constants/app";
 import { useCardZoom } from "@/hooks/useCardZoom";
-import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { isStrandedAboveLastRow, packArtworkRows, PackedRow } from "@/utils/artworkRows";
 import { cardResumeProgress } from "@/utils/resumeProgress";
@@ -177,7 +177,7 @@ export const SearchResultsGrid = React.forwardRef<SearchResultsGridHandle, Searc
         contentContainerStyle={[
           styles.gridContent,
           { paddingLeft: edgeLeft + GLOW_PAD, paddingRight: edgeRight + GLOW_PAD },
-          miniPlayerInset > 0 && { paddingBottom: styles.gridContent.paddingBottom + miniPlayerInset },
+          { paddingBottom: miniPlayerPadding(styles.gridContent.paddingBottom, miniPlayerInset, insets.bottom) },
         ]}
         // A merge the viewer asked for (pill, keyboard flush) can land while they sit mid-list;
         // the anchor keeps the rows still under the card in hand, and near the top it scrolls up

@@ -24,7 +24,7 @@ const ART = 40;
 const TRANSPORT = 44;
 /** Where the bar parks above the safe area: clear of the native tab bar, which it can still
     be dragged over. */
-const PARK_CLEARANCE = 58;
+export const PARK_CLEARANCE = 58;
 const PROGRESS_LINE = 2;
 
 /** Routes that own the whole screen and carry their own transport. */

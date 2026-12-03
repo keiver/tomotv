@@ -20,7 +20,7 @@ const VISIBLE_PORTION = 21;
  * Height of the tucked notch, taller than the open pill: 25 points of width needs the length
  * to read as a handle rather than a chip, and it carries the target Apple asks for on one axis.
  */
-const NOTCH_HEIGHT = 82;
+export const NOTCH_HEIGHT = 82;
 /** Rounding of the tucked notch. Half its height would round it back into the pill it is not. */
 const NOTCH_RADIUS = 18;
 /** Closest the open bar rests to a band edge. */

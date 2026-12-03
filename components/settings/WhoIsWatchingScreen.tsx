@@ -5,7 +5,7 @@ import { serverHost } from "@/components/settings/NotConnectedSection";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useFinishLogin } from "@/hooks/useFinishLogin";
-import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useSelectSavedServer } from "@/hooks/useSelectSavedServer";
 import { t } from "@/services/i18n";
 import { connectToDemoServer, getSavedServersWithAccounts, isAddressTitle } from "@/services/jellyfinApi";
@@ -127,7 +127,7 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
         // Laid out as the signed-in Settings scroll is.
         <ScrollView
           style={settingsStyles.scrollView}
-          contentContainerStyle={[settingsStyles.scrollContent, sideInsets(insets), { paddingBottom: settingsStyles.scrollContent.paddingBottom + miniPlayerInset }]}
+          contentContainerStyle={[settingsStyles.scrollContent, sideInsets(insets), { paddingBottom: miniPlayerPadding(settingsStyles.scrollContent.paddingBottom, miniPlayerInset) }]}
           contentInsetAdjustmentBehavior="automatic"
           showsVerticalScrollIndicator={false}>
           <View style={settingsStyles.contentContainer}>
@@ -136,7 +136,9 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
           </View>
         </ScrollView>
       ) : (
-        <View style={[styles.body, sideInsets(insets, pick(0, 24, 16)), !IS_TV && { paddingTop: insets.top + TAB_TITLE_TOP, paddingBottom: miniPlayerInset }]}>{faces}</View>
+        <View style={[styles.body, sideInsets(insets, pick(0, 24, 16)), !IS_TV && { paddingTop: insets.top + TAB_TITLE_TOP, paddingBottom: miniPlayerPadding(0, miniPlayerInset, insets.bottom) }]}>
+          {faces}
+        </View>
       )}
     </View>
   );

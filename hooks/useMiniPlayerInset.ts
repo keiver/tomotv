@@ -1,10 +1,11 @@
-import { BAR_HEIGHT, miniPlayerShows } from "@/components/audio-mini-player";
+import { BAR_HEIGHT, miniPlayerShows, PARK_CLEARANCE } from "@/components/audio-mini-player";
+import { NOTCH_HEIGHT } from "@/components/draggable-toolbar";
 import { audioPlayerManager } from "@/services/audioPlayerManager";
 import { usePathname } from "expo-router";
 import { useCallback, useSyncExternalStore } from "react";
 
-/** Room a screen's scroll keeps at its foot for the mini player: the bar and a gap above it. */
-export const MINI_PLAYER_INSET = BAR_HEIGHT + 12;
+/** Room above the bottom safe area that the parked mini player takes, plus a 12pt gap: the bar is centred in a box PARK_CLEARANCE up. */
+export const MINI_PLAYER_INSET = PARK_CLEARANCE + (Math.max(BAR_HEIGHT, NOTCH_HEIGHT) + BAR_HEIGHT) / 2 + 12;
 
 const subscribe = (onChange: () => void) => audioPlayerManager.subscribe(onChange);
 
@@ -16,4 +17,12 @@ export function useMiniPlayerInset(): number {
     useCallback(() => miniPlayerShows(audioPlayerManager.getUIState(), pathname), [pathname]),
   );
   return shows ? MINI_PLAYER_INSET : 0;
+}
+
+/**
+ * A screen's bottom padding with the mini player drawn: its own, or enough to clear the parked bar.
+ * `safeBottom` is the safe area the padding has to cover itself, 0 where the scroll view already insets by it.
+ */
+export function miniPlayerPadding(own: number, inset: number, safeBottom = 0): number {
+  return inset > 0 ? Math.max(own, safeBottom + inset) : own;
 }

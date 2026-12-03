@@ -15,7 +15,7 @@ jest.mock("react-native", () => {
   Object.defineProperty(reactNative.Platform, "isTV", { configurable: true, value: true });
   return reactNative;
 });
-jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0 }));
+jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0, miniPlayerPadding: (own: number) => own }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useFocusEffect: (effect: () => (() => void) | undefined) => {

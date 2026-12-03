@@ -19,7 +19,9 @@ jest.mock("@/services/audioPlayerManager", () => ({
 let mockPath = "/";
 jest.mock("expo-router", () => ({ usePathname: () => mockPath }));
 
-import { MINI_PLAYER_INSET, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { BAR_HEIGHT, PARK_CLEARANCE } from "@/components/audio-mini-player";
+import { NOTCH_HEIGHT } from "@/components/draggable-toolbar";
+import { MINI_PLAYER_INSET, miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 
 let inset = -1;
 const onInset = (value: number) => {
@@ -75,5 +77,26 @@ describe("useMiniPlayerInset", () => {
     tree = render();
     expect(inset).toBe(0);
     act(() => tree.unmount());
+  });
+});
+
+describe("miniPlayerPadding", () => {
+  // The parked box sits PARK_CLEARANCE above the safe area with the bar centred in it.
+  const barTop = (windowHeight: number, safeBottom: number) => {
+    const box = Math.max(BAR_HEIGHT, NOTCH_HEIGHT);
+    return windowHeight - (safeBottom + PARK_CLEARANCE) - box + (box - BAR_HEIGHT) / 2;
+  };
+
+  it("ends an iPad screen's content 12pt above the bar parked at the bottom", () => {
+    const contentEnd = 1000 - miniPlayerPadding(40 + 20, MINI_PLAYER_INSET, 20);
+    expect(barTop(1000, 20) - contentEnd).toBe(12);
+  });
+
+  it("keeps a screen's own padding when it already clears the parked bar", () => {
+    expect(miniPlayerPadding(200, MINI_PLAYER_INSET, 34)).toBe(200);
+  });
+
+  it("adds nothing while the bar is hidden", () => {
+    expect(miniPlayerPadding(40, 0, 34)).toBe(40);
   });
 });

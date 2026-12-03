@@ -18,7 +18,7 @@ import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watche
 import type { DownloadEntry } from "@/services/downloads/manifest";
 import { useDownloadPlayback } from "@/hooks/useDownloadPlayback";
 import { useFreeDiskSpace } from "@/hooks/useFreeDiskSpace";
-import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
 import { useLocalSearchParams, useNavigation } from "expo-router";
@@ -320,7 +320,7 @@ function DownloadsScreen() {
         style={[
           screenStyles.page,
           { paddingTop: insets.top + (Platform.isTV ? 4 : IS_PAD ? 20 : 8) },
-          miniPlayerInset > 0 && { paddingBottom: screenStyles.page.paddingBottom + miniPlayerInset },
+          { paddingBottom: miniPlayerPadding(screenStyles.page.paddingBottom, miniPlayerInset, insets.bottom) },
           sideInsets(insets),
         ]}>
         <View style={[styles.contentContainer, screenStyles.column]}>

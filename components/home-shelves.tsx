@@ -12,7 +12,7 @@ import { ArtworkSlotShape, GRID, gridEdgePadding, itemSlotShape } from "@/consta
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
-import { useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useIsRecording } from "@/hooks/useRecordingStatus";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
 import { fetchFavoriteItems, fetchLatestItems, isFolder, signOut } from "@/services/jellyfinApi";
@@ -150,7 +150,7 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
   const scrollContentStyle = useMemo(
     () => ({
       paddingTop: (IS_TV || isTablet ? 20 : 8) + insets.top,
-      paddingBottom: (IS_TV || isTablet ? 40 : TAB_BAR_HEIGHT + 20) + insets.bottom + miniPlayerInset,
+      paddingBottom: miniPlayerPadding((IS_TV || isTablet ? 40 : TAB_BAR_HEIGHT + 20) + insets.bottom, miniPlayerInset, insets.bottom),
       paddingLeft: gridEdgePadding(insets.left, IS_TV),
       paddingRight: gridEdgePadding(insets.right, IS_TV),
     }),
