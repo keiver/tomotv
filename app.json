@@ -37,6 +37,7 @@
     },
     "plugins": [
       "./plugins/withMacCatalyst",
+      "./plugins/withFileSharing",
       "expo-router",
       [
         "expo-build-properties",
