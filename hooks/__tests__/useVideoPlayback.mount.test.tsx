@@ -1311,7 +1311,7 @@ describe("useVideoPlayback (mounted)", () => {
       expect(mockTranscodeUrl).not.toHaveBeenCalled();
     });
 
-    it("leaves AVKit's own subtitle choice alone on a held file playing direct", async () => {
+    it("applies the stored subtitle choice on a held file playing direct", async () => {
       mockPlaysFromDisk.mockReturnValue(true);
       mockCanRemux.mockResolvedValue(true);
       (getTextSubtitleStreams as jest.Mock).mockReturnValue([{ Type: "Subtitle", Index: 2, Codec: "mov_text", IsExternal: false }]);
@@ -1336,7 +1336,7 @@ describe("useVideoPlayback (mounted)", () => {
         ref.current!.get().videoCallbacks.onProgress({ currentTime: 2, playableDuration: 60, seekableDuration: 120 } as never);
         jest.advanceTimersByTime(501);
       });
-      expect(ref.current!.get().selectedTextTrack).toEqual({ type: "system" });
+      expect(ref.current!.get().selectedTextTrack).toEqual({ type: "disabled" });
       jest.useRealTimers();
       getSubtitlePreferenceSync.mockImplementation(() => ({ kind: "system" }));
       selectedTextTrackFor.mockImplementation(() => ({ type: "system" }));
@@ -2443,9 +2443,9 @@ describe("useVideoPlayback (mounted)", () => {
 
     it.each([
       ["audio", "en", { type: "system" }],
-      ["audio", "ja", { type: "system" }],
+      ["audio", "ja", { type: "language", value: "en" }],
       ["text", "ja", { type: "system" }],
-    ])("applies no Smart subtitle on a held file playing direct when the %s report lands first (%s audio)", async (first, audioLanguage, expected) => {
+    ])("weighs Smart subtitles against the reported audio on a held file playing direct when the %s report lands first (%s audio)", async (first, audioLanguage, expected) => {
       jest.useFakeTimers();
       try {
         (selectedTextTrackFor as jest.Mock).mockImplementation(jest.requireActual("@/services/subtitlePreference").selectedTextTrackFor);
@@ -2517,11 +2517,10 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
-    // A held file playing direct keeps AVKit's own selection: no pin, no application, whatever the account holds.
     it.each([
-      ["Always", 0],
+      ["Always", 1],
       ["Smart", 0],
-    ])("pins and applies nothing on a held direct file for a standing %s language", async (subtitleMode, calls) => {
+    ])("pins captions on before applying a %s language", async (subtitleMode, calls) => {
       jest.useFakeTimers();
       const showCaptionsAlways = jest.fn();
       const modules = NativeModules as Record<string, unknown>;
@@ -2558,7 +2557,7 @@ describe("useVideoPlayback (mounted)", () => {
         });
         await act(async () => ref.current!.get().videoCallbacks.onAudioTracks({ audioTracks: [{ index: 0, language: "ja", selected: true }] } as never));
         await act(async () => ref.current!.get().videoCallbacks.onTextTracks({ textTracks: [{ index: 0, language: "en", selected: false }] } as never));
-        expect(ref.current!.get().selectedTextTrack).toEqual({ type: "system" });
+        expect(ref.current!.get().selectedTextTrack).toEqual({ type: "language", value: "en" });
         expect(showCaptionsAlways).toHaveBeenCalledTimes(calls);
         await act(async () => renderer.unmount());
       } finally {

@@ -3135,10 +3135,6 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
    */
   useEffect(() => {
     if (!hasStablePlayback || subtitlesAppliedForItemRef.current) return;
-    // A downloaded file playing direct keeps AVKit's own selection: the system carries the
-    // viewer's last picker choice across items itself, and no track report ever reaches the
-    // capture on this lane, so an applied preference could never be corrected by a pick.
-    if (playsFromDisk(videoId) && transportRef.current === "direct") return;
     // Nothing reported means no legible group to select in. This effect re-runs when the
     // report lands, which is why the languages are state.
     if (textTrackLanguages.length === 0) return;
