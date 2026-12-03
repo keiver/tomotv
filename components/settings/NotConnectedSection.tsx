@@ -7,6 +7,7 @@ import { describeSubnet } from "@/services/networkDiscovery";
 import { t } from "@/services/i18n";
 import type { UseNetworkScanReturn } from "@/hooks/useNetworkScan";
 import { SavedAccount, SavedServer } from "@/types/jellyfin";
+import { avatarSeed } from "@/utils/avatarSvg";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { findNodeHandle, Platform, ScrollView, TextInput, View } from "react-native";
@@ -283,6 +284,7 @@ export function NotConnectedSection({
         key: `${server.id}:${account.userId}`,
         serverKey: server.id,
         label: account.userName,
+        seed: avatarSeed(account.userName, account.serverId),
         sublabel: isAddressTitle(server.name) ? serverHost(server.name) : server.name,
         // Only the connected server is asked for a face: a saved server off this network runs
         // the request out to its timeout, and the placeholder says the same thing at once.

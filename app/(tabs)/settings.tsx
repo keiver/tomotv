@@ -36,6 +36,7 @@ const STORAGE_KEYS = {
   SERVER_URL: "jellyfin_server_url",
   API_KEY: "jellyfin_api_key",
   USER_ID: "jellyfin_user_id",
+  SERVER_ID: "jellyfin_server_id",
 };
 
 type ScreenState = "LOADING" | "NOT_CONNECTED" | "CONNECTED";
@@ -50,6 +51,7 @@ function SettingsScreen() {
   const [connectedServerUrl, setConnectedServerUrl] = useState("");
   const [connectedUserName, setConnectedUserName] = useState("");
   const [connectedUserId, setConnectedUserId] = useState("");
+  const [connectedServerId, setConnectedServerId] = useState<string | null>(null);
   const { serverTranscoding } = useUiPreferences();
   const permissions = useTranscodePermissions();
   const [measuredBps, setMeasuredBps] = useState<number | null>(null);
@@ -60,12 +62,13 @@ function SettingsScreen() {
 
   const loadCurrentState = async (): Promise<ScreenState> => {
     try {
-      const [savedUrl, savedKey, savedUserId, savedUserName, demoActive] = await Promise.all([
+      const [savedUrl, savedKey, savedUserId, savedUserName, demoActive, savedServerId] = await Promise.all([
         SecureStore.getItemAsync(STORAGE_KEYS.SERVER_URL),
         SecureStore.getItemAsync(STORAGE_KEYS.API_KEY),
         SecureStore.getItemAsync(STORAGE_KEYS.USER_ID),
         getStoredUserName(),
         isDemoMode(),
+        SecureStore.getItemAsync(STORAGE_KEYS.SERVER_ID),
       ]);
 
       // A stored session shows the connected card + Switch Server (and the streaming rows).
@@ -74,6 +77,7 @@ function SettingsScreen() {
       if (savedUrl && savedKey && savedUserId) {
         setConnectedServerUrl(savedUrl || "");
         setConnectedUserId(savedUserId);
+        setConnectedServerId(savedServerId);
         // Demo sessions store no username (demo.ts writes only url/key/userId),
         // but the login itself is AuthenticateByName with the fixed
         // DEMO_USERNAME account, so the flag maps to that name.
@@ -228,6 +232,7 @@ function SettingsScreen() {
             serverUrl={connectedServerUrl}
             userName={connectedUserName}
             userImageUri={connectedUserId ? getUserImageUrl(connectedServerUrl, connectedUserId) : undefined}
+            serverId={connectedServerId}
             onSwitchServer={handleSwitchServer}>
             {/* Shown unless the server has said no. Gating on a resolved access instead
                 mounted the row after /Users/Me came back, which re-rounded the card under

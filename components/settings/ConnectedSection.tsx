@@ -3,6 +3,7 @@ import { ListRow } from "@/components/settings/ListRow";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { t } from "@/services/i18n";
+import { avatarSeed } from "@/utils/avatarSvg";
 import React from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { POSTER_MARK_SIDE, settingsStyles } from "./styles";
@@ -16,6 +17,8 @@ interface ConnectedSectionProps {
   userName?: string;
   /** The signed-in user's picture on the server, over the generated face once it loads. */
   userImageUri?: string;
+  /** The Jellyfin server's id, so the generated face matches this account's face in the strip. */
+  serverId?: string | null;
   /** Opens the pushed server list (switch destination, add one, or sign out from there). */
   onSwitchServer: () => void;
   /** Further rows for this card, e.g. SyncPlay. The last one closes the card. */
@@ -29,7 +32,7 @@ interface ConnectedSectionProps {
  * disambiguates multi-user servers, where per-user rows look broken if the app and the web
  * client are signed in as different people.
  */
-export function ConnectedSection({ serverUrl, userName, userImageUri, onSwitchServer, children }: ConnectedSectionProps) {
+export function ConnectedSection({ serverUrl, userName, userImageUri, serverId, onSwitchServer, children }: ConnectedSectionProps) {
   const { accent } = useCardPalette();
   return (
     <View style={settingsStyles.section}>
@@ -38,7 +41,7 @@ export function ConnectedSection({ serverUrl, userName, userImageUri, onSwitchSe
         // the bar's ink like every glyph, so it never sits green on the accent.
         icon={({ color }) => (
           <View style={[styles.ring, { borderColor: color === accent ? COLORS.SUCCESS : color }]}>
-            <AvatarDisc seed={userName || t("settings.connected")} uri={userImageUri} size={DISC} />
+            <AvatarDisc seed={userName ? avatarSeed(userName, serverId) : t("settings.connected")} uri={userImageUri} size={DISC} />
           </View>
         )}
         title={userName || t("settings.connected")}

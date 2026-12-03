@@ -20,6 +20,8 @@ const CELL_RADIUS = IS_TV ? 28 : 16;
 
 interface AccountAvatarProps {
   label: string;
+  /** What the generated face is drawn from (avatarSeed); the label when absent. */
+  seed?: string;
   /** The server the account lives on, under the name. */
   sublabel?: string;
   /** The picture Jellyfin holds for this user; until it loads, and if it never does, the generated face shows. */
@@ -51,7 +53,7 @@ interface AccountAvatarProps {
  * Forwards its ref to the Pressable, so a focus guide can name it.
  */
 export const AccountAvatar = forwardRef<View, AccountAvatarProps>(function AccountAvatar(
-  { label, sublabel, uri, icon, size, connected = false, loading = false, onGold = false, onPress, onLongPress, disabled = false, onFocus, onBlur, nextFocusLeft }: AccountAvatarProps,
+  { label, seed, sublabel, uri, icon, size, connected = false, loading = false, onGold = false, onPress, onLongPress, disabled = false, onFocus, onBlur, nextFocusLeft }: AccountAvatarProps,
   ref,
 ) {
   // Fabric resolves nextFocus* tags against the root view when the prop is applied, and a new
@@ -99,7 +101,7 @@ export const AccountAvatar = forwardRef<View, AccountAvatarProps>(function Accou
                   <Ionicons name={icon} size={face * 0.45} color={focused ? COLORS.TEXT_PRIMARY : COLORS.TEXT_SECONDARY} />
                 </View>
               ) : (
-                <AvatarDisc seed={label} uri={uri} size={face} />
+                <AvatarDisc seed={seed ?? label} uri={uri} size={face} />
               )}
               {loading ? <AvatarLoadingRing width={RING} radius={ringRadius} color={inkOnGold ? palette.ink : palette.accent} /> : null}
               {connected ? (

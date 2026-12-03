@@ -13,6 +13,8 @@ export interface StripPerson {
   /** The saved server this sign-in lives on, for filtering by the focused row. */
   serverKey: string;
   label: string;
+  /** The generated face's seed (avatarSeed); the label when absent. */
+  seed?: string;
   sublabel?: string;
   imageUri?: string;
   connected: boolean;
@@ -69,6 +71,7 @@ export const AccountStrip = forwardRef<AccountStripHandle, AccountStripProps>(fu
             ref={IS_TV && index === people.length - 1 ? setLastNode : undefined}
             nextFocusLeft={nextFocusLeft}
             label={person.label}
+            seed={person.seed}
             sublabel={person.sublabel}
             uri={person.imageUri}
             connected={person.connected}
