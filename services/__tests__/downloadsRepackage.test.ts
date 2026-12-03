@@ -27,7 +27,7 @@ jest.mock("@/utils/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(),
 
 import { File, Paths } from "expo-file-system";
 import type { DownloadEntry } from "@/services/downloads/manifest";
-import { ensureItemDirectory, mediaFile, repackagedFile } from "@/services/downloads/paths";
+import { ensureItemDirectory, mediaFile, repackagedFile, retaggedFile } from "@/services/downloads/paths";
 import { MAX_REPACKAGE_ATTEMPTS, needsRepackage, repackageDownload } from "@/services/downloads/repackage";
 
 function entryFor(container: string, itemId = "item1"): DownloadEntry {
@@ -41,6 +41,12 @@ function entryFor(container: string, itemId = "item1"): DownloadEntry {
     addedAt: 1,
     item: { Id: itemId, Name: "x", MediaSources: [{ Container: container }] } as unknown as DownloadEntry["item"],
   };
+}
+
+/** An MP4 whose HEVC sits under the hev1 sample entry. */
+function hev1Entry(itemId: string): DownloadEntry {
+  const entry = entryFor("mov,mp4,m4a,3gp,3g2,mj2", itemId);
+  return { ...entry, item: { ...entry.item, MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hev1", Index: 0 }] } as DownloadEntry["item"] };
 }
 
 /** The source as it exists after a transfer: a real file with bytes in it. */
@@ -84,6 +90,22 @@ describe("repackageDownload", () => {
     expect(outcome.repackaged).toBe(false);
     expect(outcome.file.uri).toBe(source.uri);
     expect(source.exists).toBe(true);
+  });
+
+  it("rewraps hev1 MP4 to a separate file and replaces the source", async () => {
+    const entry = hev1Entry("hev1-rewrap");
+    const source = sourceFor(entry, "mp4");
+    mockRepackage.mockImplementation(async ({ inputPath, outputPath }: { inputPath: string; outputPath: string }) => {
+      expect(outputPath).not.toBe(inputPath);
+      retaggedFile(entry.itemId).write("retagged");
+      return { repackaged: true, subtitleStreamIndices: [], droppedAudioIndices: [], elapsedSeconds: 0.2 };
+    });
+
+    const outcome = await repackageDownload(entry, source);
+
+    expect(outcome.repackaged).toBe(true);
+    expect(outcome.file.uri).toBe(retaggedFile(entry.itemId).uri);
+    expect(source.exists).toBe(false);
   });
 
   it("keeps the original when the native side declines", async () => {
@@ -170,6 +192,12 @@ describe("needsRepackage", () => {
     // What a crash between writing the file and writing the flag leaves behind.
     const entry = { ...entryFor("mkv", "flagless"), state: "ready" as const };
     expect(needsRepackage({ ...entry, fileUri: repackagedFile("flagless").uri })).toBe(false);
+  });
+
+  it("offers an MP4 download holding hev1 to the sweep", () => {
+    const entry = { ...hev1Entry("hev1-offer"), state: "ready" as const, repackageAttempts: 1 };
+    expect(needsRepackage(entry)).toBe(true);
+    expect(needsRepackage({ ...entry, repackaged: true, fileUri: retaggedFile("hev1-offer").uri })).toBe(false);
   });
 
   it("keeps offering a file this build could not take but a later one can", () => {

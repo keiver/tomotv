@@ -150,5 +150,10 @@ export function needsTranscoding(videoItem: JellyfinVideoItem | null, device?: V
     unsupportedContainer,
   });
 
-  return !supported || unsupportedContainer;
+  return !supported || unsupportedContainer || hev1Tagged(videoStream);
+}
+
+/** HEVC carried under the hev1 sample entry. AVFoundation decodes HEVC only from an hvc1 entry. */
+export function hev1Tagged(stream: { Codec?: string; CodecTag?: string } | undefined): boolean {
+  return (stream?.CodecTag ?? "").toLowerCase() === "hev1" && /^(hevc|h265)/i.test(stream?.Codec ?? "");
 }

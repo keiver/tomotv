@@ -39,6 +39,7 @@ import {
   removeItemDirectory,
   repackagedFile,
   resolveItemFile,
+  retaggedFile,
 } from "./paths";
 import { cancelRepackage, containerOf, needsRepackage, repackageDownload, rewrapLeftNothingPlayable } from "./repackage";
 
@@ -134,8 +135,8 @@ class DownloadManager {
         // A repackage never survives the app dying, and its output is incomplete. The
         // source it was reading is still whole, so the row goes ready on that.
         if (entry.state === "repackaging") {
-          const target = repackagedFile(entry.itemId);
-          if (target.exists && target.uri !== file.uri) {
+          for (const target of [repackagedFile(entry.itemId), retaggedFile(entry.itemId)]) {
+            if (!target.exists || target.uri === file.uri) continue;
             try {
               target.delete();
             } catch (error) {

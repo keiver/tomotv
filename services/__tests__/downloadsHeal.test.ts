@@ -39,7 +39,7 @@ jest.mock("@/services/lyrics/pipeline", () => ({ networkLyrics: jest.fn(async ()
 import { Paths } from "expo-file-system";
 import { downloadManager, HEAL_SETTLE_MS } from "@/services/downloads/manager";
 import { manifestEntry, resetManifestCache } from "@/services/downloads/manifest";
-import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile } from "@/services/downloads/paths";
+import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile, retaggedFile } from "@/services/downloads/paths";
 import { setPlaybackHold } from "@/services/playbackHold";
 import { fakeFs } from "./fakeFileSystem";
 
@@ -283,5 +283,56 @@ describe("heal sweep", () => {
     await settle();
 
     expect(mockRepackage).not.toHaveBeenCalled();
+  });
+
+  /** A launch that finds one finished MP4 holding hev1 video. */
+  async function seedHev1Mp4(state: string): Promise<void> {
+    await ensureDownloadsRoot();
+    ensureItemDirectory(ITEM);
+    mediaFile(ITEM, "mp4").write("0123456789");
+    manifestFile().write(
+      JSON.stringify({
+        [ITEM]: {
+          itemId: ITEM,
+          fileUri: mediaFile(ITEM, "mp4").uri,
+          artworkUri: null,
+          bytesWritten: 10,
+          totalBytes: 10,
+          state,
+          addedAt: 1,
+          repackageAttempts: 1,
+          item: { Id: ITEM, Name: "Held", MediaSources: [{ Container: "mov,mp4,m4a,3gp,3g2,mj2" }], MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hev1", Index: 0 }] },
+        },
+      }),
+    );
+    resetManifestCache();
+  }
+
+  it("rewrites an mp4 download holding hev1 video", async () => {
+    await seedHev1Mp4("ready");
+    mockRepackage.mockImplementation(async () => {
+      retaggedFile(ITEM).write("retagged");
+      return { repackaged: true, subtitleStreamIndices: [] };
+    });
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(mockRepackage).toHaveBeenCalledTimes(1);
+    expect(manifestEntry(ITEM)?.fileUri).toBe(retaggedFile(ITEM).uri);
+    expect(manifestEntry(ITEM)?.repackaged).toBe(true);
+  });
+
+  it("clears a half-written hev1 rewrap at hydrate", async () => {
+    await seedHev1Mp4("repackaging");
+    retaggedFile(ITEM).write("half");
+    mockRepackage.mockResolvedValue({ repackaged: false, reason: "test", permanent: true });
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(retaggedFile(ITEM).exists).toBe(false);
+    expect(mediaFile(ITEM, "mp4").exists).toBe(true);
+    expect(manifestEntry(ITEM)?.state).toBe("ready");
   });
 });

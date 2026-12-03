@@ -15,7 +15,8 @@ import { canRepackage, cancelRepackage as cancelEngineRepackage, repackageDownlo
 import { File, Paths } from "expo-file-system";
 import { logger } from "@/utils/logger";
 import type { DownloadEntry } from "./manifest";
-import { DISK_HEADROOM_BYTES, filePath, repackagedFile } from "./paths";
+import { hev1Tagged } from "@/services/jellyfin/media";
+import { DISK_HEADROOM_BYTES, filePath, repackagedFile, retaggedFile } from "./paths";
 
 /**
  * Containers AVFoundation already opens; rewrapping them would copy bytes for nothing, and an
@@ -50,7 +51,17 @@ function matchesContainer(entry: DownloadEntry, containers: string[]): boolean {
 }
 
 function alreadyNative(entry: DownloadEntry): boolean {
-  return matchesContainer(entry, NATIVE_CONTAINERS);
+  return matchesContainer(entry, NATIVE_CONTAINERS) && !hev1InMp4(entry);
+}
+
+/** An MP4 whose HEVC AVFoundation will not open until it is rewritten under hvc1. */
+export function hev1InMp4(entry: DownloadEntry): boolean {
+  return matchesContainer(entry, NATIVE_CONTAINERS) && hev1Tagged((entry.item.MediaStreams ?? []).find((stream) => stream.Type === "Video"));
+}
+
+/** Where this entry's rewrap writes. */
+export function rewrapTarget(entry: DownloadEntry): File {
+  return hev1InMp4(entry) ? retaggedFile(entry.itemId) : repackagedFile(entry.itemId);
 }
 
 /**
@@ -73,7 +84,7 @@ export function needsRepackage(entry: DownloadEntry): boolean {
   if (entry.repackaged || entry.repackageDeclined) return false;
   if ((entry.repackageAttempts ?? 0) >= MAX_REPACKAGE_ATTEMPTS) return false;
   if (alreadyNative(entry)) return false;
-  return entry.fileUri !== repackagedFile(entry.itemId).uri;
+  return entry.fileUri !== rewrapTarget(entry).uri;
 }
 
 /**
@@ -90,7 +101,7 @@ export async function repackageDownload(entry: DownloadEntry, source: File): Pro
   if (!canRepackage()) return { ...keepSource, skipped: true };
   if (alreadyNative(entry)) return keepSource;
 
-  const output = repackagedFile(entry.itemId);
+  const output = rewrapTarget(entry);
   if (output.uri === source.uri) return keepSource;
 
   if (!hasRoomFor(source.size ?? 0)) {
