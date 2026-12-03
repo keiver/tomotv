@@ -12,11 +12,17 @@ export interface OfflineCheck {
   hasReady: boolean;
   /** Nothing is pushed over the tabs: a player or item screen is never closed or covered by this. */
   onTabs: boolean;
+  /** How long the connection was up before this drop; null when it has not been up since launch. */
+  availableForMs: number | null;
 }
 
+/** A connection up for less than this before it drops again is the same outage, and gets no second toast. */
+export const OFFLINE_SETTLE_MS = 5000;
+
 /** Once per drop of the connection, on the tabs: say so, and switch to Downloads when one can play. */
-export function offlineResponse({ wasOffline, available, hasReady, onTabs }: OfflineCheck): { notify: boolean; openDownloads: boolean } {
-  const notify = !available && !wasOffline && onTabs;
+export function offlineResponse({ wasOffline, available, hasReady, onTabs, availableForMs }: OfflineCheck): { notify: boolean; openDownloads: boolean } {
+  const settled = availableForMs === null || availableForMs >= OFFLINE_SETTLE_MS;
+  const notify = !available && !wasOffline && onTabs && settled;
   return { notify, openDownloads: notify && hasReady };
 }
 
@@ -27,6 +33,7 @@ export function useOfflineOpensDownloads(): void {
   // Survives an effect re-subscribe: the native monitor re-emits the current path on every new listener,
   // so a reset-to-false here would toast a second time while already offline.
   const wasOffline = useRef(false);
+  const availableSince = useRef<number | null>(null);
 
   useEffect(() => {
     if (!downloadsSupported()) return;
@@ -36,6 +43,9 @@ export function useOfflineOpensDownloads(): void {
       // across the hydrate, where two in-flight events could resolve out of order and set the flag backwards.
       const previously = wasOffline.current;
       wasOffline.current = !available;
+      const now = Date.now();
+      if (available && (previously || availableSince.current === null)) availableSince.current = now;
+      const availableForMs = !available && !previously && availableSince.current !== null ? now - availableSince.current : null;
       void (async () => {
         await downloadManager.hydrate();
         if (stale) return;
@@ -45,6 +55,7 @@ export function useOfflineOpensDownloads(): void {
           available,
           hasReady: downloadManager.getState().entries.some((entry) => entry.state === "ready"),
           onTabs: root?.routes[root.index]?.name === "(tabs)",
+          availableForMs,
         });
         if (response.notify) showToast(t("downloads.offline"));
         if (response.openDownloads) router.navigate("/downloads");

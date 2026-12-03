@@ -1,4 +1,4 @@
-import { offlineResponse, useOfflineOpensDownloads } from "@/hooks/useOfflineOpensDownloads";
+import { OFFLINE_SETTLE_MS, offlineResponse, useOfflineOpensDownloads } from "@/hooks/useOfflineOpensDownloads";
 import { showToast } from "@/services/toast";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
@@ -33,7 +33,7 @@ jest.mock("expo-router", () => ({
   useNavigation: () => ({ getState: () => ({ index: 0, routes: [{ name: mockTop }] }) }),
 }));
 
-const OFFLINE = { wasOffline: false, available: false, hasReady: true, onTabs: true };
+const OFFLINE = { wasOffline: false, available: false, hasReady: true, onTabs: true, availableForMs: null };
 
 describe("offlineResponse", () => {
   it("says so and opens Downloads when the connection is gone and a finished download can play", () => {
@@ -50,7 +50,17 @@ describe("offlineResponse", () => {
     expect(offlineResponse({ ...OFFLINE, wasOffline: true })).toEqual(nothing);
     expect(offlineResponse({ ...OFFLINE, onTabs: false })).toEqual(nothing);
   });
+
+  it("stays quiet when the connection drops again before it settled", () => {
+    expect(offlineResponse({ ...OFFLINE, availableForMs: OFFLINE_SETTLE_MS - 1 })).toEqual({ notify: false, openDownloads: false });
+    expect(offlineResponse({ ...OFFLINE, availableForMs: OFFLINE_SETTLE_MS })).toEqual({ notify: true, openDownloads: true });
+  });
 });
+
+let mockNow = 0;
+const advance = (ms: number) => {
+  mockNow += ms;
+};
 
 function Harness() {
   useOfflineOpensDownloads();
@@ -74,6 +84,30 @@ describe("useOfflineOpensDownloads", () => {
     mockHydrate.mockResolvedValue(undefined);
     mockNavigate.mockClear();
     (showToast as jest.Mock).mockClear();
+    mockNow = 0;
+    jest.spyOn(Date, "now").mockImplementation(() => mockNow);
+  });
+
+  afterEach(() => jest.restoreAllMocks());
+
+  it("toasts once when the connection flaps before it settled, and again after it stayed up past the settle time", async () => {
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(React.createElement(Harness));
+    });
+    await emit(false);
+    await emit(true);
+    advance(1000);
+    await emit(false);
+    await emit(true);
+    advance(1000);
+    await emit(false);
+    expect(showToast).toHaveBeenCalledTimes(1);
+    await emit(true);
+    advance(OFFLINE_SETTLE_MS);
+    await emit(false);
+    expect(showToast).toHaveBeenCalledTimes(2);
+    act(() => tree.unmount());
   });
 
   it("answers each drop of the connection while the app runs, once per drop", async () => {
@@ -83,12 +117,14 @@ describe("useOfflineOpensDownloads", () => {
     });
     await emit(true);
     expect(mockNavigate).not.toHaveBeenCalled();
+    advance(OFFLINE_SETTLE_MS);
     await emit(false);
     expect(showToast).toHaveBeenCalledWith("downloads.offline");
     expect(mockNavigate).toHaveBeenCalledWith("/downloads");
     await emit(false);
     expect(mockNavigate).toHaveBeenCalledTimes(1);
     await emit(true);
+    advance(OFFLINE_SETTLE_MS);
     await emit(false);
     expect(mockNavigate).toHaveBeenCalledTimes(2);
     act(() => tree.unmount());
@@ -131,6 +167,7 @@ describe("useOfflineOpensDownloads", () => {
       await Promise.resolve();
     });
     (showToast as jest.Mock).mockClear();
+    advance(OFFLINE_SETTLE_MS);
     await emit(false);
     expect(showToast).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
