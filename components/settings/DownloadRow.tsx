@@ -7,6 +7,7 @@ import { downloadManager, type DownloadProgress } from "@/services/downloads/man
 import type { DownloadEntry, DownloadState } from "@/services/downloads/manifest";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
+import { cardResumeProgress } from "@/utils/resumeProgress";
 import { formatSeasonEpisode } from "@/utils/seasonEpisode";
 import { t } from "@/services/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -110,7 +111,7 @@ export function DownloadRow({ entry, selected, onPress, onRemove, onFocus, neste
   return (
     <SwipeToRemove label={cleanLabel(entry.item.Name)} onRemove={onRemove}>
       <ListRow
-        icon={() => <PosterMark uri={localArtworkUri(entry.itemId)} />}
+        icon={() => <PosterMark uri={localArtworkUri(entry.itemId)} progress={entry.state === "ready" ? cardResumeProgress(entry.item) : undefined} />}
         title={cleanLabel(entry.item.Name)}
         subtitle={line}
         trailingIcon={trailing}

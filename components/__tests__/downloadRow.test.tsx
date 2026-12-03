@@ -59,6 +59,19 @@ describe("DownloadRow", () => {
     expect(mark.props.uri).toBe("file:///doc/downloads/a/poster.jpg");
   });
 
+  it("shows how far a started episode was watched", () => {
+    const item = { Id: "a", Name: "Bloom", RunTimeTicks: 1000, UserData: { PlaybackPositionTicks: 250, Played: false } };
+    const tree = render(ENTRY("ready", { item } as never), () => {});
+    expect(tree.root.findByType(PosterMark).props.progress).toBe(0.25);
+    expect(tree.root.findAll((node) => node.props.testID === "poster-mark-progress")).not.toHaveLength(0);
+  });
+
+  it("shows no bar on a watched episode", () => {
+    const item = { Id: "a", Name: "Bloom", RunTimeTicks: 1000, UserData: { PlaybackPositionTicks: 250, Played: true } };
+    const tree = render(ENTRY("ready", { item } as never), () => {});
+    expect(tree.root.findAll((node) => node.props.testID === "poster-mark-progress")).toHaveLength(0);
+  });
+
   it("offers Remove as a named action, which is the only route a screen reader has to it", () => {
     const onRemove = jest.fn();
     const target = actionTarget(render(ENTRY("ready"), onRemove));

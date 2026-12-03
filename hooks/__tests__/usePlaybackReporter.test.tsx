@@ -22,6 +22,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   updateUserItemData: jest.fn().mockResolvedValue(undefined),
   markItemPlayed: jest.fn(),
 }));
+jest.mock("@/services/downloads/offlineProgress", () => ({ recordLocalPosition: jest.fn(), recordOfflinePosition: jest.fn() }));
 
 import { reportPlaybackStart, reportPlaybackProgress, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
 
@@ -330,6 +331,20 @@ describe("usePlaybackReporter", () => {
 
       expect(mockStopped).toHaveBeenCalledTimes(1);
       expect(mockUserData).not.toHaveBeenCalled();
+    });
+
+    it("marks a downloaded item watched on the device when it plays to the end", async () => {
+      const { recordLocalPosition, recordOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordLocalPosition: jest.Mock; recordOfflinePosition: jest.Mock };
+      const { renderer, hook } = renderReporter(makeProps());
+      act(() => hook().markStarted());
+      recordLocalPosition.mockClear();
+
+      act(() => hook().markEnded());
+
+      expect(recordLocalPosition).toHaveBeenCalledWith("video-1", 0, true);
+      expect(recordOfflinePosition).toHaveBeenCalledWith("video-1", 0, true);
+      act(() => renderer.unmount());
+      await act(async () => {});
     });
   });
 

@@ -449,6 +449,8 @@ class AudioPlayerManager {
       }
       if (session.durationSeconds > 0 && finalPosition / session.durationSeconds >= COMPLETION_THRESHOLD) {
         markItemPlayed(session.itemId, true);
+        recordLocalPosition(session.itemId, 0, true);
+        recordOfflinePosition(session.itemId, 0, true);
       }
     });
   }

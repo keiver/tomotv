@@ -398,7 +398,12 @@ export function usePlaybackReporter({
     });
     // Natural end is unambiguous completion — repaint the library checkmark immediately.
     // A live stream that ends was cut off, not watched through.
-    if (!session.live) markItemPlayed(session.itemId, true);
+    if (!session.live) {
+      markItemPlayed(session.itemId, true);
+      // Both write only for a downloaded item. A Stopped report never says whether it landed.
+      recordLocalPosition(session.itemId, 0, true);
+      recordOfflinePosition(session.itemId, 0, true);
+    }
     logger.info("Video ended, Stopped reported", {
       service: "usePlaybackReporter",
       videoId: session.itemId.substring(0, 8),

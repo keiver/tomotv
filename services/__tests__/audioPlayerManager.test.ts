@@ -275,6 +275,21 @@ describe("audioPlayerManager", () => {
       expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ ItemId: "b", PlaySessionId: "session-2" }));
     });
 
+    it("marks a downloaded track watched on the device when it plays to the end", async () => {
+      const offline = jest.requireActual("../downloads/offlineProgress") as typeof import("../downloads/offlineProgress");
+      const local = jest.spyOn(offline, "recordLocalPosition").mockImplementation(() => {});
+      const held = jest.spyOn(offline, "recordOfflinePosition").mockImplementation(() => {});
+      await startAndOpenFirstTrack();
+
+      mockHandlers!.onTrackChanged({ index: 1, trackId: "b", previousIndex: 0, previousTrackId: "a", previousPosition: 180, natural: true });
+      await flush();
+
+      expect(local).toHaveBeenCalledWith("a", 0, true);
+      expect(held).toHaveBeenCalledWith("a", 0, true);
+      local.mockRestore();
+      held.mockRestore();
+    });
+
     it("manual skip: Stopped at the skip position, persists resume, no played mark", async () => {
       await startAndOpenFirstTrack();
 
