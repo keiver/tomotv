@@ -23,6 +23,8 @@ jest.mock("@/components/settings/CardSizeSection", () => ({ CardSizeSection: () 
 jest.mock("@/hooks/useSavedThemes", () => ({ useSavedThemes: () => ({ themes: [{ id: "t1", name: "Sea", accent: "#12CBC4" }], pending: [], status: "ready" }) }));
 jest.mock("@/services/themeLibrary", () => ({ deleteTheme: jest.fn(async () => undefined), themeSaveInFlight: () => false }));
 jest.mock("@/utils/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+let mockConnected = true;
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ isConnected: mockConnected, isReady: true }) }));
 
 function render() {
   let tree!: TestRenderer.ReactTestRenderer;
@@ -114,5 +116,34 @@ describe("Appearance", () => {
     expect(getUiPreferences().cardTheme).toEqual(DEFAULT_CARD_THEME);
     alert.mockRestore();
     act(() => tree.unmount());
+  });
+
+  describe("signed out", () => {
+    beforeEach(() => {
+      mockConnected = false;
+    });
+    afterAll(() => {
+      mockConnected = true;
+    });
+
+    it("offers the built-in themes with no New theme row and no server note", () => {
+      const tree = render();
+      expect(cells(tree).map((node) => node.props.accessibilityLabel)).toEqual(["Tomo", "Blue", "Green", "Purple"]);
+      expect(tree.root.findAll((node) => node.props.title === "New theme")).toHaveLength(0);
+      expect(tree.root.findAll((node) => node.props.children === "Couldn't load your saved themes from the server.")).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+
+    it("chooses any theme and never opens the editor", () => {
+      const tree = render();
+      act(() => cells(tree)[1].props.onPress());
+      expect(getUiPreferences().cardTheme.id).toBe(cells(tree)[1].props.testID.replace("theme-cell-", ""));
+      act(() => cells(tree)[1].props.onPress());
+      act(() => cells(tree)[0].props.onPress());
+      act(() => cells(tree)[0].props.onPress());
+      expect(getUiPreferences().cardTheme).toEqual(DEFAULT_CARD_THEME);
+      expect(mockPush).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
   });
 });

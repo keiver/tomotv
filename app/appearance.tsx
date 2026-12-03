@@ -6,6 +6,7 @@ import { settingsStyles, sideInsets } from "@/components/settings/styles";
 import { tick } from "@/components/settings/tick";
 import { themeName } from "@/components/theme/theme-name";
 import { ThemeStrip } from "@/components/theme/theme-strip";
+import { useAuth } from "@/contexts/AuthContext";
 import { useSavedThemes } from "@/hooks/useSavedThemes";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { BUILT_IN_THEMES, type CardTheme, DEFAULT_CARD_THEME } from "@/services/cardTheme";
@@ -30,9 +31,13 @@ export default function AppearanceScreen() {
   const headerHeight = useHeaderHeight();
   const router = useRouter();
   const { cardTheme, background } = useUiPreferences();
+  const { isConnected } = useAuth();
   const saved = useSavedThemes();
-  const custom: { theme: CardTheme; pending: boolean }[] = [...saved.themes.map((theme) => ({ theme, pending: false })), ...saved.pending.map((theme) => ({ theme, pending: true }))];
-  const hasFooter = saved.status === "failed" || custom.length > 0;
+  // Saved themes live on the account: signed out there is nothing to list and nowhere to save a new one.
+  const custom: { theme: CardTheme; pending: boolean }[] = isConnected
+    ? [...saved.themes.map((theme) => ({ theme, pending: false })), ...saved.pending.map((theme) => ({ theme, pending: true }))]
+    : [];
+  const hasFooter = isConnected && (saved.status === "failed" || custom.length > 0);
 
   // A saved theme changed on another device: the copy this device draws from follows it. Not while
   // this device's own save is on its way, when the list may still hold the theme as it was.
@@ -64,6 +69,7 @@ export default function AppearanceScreen() {
       },
     ]);
 
+  const pick = (theme: CardTheme) => updateUiPreferences({ cardTheme: theme });
   const strip = [...BUILT_IN_THEMES.map((theme) => ({ theme, saved: false, pending: false })), ...custom.map(({ theme, pending }) => ({ theme, saved: true, pending }))];
 
   return (
@@ -77,9 +83,9 @@ export default function AppearanceScreen() {
             <Text style={settingsStyles.sectionHeaderText}>{t("appearance.themesHeader")}</Text>
           </View>
           <View style={settingsStyles.section}>
-            <ThemeStrip items={strip} chosenId={cardTheme.id} onPick={(theme) => updateUiPreferences({ cardTheme: theme })} onEdit={edit} onRemove={confirmRemove} />
+            <ThemeStrip items={strip} chosenId={cardTheme.id} onPick={pick} onEdit={isConnected ? edit : pick} onRemove={confirmRemove} />
             {/* Not the card's last row when the footer follows it: the footer closes the card, square on top. */}
-            <ListRow icon="add-circle-outline" title={t("appearance.newTheme")} trailingIcon="chevron-forward" onPress={() => edit()} isLast={!hasFooter} />
+            {isConnected ? <ListRow icon="add-circle-outline" title={t("appearance.newTheme")} trailingIcon="chevron-forward" onPress={() => edit()} isLast={!hasFooter} /> : null}
             {hasFooter ? (
               <SectionFooter>
                 <Text style={settingsStyles.sectionNote}>{saved.status === "failed" ? t("appearance.loadFailed") : t("appearance.manageHint")}</Text>
