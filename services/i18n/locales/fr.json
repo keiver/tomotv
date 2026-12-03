@@ -704,6 +704,7 @@
   "downloads.removeOne": "Retirer ce téléchargement de l'appareil ?",
   "downloads.removeGroup": "Retirer les {count} éléments de cet appareil ? Cela libère {size}.",
   "downloads.itemsCount": "{count} éléments",
+  "downloads.watchedCount": "{count} vus",
   "downloads.someFailed": "{count} · certains ont échoué",
   "downloads.doneOf": "{done} sur {total}",
   "downloads.shuffleName": "Lire {name} en aléatoire",

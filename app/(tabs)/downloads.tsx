@@ -14,7 +14,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { localArtworkUri } from "@/services/downloads/localSource";
 import { downloadManager, type DownloadsUIState } from "@/services/downloads/manager";
 import { downloadsSupported } from "@/services/downloads/paths";
-import { groupDownloads, locateDownload, totalDownloadedBytes, type DownloadGroup, type DownloadListRow } from "@/services/downloads/grouping";
+import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watchedInGroup, type DownloadGroup, type DownloadListRow } from "@/services/downloads/grouping";
 import type { DownloadEntry } from "@/services/downloads/manifest";
 import { useDownloadPlayback } from "@/hooks/useDownloadPlayback";
 import { cleanLabel } from "@/utils/cleanLabel";
@@ -39,7 +39,8 @@ function groupArtwork(group: DownloadGroup): string | null {
 /** What a folder row says about itself: how many, how far along, how big. */
 function groupSubtitle(group: DownloadGroup): string {
   const count = t("downloads.itemsCount").replace("{count}", String(group.entries.length));
-  if (group.state === "ready") return `${count} · ${formatFileSize(group.bytes)}`;
+  const watched = watchedInGroup(group);
+  if (group.state === "ready") return [count, watched > 0 ? t("downloads.watchedCount").replace("{count}", String(watched)) : null, formatFileSize(group.bytes)].filter(Boolean).join(" · ");
   if (group.state === "failed") return t("downloads.someFailed").replace("{count}", count);
   const done = group.entries.filter((entry) => entry.state === "ready").length;
   const progress = t("downloads.doneOf").replace("{done}", String(done)).replace("{total}", String(group.entries.length));
@@ -108,10 +109,8 @@ function DownloadsScreen() {
   // Signed out, the list holds only what it can actually play. An unfinished transfer has no
   // server to resume against, so it is not a file this device has: it is hidden until it is.
   const listed = useMemo(() => (isConnected ? state.entries : state.entries.filter((entry) => entry.state === "ready")), [isConnected, state.entries]);
-  const flat = useMemo(() => flatten(groupDownloads(listed), expanded), [listed, expanded]);
-  // What a row outside any folder queues against: the other loose downloads, not the whole
-  // device. A track opened next to an album should not walk into that album.
-  const loose = useMemo(() => listed.filter((entry) => !entry.group), [listed]);
+  const grouped = useMemo(() => groupDownloads(listed), [listed]);
+  const flat = useMemo(() => flatten(grouped, expanded), [grouped, expanded]);
   // The gauge and Remove All read the whole manifest either way: a half-written file still
   // occupies the disk it is being measured against, and removing everything still removes it.
   const stored = totalDownloadedBytes(state.entries);
@@ -276,7 +275,7 @@ function DownloadsScreen() {
         <DownloadRow
           entry={item.entry}
           selected={selected === item.entry.itemId}
-          onPress={() => press(item.entry, member ? item.group.entries : loose, member ? item.group.id : "downloads", member ? item.group.name : t("downloads.title"))}
+          onPress={() => press(item.entry, member ? item.group.entries : queueFrom(grouped, item.entry.itemId), member ? item.group.id : "downloads", member ? item.group.name : t("downloads.title"))}
           onRemove={() => confirmRemove(item.entry)}
           onFocus={onFocus}
           nested={member}
@@ -285,7 +284,7 @@ function DownloadsScreen() {
         />
       );
     },
-    [flat.length, loose, selected, playback, press, confirmRemove, confirmRemoveGroup, clearMark, pinListToTop, pinListToBottom],
+    [flat.length, grouped, selected, playback, press, confirmRemove, confirmRemoveGroup, clearMark, pinListToTop, pinListToBottom],
   );
 
   if (!downloadsSupported()) {

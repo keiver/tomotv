@@ -704,6 +704,7 @@
   "downloads.removeOne": "¿Eliminar esta descarga del dispositivo?",
   "downloads.removeGroup": "¿Eliminar los {count} elementos de este dispositivo? Eso libera {size}.",
   "downloads.itemsCount": "{count} elementos",
+  "downloads.watchedCount": "{count} vistos",
   "downloads.someFailed": "{count} · algunos fallaron",
   "downloads.doneOf": "{done} de {total}",
   "downloads.shuffleName": "Reproducir {name} al azar",

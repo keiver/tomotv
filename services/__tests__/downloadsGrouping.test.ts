@@ -3,7 +3,7 @@
  * folder row that misreports its size or claims to be finished while part of it is not is a
  * user deleting the wrong several gigabytes.
  */
-import { groupDownloads, locateDownload, totalDownloadedBytes } from "@/services/downloads/grouping";
+import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watchedInGroup } from "@/services/downloads/grouping";
 import type { DownloadEntry, DownloadState } from "@/services/downloads/manifest";
 
 const MB = 1024 ** 2;
@@ -122,5 +122,28 @@ describe("locateDownload", () => {
 
   it("finds nothing while the items are still being queued", () => {
     expect(locateDownload(groupDownloads([entry("a")]), "album-1")).toBeNull();
+  });
+});
+
+describe("watchedInGroup", () => {
+  it("counts the members played to the end", () => {
+    const watched = (id: string) => inAlbum(id, { item: { Id: id, Name: id, UserData: { Played: true } } as never });
+    const rows = groupDownloads([watched("a"), watched("b"), inAlbum("c")]);
+    if (rows[0].kind !== "group") throw new Error("expected a group");
+    expect(watchedInGroup(rows[0].group)).toBe(2);
+  });
+});
+
+describe("queueFrom", () => {
+  // Newest first on screen: movie (t=5), the album (t=4), film (t=3), then old (t=1).
+  const rows = groupDownloads([entry("old", { addedAt: 1 }), entry("film", { addedAt: 3 }), inAlbum("t1", { addedAt: 2 }), inAlbum("t2", { addedAt: 4 }), entry("movie", { addedAt: 5 })]);
+  const ids = (queue: DownloadEntry[]) => queue.map((queued) => queued.itemId);
+
+  it("queues a loose file and every row after it, folders opened into their files", () => {
+    expect(ids(queueFrom(rows, "movie"))).toEqual(["movie", "t1", "t2", "film", "old"]);
+  });
+
+  it("leaves out rows above the pressed file", () => {
+    expect(ids(queueFrom(rows, "film"))).toEqual(["film", "old"]);
   });
 });
