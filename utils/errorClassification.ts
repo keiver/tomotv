@@ -30,6 +30,8 @@ export enum PlaybackErrorType {
   RECORDING_HOLD = "RECORDING_HOLD",
   /** A recording's file holds a provider's refusal, not video. */
   EMPTY_RECORDING = "EMPTY_RECORDING",
+  /** A downloaded file neither direct play nor the engine opens; the server is never asked. */
+  DOWNLOAD_UNPLAYABLE = "DOWNLOAD_UNPLAYABLE",
   UNKNOWN = "UNKNOWN",
 }
 
@@ -42,6 +44,10 @@ const ERROR_PATTERNS: { type: PlaybackErrorType; patterns: RegExp[] }[] = [
   {
     type: PlaybackErrorType.EMPTY_RECORDING,
     patterns: [/^Recording has no video$/],
+  },
+  {
+    type: PlaybackErrorType.DOWNLOAD_UNPLAYABLE,
+    patterns: [/^Downloaded file has no lane on this device$/],
   },
   {
     type: PlaybackErrorType.PROTECTED,
@@ -142,6 +148,7 @@ const PLAYBACK_ERROR_KEYS: Record<PlaybackErrorType, StringKey> = {
   [PlaybackErrorType.PROVIDER_LIMIT]: "player.error.providerLimit",
   [PlaybackErrorType.RECORDING_HOLD]: "player.error.providerLimit",
   [PlaybackErrorType.EMPTY_RECORDING]: "player.error.emptyRecording",
+  [PlaybackErrorType.DOWNLOAD_UNPLAYABLE]: "player.error.downloadUnplayable",
   [PlaybackErrorType.UNKNOWN]: "player.error.unknown",
 };
 

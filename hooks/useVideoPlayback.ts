@@ -781,7 +781,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       const lane = selectLane(gates, { canRemux, subtitlesOff: getSubtitlePreferenceSync().kind === "off" });
       const serverBlock = lane.mode === "transcode" && !gates.heldOnDisk ? serverTranscodeBlock(details) : null;
       if (serverBlock) failServerOff(serverBlock);
-      if (lane.unplayable) failWith(PLAYBACK_ERROR_IDS.LIVE_NOLANE, lane.unplayable);
+      if (lane.unplayable) failWith(gates.live ? PLAYBACK_ERROR_IDS.LIVE_NOLANE : PLAYBACK_ERROR_IDS.NOLANE, lane.unplayable);
       const selectedMode = lane.mode;
       burnInSubtitleIndexRef.current = lane.burnInSubtitleIndex;
 

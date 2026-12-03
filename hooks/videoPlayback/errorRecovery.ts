@@ -18,6 +18,7 @@ const SERVER_WOULD_NOT_HELP: readonly PlaybackErrorType[] = [
   PlaybackErrorType.PROTECTED,
   PlaybackErrorType.NETWORK,
   PlaybackErrorType.EMPTY_RECORDING,
+  PlaybackErrorType.DOWNLOAD_UNPLAYABLE,
 ];
 
 /** What the error screen says about the server lane: who turned it off, when it was the rung this failure skipped. */
@@ -42,6 +43,7 @@ export function shouldAutomaticallyRetry(input: { live: boolean; heldOnDisk: boo
     case PlaybackErrorType.PROTECTED:
     case PlaybackErrorType.RECORDING_HOLD:
     case PlaybackErrorType.EMPTY_RECORDING:
+    case PlaybackErrorType.DOWNLOAD_UNPLAYABLE:
       return false;
     // A corrupt-looking message can still be one lane's fault, until every lane has said it.
     case PlaybackErrorType.CORRUPT:
