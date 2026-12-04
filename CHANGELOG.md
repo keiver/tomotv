@@ -2,6 +2,34 @@
 
 All notable changes to Tomo TV are documented here.
 
+## [2.2.17]
+
+### Added
+
+- A picture from the library or Photos as the background, with an optional blur
+- A switch per card badge kind
+- Continue on Home from downloads while offline
+- Downloads show watched progress and are marked watched at the end
+- A loose download queues itself and every row below it
+- Appearance and Playback settings when signed out
+- Finder file sharing on iPhone and iPad
+
+### Fixed
+
+- A downloaded file never plays through the server and keeps its subtitle choice
+- A downloaded HEVC file tagged `hev1` shows its picture
+- Free space on the downloads screen stays current
+- One offline toast per offline period
+- Audio artwork no longer goes missing or spins forever
+- Screens leave room for the mini player
+- Settings: NOT MEASURED hides offline, and the duplicate device language row is gone
+
+### Changed
+
+- Expo SDK 58 and React Native 0.88 (issue 118)
+- `react-native-video` 6.20.0
+- The mini player is up to 325 points wide, from 288
+
 ## [2.2.16]
 
 ### Added
