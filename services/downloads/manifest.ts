@@ -90,7 +90,8 @@ const WRITE_INTERVAL_MS = 2000;
 let entries: Manifest = {};
 let loading: Promise<Manifest> | null = null;
 // Serialized so two whole-file writes can never interleave.
-let writeChain: Promise<void> | null = null;
+let writeChain: Promise<boolean> | null = null;
+let lastWriteLanded = true;
 let pendingWrite: ReturnType<typeof setTimeout> | null = null;
 let batchDepth = 0;
 let batchDirty = false;
@@ -182,6 +183,7 @@ export function resetManifestCache(): void {
   if (pendingWrite) clearTimeout(pendingWrite);
   pendingWrite = null;
   batchDirty = false;
+  lastWriteLanded = true;
 }
 
 /** A burst is a batched enqueue's put; a transition (pause, ready, failed, removal) is worth
@@ -209,27 +211,30 @@ function scheduleWrite(urgency: "burst" | "transition" | "interval" = "transitio
 function writeNow(): void {
   batchDirty = false;
   const snapshot = JSON.stringify(entries);
-  const run = (writeChain ?? Promise.resolve())
+  const run = (writeChain ?? Promise.resolve(true))
     .then(async () => {
       await ensureDownloadsRoot();
       // Legacy module: its write is async and atomic, where File.write blocks the JS thread.
       await writeAsStringAsync(manifestFile().uri, snapshot);
+      return true;
     })
     .catch((error) => {
       logger.warn("Downloads manifest write failed", error, { service: "Downloads" });
+      return false;
     });
   writeChain = run;
-  void run.then(() => {
+  void run.then((landed) => {
+    lastWriteLanded = landed;
     if (writeChain === run) writeChain = null;
   });
 }
 
-/** Waits for the manifest to hit disk, running any interval write that is still pending. */
-export async function flushManifest(): Promise<void> {
+/** Waits for the manifest's newest write, running any interval write still pending. False when that write failed. */
+export async function flushManifest(): Promise<boolean> {
   if (pendingWrite || batchDirty) {
     if (pendingWrite) clearTimeout(pendingWrite);
     pendingWrite = null;
     writeNow();
   }
-  await writeChain;
+  return writeChain ? await writeChain : lastWriteLanded;
 }

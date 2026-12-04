@@ -426,8 +426,8 @@ class DownloadManager {
     });
     this.notify();
     if (!replaced) return;
-    await flushManifest();
-    this.dropReplacedSource(entry.itemId, file);
+    if (await flushManifest()) this.dropReplacedSource(entry.itemId, file);
+    else logger.warn("Kept the source after repackaging, the manifest write failed", { service: "Downloads", itemId: entry.itemId });
   }
 
   /** Deletes the source a rewrap replaced, once the manifest on disk names the rewrap. */

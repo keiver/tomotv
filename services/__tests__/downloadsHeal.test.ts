@@ -8,8 +8,10 @@
  */
 
 jest.mock("expo-file-system", () => require("./fakeFileSystem"));
+let mockManifestWriteFails = false;
 jest.mock("expo-file-system/legacy", () => ({
   writeAsStringAsync: async (uri: string, content: string) => {
+    if (mockManifestWriteFails) throw new Error("no space left on device");
     const { File: FakeFile } = require("./fakeFileSystem");
     new FakeFile(uri).write(content);
   },
@@ -45,7 +47,7 @@ jest.mock("@/services/lyrics/pipeline", () => ({ networkLyrics: jest.fn(async ()
 import { File, Paths } from "expo-file-system";
 import { downloadManager, HEAL_SETTLE_MS } from "@/services/downloads/manager";
 import { manifestEntry, resetManifestCache } from "@/services/downloads/manifest";
-import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile, retaggedFile } from "@/services/downloads/paths";
+import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile, resolveItemFile, retaggedFile } from "@/services/downloads/paths";
 import { setPlaybackHold } from "@/services/playbackHold";
 import { fakeFs } from "./fakeFileSystem";
 
@@ -87,6 +89,7 @@ describe("heal sweep", () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     fakeFs.clear();
+    mockManifestWriteFails = false;
     resetManifestCache();
     (downloadManager as any).hydrated = false;
     (downloadManager as any).hydrating = null;
@@ -230,6 +233,35 @@ describe("heal sweep", () => {
     expect(onDiskAtDelete).toEqual([repackagedFile(ITEM).uri]);
     expect(mediaFile(ITEM, "mkv").exists).toBe(false);
     expect(manifestEntry(ITEM)?.replacedFileUri).toBeUndefined();
+  });
+
+  it("keeps the source when the manifest naming the rewrap could not be written, and the next launch plays", async () => {
+    await seedReadyMkv();
+    mockRepackage.mockImplementation(async () => {
+      repackagedFile(ITEM).write("rewrapped");
+      return { repackaged: true, subtitleStreamIndices: [] };
+    });
+    mockManifestWriteFails = true;
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(mediaFile(ITEM, "mkv").exists).toBe(true);
+    expect(manifestEntry(ITEM)?.fileUri).toBe(repackagedFile(ITEM).uri);
+
+    // The app dies here: the manifest on disk still names the mkv.
+    mockManifestWriteFails = false;
+    resetManifestCache();
+    (downloadManager as any).hydrated = false;
+    (downloadManager as any).hydrating = null;
+    await downloadManager.hydrate();
+    expect(mediaFile(ITEM, "mkv").exists).toBe(true);
+    await settle();
+
+    // The sweep rewraps it again, and with the manifest written the source goes.
+    expect(manifestEntry(ITEM)?.state).toBe("ready");
+    expect(resolveItemFile(ITEM, manifestEntry(ITEM)?.fileUri).exists).toBe(true);
+    expect(mediaFile(ITEM, "mkv").exists).toBe(false);
   });
 
   it("removes the source a rewrap left behind when the app died after saving it", async () => {
