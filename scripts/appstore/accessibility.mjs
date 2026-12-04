@@ -1,7 +1,6 @@
 /**
- * Accessibility Nutrition Labels: accessibility.json keeps one entry per app version, each
- * the per-device answers for that version. The store gets the entry of the version that is
- * live on each platform. Pure: nothing here touches the network.
+ * Accessibility Nutrition Labels: accessibility.json holds the answers for each device Tomo
+ * ships, and the store is made to match it. Pure: nothing here touches the network.
  */
 import fs from "node:fs";
 
@@ -23,46 +22,37 @@ export const NOT_OFFERED = {
   MAC: ["supportsLargerText"],
 };
 
-/** The devices Tomo ships, and the store platform whose live version each device's label describes. */
+/** The devices Tomo ships, and the store platform each one is sold on. */
 export const PLATFORM_OF = { IPHONE: "IOS", IPAD: "IOS", MAC: "MAC_OS", APPLE_TV: "TV_OS" };
 
 export const offeredFeatures = (family) => FEATURES.filter((feature) => !(NOT_OFFERED[family] ?? []).includes(feature));
 
-const VERSION = /^\d+\.\d+(\.\d+)?$/;
 const isObject = (value) => !!value && typeof value === "object" && !Array.isArray(value);
 
-function entryProblems(version, entry) {
-  if (!isObject(entry)) return [`${version}: must be an object keyed by device family`];
+/** Every problem in the file, so one run lists them all. */
+export function problems(record) {
+  if (!isObject(record)) return ["the file must be an object keyed by device family"];
   const found = [];
-  const families = Object.keys(entry);
-  if (families.length === 0) found.push(`${version}: no device family is declared`);
-  for (const family of families) {
+  for (const family of Object.keys(record)) {
     if (!(family in PLATFORM_OF)) {
-      found.push(`${version}.${family}: not a device family Tomo ships (${Object.keys(PLATFORM_OF).join(", ")})`);
+      found.push(`${family}: not a device family Tomo ships (${Object.keys(PLATFORM_OF).join(", ")})`);
       continue;
     }
-    const answers = entry[family];
+    const answers = record[family];
     if (!isObject(answers)) {
-      found.push(`${version}.${family}: must be an object of feature answers`);
+      found.push(`${family}: must be an object of feature answers`);
       continue;
     }
     const offered = offeredFeatures(family);
     for (const key of Object.keys(answers)) {
-      if (!FEATURES.includes(key)) found.push(`${version}.${family}.${key}: not an Apple accessibility feature`);
-      else if (!offered.includes(key)) found.push(`${version}.${family}.${key}: Apple does not offer this feature on ${family}`);
-      else if (typeof answers[key] !== "boolean") found.push(`${version}.${family}.${key}: must be true or false`);
+      if (!FEATURES.includes(key)) found.push(`${family}.${key}: not an Apple accessibility feature`);
+      else if (!offered.includes(key)) found.push(`${family}.${key}: Apple does not offer this feature on ${family}`);
+      else if (typeof answers[key] !== "boolean") found.push(`${family}.${key}: must be true or false`);
     }
-    for (const feature of offered) if (!(feature in answers)) found.push(`${version}.${family}.${feature}: missing`);
+    for (const feature of offered) if (!(feature in answers)) found.push(`${family}.${feature}: missing`);
   }
+  for (const family of Object.keys(PLATFORM_OF)) if (!(family in record)) found.push(`${family}: missing`);
   return found;
-}
-
-/** Every problem in the file, so one run lists them all. */
-export function problems(record) {
-  if (!isObject(record)) return ["the file must be an object keyed by app version"];
-  const versions = Object.keys(record);
-  if (versions.length === 0) return ["no version is recorded"];
-  return versions.flatMap((version) => (VERSION.test(version) ? entryProblems(version, record[version]) : [`${version}: not an app version`]));
 }
 
 export function readAccessibility(file) {
@@ -72,33 +62,16 @@ export function readAccessibility(file) {
   return record;
 }
 
-export function compareVersions(a, b) {
-  const pa = a.split(".").map(Number);
-  const pb = b.split(".").map(Number);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
-    if (diff) return diff;
-  }
-  return 0;
-}
-
-/** The record with an entry for `version`; a missing one starts as a copy of the newest entry. */
-export function withVersion(record, version) {
-  if (record[version]) return { record, copiedFrom: null };
-  const newest = Object.keys(record).sort(compareVersions).at(-1);
-  return { record: { ...record, [version]: structuredClone(record[newest]) }, copiedFrom: newest };
-}
-
 /** The version a platform's customers get today, from its App Store versions. */
 export function liveVersion(versions) {
   return versions.find((version) => version.attributes?.appVersionState === "READY_FOR_DISTRIBUTION")?.attributes.versionString ?? null;
 }
 
-/** Per device Tomo ships: its platform's live version and that version's answers, null when none are recorded. */
+/** Per device Tomo ships: its answers, null while its platform has no live version. */
 export function liveAnswers(record, liveByPlatform) {
   return Object.keys(PLATFORM_OF).map((family) => {
     const version = liveByPlatform[PLATFORM_OF[family]] ?? null;
-    return { family, version, answers: (version && record[version]?.[family]) || null };
+    return { family, version, answers: version ? record[family] : null };
   });
 }
 

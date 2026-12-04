@@ -10,8 +10,8 @@
 #                                               #  store language, and sets each build's
 #                                               #  TestFlight What to Test from the English
 #                                               #  What's New, and publishes each device's
-#                                               #  accessibility labels from the entry of the
-#                                               #  version live on its platform)
+#                                               #  accessibility labels from
+#                                               #  scripts/appstore/accessibility.json)
 #   npm run archive -- <buildNumber> --upload --notes
 #                                               # and translate missing release notes first
 #   npm run archive -- <buildNumber> --upload --no-testflight
@@ -220,7 +220,7 @@ if [[ $UPLOAD -eq 1 ]]; then
   if [[ $SHOTS -eq 1 ]]; then
     node scripts/appstore-shots.mjs --check-captures
   fi
-  node scripts/appstore-accessibility.mjs --prepare
+  node scripts/appstore-accessibility.mjs --check
   echo ""
 fi
 
@@ -470,10 +470,9 @@ if [[ $UPLOAD -eq 1 ]]; then
   node scripts/appstore-attach-build.mjs "$BUILD_NUMBER" || { echo "Selecting the build failed; everything is uploaded, pick build $BUILD_NUMBER in App Store Connect." >&2; exit 1; }
   RESULTS+=("build $BUILD_NUMBER | selected on the open $VERSION versions, platforms held by a review skipped (see above)")
 
-  # Labels go live at once, so each device gets the entry of the version live on its platform.
   echo "[10/$STEPS] Accessibility labels"
   if node scripts/appstore-accessibility.mjs --publish; then
-    RESULTS+=("accessibility | each device carries its live version's entry (see above)")
+    RESULTS+=("accessibility | each device matches scripts/appstore/accessibility.json (see above)")
   else
     echo "Accessibility labels failed; everything else is uploaded. Run npm run meta:a11y -- --publish." >&2
     RESULTS+=("accessibility | FAILED, run npm run meta:a11y -- --publish")
@@ -486,4 +485,4 @@ for r in "${RESULTS[@]}"; do
 done
 echo ""
 echo "Archives are in Xcode Organizer. Working tree is in tvOS state."
-echo "Remember to commit the app.json build number bump$([[ $UPLOAD -eq 1 ]] && echo ' and scripts/appstore/accessibility.json')."
+echo "Remember to commit the app.json build number bump."
