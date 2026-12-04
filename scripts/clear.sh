@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Clears caches, prebuilds, opens the workspace in Xcode, and starts Metro.
 # Usage: npm run clear [-- --npm] [-- --offline] [-- --tv|--ios|--mac]
-#   --npm   also nuke node_modules + package-lock.json and reinstall
+#   --npm   also nuke node_modules and reinstall the versions in package-lock.json
 #   --offline  keep the existing projects when a pod install is due (all and --mac only; refused with --tv, --ios or --npm)
 #   --tv    prebuild tvOS only (default: all)
 #   --ios   prebuild iOS only (default: all)
@@ -41,8 +41,8 @@ rm -rf .expo .metro-cache
 rm -f node_modules/expo-modules-jsi/apple/Products/ExpoModulesJSI.xcframework/*/.build-hash
 
 if [ "$NUKE_NPM" = "1" ]; then
-  rm -rf node_modules package-lock.json
-  npm i
+  rm -rf node_modules
+  npm ci
 fi
 
 case "$PLATFORM" in
