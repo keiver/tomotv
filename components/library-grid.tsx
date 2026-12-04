@@ -15,6 +15,7 @@ import { GRID, gridEdgePadding, itemSlotRatio, itemSlotShape, liveRowHeight, slo
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useLiveFrameViewport } from "@/hooks/useLiveFrameViewport";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { clearLiveFrameFocus, setLiveFrameFocus } from "@/services/liveFrames";
 import { COLORS } from "@/constants/colors";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
@@ -282,7 +283,8 @@ export function LibraryGrid({
   // there, and padding the list by 210px created a phantom band of scrollable space below the last
   // row, which the focus engine then scrolled to reveal.
   const topClearance = topClearanceProp ?? (IS_TV ? 40 + insets.top : IS_PAD ? 28 : 16);
-  const bottomClearance = IS_TV ? 40 + insets.bottom : 20;
+  const miniPlayerInset = useMiniPlayerInset();
+  const bottomClearance = IS_TV ? 40 + insets.bottom : miniPlayerPadding(20, miniPlayerInset);
   // Edge padding subsumes the safe-area inset instead of stacking on top of it, so cards fill the
   // safe area (see gridEdgePadding). The home shelves derive their card widths the same way,
   // which is what keeps every screen on identical column boundaries.
