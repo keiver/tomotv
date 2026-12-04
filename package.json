@@ -117,7 +117,7 @@
     "react": "19.3.0",
     "react-native": "npm:react-native-tvos@0.88.1-0",
     "react-native-gesture-handler": "~3.3.0",
-    "react-native-reanimated": "4.7.1",
+    "react-native-reanimated": "4.7.2",
     "react-native-safe-area-context": "~5.11.1",
     "react-native-screens": "4.30.1",
     "react-native-video": "6.20.0",
@@ -152,6 +152,7 @@
       "exclude": [
         "react-native",
         "react-native-gesture-handler",
+        "react-native-reanimated",
         "react-native-screens",
         "typescript"
       ]

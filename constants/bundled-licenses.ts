@@ -1,7 +1,7 @@
 /**
  * bundled-licenses.ts — GENERATED. Do not edit.
  *
- * fingerprint: 9b9c997e9886fbb3
+ * fingerprint: d4f74ecbe40ab82e
  *
  * Run `npm run licenses` to rebuild from the production dependency tree.
  * See scripts/generate-licenses.mjs for what it will and will not infer.
@@ -435,7 +435,7 @@ export const BUNDLED_PACKAGES: BundledPackage[] = [
   { name: "react-native-drawer-layout", version: "4.2.13", license: "MIT", body: "L1", copyright: ["Copyright (c) 2017 React Native Community"] },
   { name: "react-native-gesture-handler", version: "3.3.0", license: "MIT", body: "L3", copyright: ["Copyright (c) 2016 Software Mansion <swmansion.com>"] },
   { name: "react-native-is-edge-to-edge", version: "1.3.1", license: "MIT", body: "L1", copyright: ["Copyright (c) 2024 Mathieu Acthernoene"] },
-  { name: "react-native-reanimated", version: "4.7.1", license: "MIT", body: "L3", copyright: ["Copyright (c) 2016 Software Mansion <swmansion.com>"] },
+  { name: "react-native-reanimated", version: "4.7.2", license: "MIT", body: "L3", copyright: ["Copyright (c) 2016 Software Mansion <swmansion.com>"] },
   { name: "react-native-safe-area-context", version: "5.11.1", license: "MIT", body: "L1", copyright: ["Copyright (c) 2019 Th3rd Wave"] },
   { name: "react-native-screens", version: "4.30.1", license: "MIT", body: "L3", copyright: ["Copyright (c) 2018 Software Mansion <swmansion.com>"] },
   { name: "react-native-video", version: "6.20.0", license: "MIT", body: "L1", copyright: ["Copyright (c) 2016-2026 Project contributors","Copyright (c) 2016 Brent Vatne, Baris Sencan"] },
