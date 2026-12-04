@@ -211,7 +211,7 @@ All major optimizations are already in place. The primary remaining opportunity 
 - ✅ `requestIdRef` prevents stale data from overwriting current state
 - ✅ State checks before async callbacks (`if (!isMountedRef.current) return`)
 - ✅ Single retry flag prevents infinite loops (`hasRetried.current`)
-- ✅ `InteractionManager.runAfterInteractions()` ensures main thread updates
+- ✅ A dispatch made inside a native callback is deferred one tick with `setImmediate`
 
 **Tested:** `app/__tests__/player.threading.test.tsx`, `hooks/__tests__/useVideoPlayback.threading.test.ts`
 
@@ -295,11 +295,11 @@ useEffect(() => {
 if (!isMountedRef.current) return; // Skip state updates after unmount
 ```
 
-**Pattern 3: InteractionManager for Main Thread**
+**Pattern 3: One Tick Out of a Native Callback**
 
 ```typescript
-InteractionManager.runAfterInteractions(() => {
-  if (!isMountedRef.current) return;
+setImmediate(() => {
+  if (!isMountedRef.current || requestIdRef.current !== attempt) return;
   dispatch({ type: "PLAYER_READY" });
 });
 ```

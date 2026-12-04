@@ -33,16 +33,16 @@ Common development patterns for screens, API methods, video playback, hooks, and
 
 1. Add the function to the matching module under `services/jellyfin/` (see the module map
    in `CLAUDE-api-reference.md`), **not** to `services/jellyfinApi.ts`
-2. Re-export it by name from `services/jellyfinApi.ts` — that barrel is the only entry
+2. Re-export it by name from `services/jellyfinApi.ts`: that barrel is the only entry
    point consumers may import
-3. Make the request with `fetchWithTimeout()` from `services/jellyfin/http.ts` — never
+3. Make the request with `fetchWithTimeout()` from `services/jellyfin/http.ts`: never
    hand-roll an `AbortController` + `setTimeout` + `clearTimeout` block again. The helper
    clears the timer in a `finally`, so no exit path can leak it.
 4. Handle `!response.ok` at your call site, not in the helper. Authenticated data reads use
    `throwRequestError()` (it turns a 401 into a global sign-out); auth and demo flows map
    their own statuses, because there a 401 means "wrong password", not "session expired".
 5. Use `retryWithBackoff()` for network calls. Note it decides retryability by
-   **regex-matching `error.message`** (`utils/retry.ts`), so error wording is behaviour —
+   **regex-matching `error.message`** (`utils/retry.ts`), so error wording is behaviour:
    don't reword an existing message without checking `RETRYABLE_PATTERNS`.
 6. Log errors with `utils/logger.ts`
 7. Read config with `getConfig()` (async) or `getCachedConfig()` (sync URL builders)
@@ -52,7 +52,7 @@ Common development patterns for screens, API methods, video playback, hooks, and
 own test's mock and hit the network while still reporting green.
 
 Keep the module graph acyclic. Nothing under `services/jellyfin/` may import a module that
-(transitively) imports it back — `session.ts` in particular must never import a domain
+(transitively) imports it back: `session.ts` in particular must never import a domain
 module, which is why `signOut` lives there rather than in `auth.ts`. Verify with
 `npx madge --circular --extensions ts services/jellyfin services/jellyfinApi.ts`.
 
@@ -130,7 +130,7 @@ The hook handles:
 
 - `isMountedRef` prevents state updates after unmount
 - `requestIdRef` discards stale responses (rapid video switches)
-- `InteractionManager.runAfterInteractions()` ensures main thread updates
+- A dispatch made inside a native callback is deferred one tick with `setImmediate`
 
 **Demo Mode Special Handling:**
 
@@ -240,7 +240,7 @@ Summary only. The authority, including every decline reason and why it exists,
 is [`CLAUDE-playback-engine.md`](./CLAUDE-playback-engine.md).
 
 - **Direct Play:** H.264, HEVC in an MP4/MOV container with no subtitles needing help
-- **On-device engine (`localRemux`):** everything else the linked FFmpeg decodes — MPEG-4, VP8, VP9, VC-1, MPEG-2, WMV, ProRes, MJPEG, FFV1 and the rest — at any bit depth, interlaced or not, audio-only files included. AV1 stream-copies where hardware decode exists
+- **On-device engine (`localRemux`):** everything else the linked FFmpeg decodes (MPEG-4, VP8, VP9, VC-1, MPEG-2, WMV, ProRes, MJPEG, FFV1 and the rest) at any bit depth, interlaced or not, audio-only files included. AV1 stream-copies where hardware decode exists
 - **Server transcoding:** only what is left: a file this device measured itself running below realtime on (the engine times segment 0 before the player is bound, `services/engineVerdicts.ts` remembers it), a codec with no decoder in the build, no carriable audio track, or a metadata gap
 - **HLS Master.m3u8:** Primary transcoding endpoint with adaptive bitrate
 - **Direct Download:** Fallback for direct-compatible files
@@ -249,7 +249,7 @@ is [`CLAUDE-playback-engine.md`](./CLAUDE-playback-engine.md).
 ### Platform-Specific Features
 
 - **iOS/tvOS:** Native tabs, larger UI elements. Folder drill-down is a real nested Stack, so the
-  Apple TV **Menu button pops the stack natively** — do NOT attach a JS Menu handler
+  Apple TV **Menu button pops the stack natively**: do NOT attach a JS Menu handler
   (`enableTVMenuKey` / `useTVEventHandler('menu')`), which breaks the native behavior
 - **Android:** Hardware back button support
 - **Web:** React Native Web with responsive design

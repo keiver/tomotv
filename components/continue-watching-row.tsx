@@ -217,9 +217,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
       };
 
       // Focus regain happens mid pop-transition (returning from the player), so the fetch
-      // kick-off is deferred a tick to keep its setState out of that commit. A tick is all
-      // it ever was: this called InteractionManager, which RN 0.85 ships as a setImmediate
-      // stub that does not wait for the animation the previous comment claimed.
+      // kick-off is deferred a tick to keep its setState out of that commit.
       const interaction = setImmediate(() => {
         if (!cancelled) load();
       });
