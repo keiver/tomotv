@@ -197,13 +197,13 @@ For iOS/Android:
 
 ### Technology Stack
 
-- **React Native TVOS** (`npm:react-native-tvos@0.81.4-0`) - TV-optimized React Native
-- **Expo Router** 6.0.14 - File-based routing with typed routes
-- **react-native-video** 6.20.x - Native video playback with full codec support
-- **React Native Reanimated** 4.1.0 - GPU-accelerated animations
-- **TypeScript** 5.9.2 - Full type safety
-- **Jest** 29.7.0 - Testing framework
-- **expo-tvos-search** 1.3.1 - Native tvOS search UI (separate repo)
+- **React Native TVOS** (`npm:react-native-tvos@0.88.1-0`) - TV-optimized React Native
+- **Expo** SDK 58 with **Expo Router** 58.0.x - File-based routing with typed routes
+- **react-native-video** 6.20.0 - Native video playback with full codec support
+- **React Native Reanimated** 4.7.1 - GPU-accelerated animations
+- **TypeScript** 5.9.x - Full type safety
+- **Jest** 29.7.x - Testing framework
+- **expo-tvos-search** 2.4.x - Native tvOS search UI (separate repo)
 
 ### Folder Structure
 

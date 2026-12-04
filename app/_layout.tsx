@@ -45,7 +45,7 @@ import { useLocale } from "@/hooks/useLocale";
  *
  * `ignoreAllLogs()` alone is not enough, and was also only applied on TV before. It sets
  * LogBoxData's `isDisabled`, which suppresses the notification toasts and nothing else:
- * `LogBoxInspectorContainer.render()` (react-native 0.85) never reads that flag, so an
+ * `LogBoxInspectorContainer.render()` (react-native 0.88) never reads that flag, so an
  * uncaught error still takes over the whole screen. React Native offers no switch for that
  * screen. On tvOS it is worse than useless: it claims focus, and the remote cannot reliably
  * get out of it.

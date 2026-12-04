@@ -13,7 +13,6 @@ import { useOfflineOpensDownloads } from "@/hooks/useOfflineOpensDownloads";
 import { useIsRecording } from "@/hooks/useRecordingStatus";
 import { shouldUnwindToTabs } from "@/utils/tabUnwind";
 
-// SDK 56: Icon/Label moved under NativeTabs.Trigger.
 const { Icon, Label, Badge } = NativeTabs.Trigger;
 
 // Repeated selection of the ALREADY-SELECTED tab runs react-native-screens' "special effects":
