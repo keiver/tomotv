@@ -25,7 +25,7 @@ jest.mock("@/services/jellyfin/session", () => ({
 jest.mock("@/services/jellyfin/http", () => ({ fetchWithTimeout: (...args: unknown[]) => mockFetch(...args) }));
 
 import { fetchVideoDetails } from "@/services/jellyfin/items";
-import { clearOfflinePosition, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { manifestEntry, putEntry, resetManifestCache } from "@/services/downloads/manifest";
 import { ensureItemDirectory, mediaFile } from "@/services/downloads/paths";
 import { fakeFs } from "./fakeFileSystem";
@@ -103,6 +103,33 @@ describe("a held item never waits on the server", () => {
     clearOfflinePosition(ITEM);
 
     expect(manifestEntry(ITEM)?.pendingProgress).toBeUndefined();
+  });
+
+  it("marks a finished download watched and holds nothing once the server took it", async () => {
+    seedReady(500);
+    recordOfflinePosition(ITEM, 500, false);
+    mockFetch.mockResolvedValue({ ok: true, status: 204 });
+
+    await recordFinished(ITEM);
+
+    expect(manifestEntry(ITEM)?.item.UserData).toMatchObject({ PlaybackPositionTicks: 0, Played: true });
+    expect(manifestEntry(ITEM)?.pendingProgress).toBeUndefined();
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ PlaybackPositionTicks: 0, Played: true });
+  });
+
+  it("holds the watched mark of a finished download while the server cannot be reached", async () => {
+    seedReady(500);
+
+    await recordFinished(ITEM);
+
+    expect(manifestEntry(ITEM)?.item.UserData).toMatchObject({ PlaybackPositionTicks: 0, Played: true });
+    expect(manifestEntry(ITEM)?.pendingProgress).toMatchObject({ ticks: 0, played: true });
+  });
+
+  it("asks the server nothing when the finished item is not downloaded", async () => {
+    await recordFinished("not-downloaded");
+
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("stamps when a local position was saved", () => {

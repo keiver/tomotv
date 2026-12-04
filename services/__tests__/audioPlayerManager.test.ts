@@ -275,18 +275,18 @@ describe("audioPlayerManager", () => {
       expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ ItemId: "b", PlaySessionId: "session-2" }));
     });
 
-    it("marks a downloaded track watched on the device when it plays to the end", async () => {
+    it("records the finish of a track that plays to the end, and holds no watched mark itself", async () => {
       const offline = jest.requireActual("../downloads/offlineProgress") as typeof import("../downloads/offlineProgress");
-      const local = jest.spyOn(offline, "recordLocalPosition").mockImplementation(() => {});
+      const finished = jest.spyOn(offline, "recordFinished").mockResolvedValue();
       const held = jest.spyOn(offline, "recordOfflinePosition").mockImplementation(() => {});
       await startAndOpenFirstTrack();
 
       mockHandlers!.onTrackChanged({ index: 1, trackId: "b", previousIndex: 0, previousTrackId: "a", previousPosition: 180, natural: true });
       await flush();
 
-      expect(local).toHaveBeenCalledWith("a", 0, true);
-      expect(held).toHaveBeenCalledWith("a", 0, true);
-      local.mockRestore();
+      expect(finished).toHaveBeenCalledWith("a");
+      expect(held).not.toHaveBeenCalled();
+      finished.mockRestore();
       held.mockRestore();
     });
 

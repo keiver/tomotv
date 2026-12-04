@@ -22,7 +22,12 @@ jest.mock("@/services/jellyfinApi", () => ({
   updateUserItemData: jest.fn().mockResolvedValue(undefined),
   markItemPlayed: jest.fn(),
 }));
-jest.mock("@/services/downloads/offlineProgress", () => ({ recordLocalPosition: jest.fn(), recordOfflinePosition: jest.fn(), clearOfflinePosition: jest.fn() }));
+jest.mock("@/services/downloads/offlineProgress", () => ({
+  recordLocalPosition: jest.fn(),
+  recordOfflinePosition: jest.fn(),
+  clearOfflinePosition: jest.fn(),
+  recordFinished: jest.fn().mockResolvedValue(undefined),
+}));
 
 import { reportPlaybackStart, reportPlaybackProgress, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
 
@@ -333,16 +338,71 @@ describe("usePlaybackReporter", () => {
       expect(mockUserData).not.toHaveBeenCalled();
     });
 
-    it("marks a downloaded item watched on the device when it plays to the end", async () => {
-      const { recordLocalPosition, recordOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordLocalPosition: jest.Mock; recordOfflinePosition: jest.Mock };
+    it("records the finish after the Stopped report when an item plays to the end", async () => {
+      const { recordFinished, recordOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock; recordOfflinePosition: jest.Mock };
+      recordFinished.mockClear();
+      recordOfflinePosition.mockClear();
       const { renderer, hook } = renderReporter(makeProps());
       act(() => hook().markStarted());
-      recordLocalPosition.mockClear();
 
       act(() => hook().markEnded());
+      await flushWrites();
 
-      expect(recordLocalPosition).toHaveBeenCalledWith("video-1", 0, true);
-      expect(recordOfflinePosition).toHaveBeenCalledWith("video-1", 0, true);
+      expect(recordFinished).toHaveBeenCalledWith("video-1");
+      expect(mockStopped.mock.invocationCallOrder[0]).toBeLessThan(recordFinished.mock.invocationCallOrder[0]);
+      expect(recordOfflinePosition).not.toHaveBeenCalled();
+      act(() => renderer.unmount());
+      await act(async () => {});
+    });
+
+    it("records the finish when the viewer leaves during the credits", async () => {
+      const { recordFinished } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock };
+      recordFinished.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(3500);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+
+      act(() => renderer.unmount());
+      await flushWrites();
+
+      expect(recordFinished).toHaveBeenCalledWith("video-1");
+    });
+
+    it("records no finish when the viewer leaves mid-play", async () => {
+      const { recordFinished } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock };
+      recordFinished.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+
+      act(() => renderer.unmount());
+      await flushWrites();
+
+      expect(recordFinished).not.toHaveBeenCalled();
+    });
+
+    it("records the finish only after a save that was still waiting on the server", async () => {
+      const { recordFinished, recordLocalPosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock; recordLocalPosition: jest.Mock };
+      recordFinished.mockClear();
+      recordLocalPosition.mockClear();
+      let answer!: (result: string) => void;
+      mockUserData.mockReturnValueOnce(new Promise<string>((resolve) => (answer = resolve)));
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+
+      act(() => hook().markEnded());
+      await flushWrites();
+      expect(recordFinished).not.toHaveBeenCalled();
+
+      answer("ok");
+      await flushWrites();
+
+      expect(recordLocalPosition).toHaveBeenCalledWith("video-1", 250 * TICKS, false);
+      expect(recordLocalPosition.mock.invocationCallOrder[0]).toBeLessThan(recordFinished.mock.invocationCallOrder[0]);
       act(() => renderer.unmount());
       await act(async () => {});
     });

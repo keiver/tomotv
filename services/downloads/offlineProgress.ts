@@ -41,6 +41,15 @@ export function recordLocalPosition(itemId: string, positionTicks: number, playe
   });
 }
 
+/** A download played to its finish: watched on the device, and held for the server only when it could not be told. */
+export async function recordFinished(itemId: string): Promise<void> {
+  if (!manifestEntry(itemId)) return;
+  recordLocalPosition(itemId, 0, true);
+  const result = await updateUserItemData(itemId, { PlaybackPositionTicks: 0, Played: true });
+  if (result === "unreachable") recordOfflinePosition(itemId, 0, true);
+  else clearOfflinePosition(itemId);
+}
+
 /**
  * Replay every held position, oldest first. An unreachable server leaves the entry alone and
  * stops the run, so one dead link costs one timeout rather than one per item. A 404 means the

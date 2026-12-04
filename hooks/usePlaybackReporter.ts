@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { AppState, AppStateStatus } from "react-native";
 import type { VideoRef } from "react-native-video";
 import { JELLYFIN_TIME, markItemPlayed, PlaybackReportBody, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
-import { clearOfflinePosition, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { logger } from "@/utils/logger";
 
 const POLL_INTERVAL_MS = 8_000;
@@ -243,6 +243,7 @@ export function usePlaybackReporter({
         const duration = durationRef.current;
         if (!session.live && duration > 0 && finalPosition / duration >= COMPLETION_THRESHOLD) {
           markItemPlayed(session.itemId, true);
+          await recordFinished(session.itemId);
         }
       });
     },
@@ -396,15 +397,11 @@ export function usePlaybackReporter({
     const finalPosition = durationRef.current > 0 ? durationRef.current : lastSampledPositionRef.current;
     enqueueWrite(async () => {
       await reportPlaybackStopped(buildBody(session, finalPosition, false));
+      if (!session.live) await recordFinished(session.itemId);
     });
     // Natural end is unambiguous completion — repaint the library checkmark immediately.
     // A live stream that ends was cut off, not watched through.
-    if (!session.live) {
-      markItemPlayed(session.itemId, true);
-      // Both write only for a downloaded item. A Stopped report never says whether it landed.
-      recordLocalPosition(session.itemId, 0, true);
-      recordOfflinePosition(session.itemId, 0, true);
-    }
+    if (!session.live) markItemPlayed(session.itemId, true);
     logger.info("Video ended, Stopped reported", {
       service: "usePlaybackReporter",
       videoId: session.itemId.substring(0, 8),

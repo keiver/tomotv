@@ -30,7 +30,7 @@ import { t } from "@/services/i18n";
 import { listenable } from "@/services/lyrics/listener";
 import { resolveLyrics } from "@/services/lyrics/pipeline";
 import { getUiPreferences, subscribeUiPreferences, updateUiPreferences } from "@/services/uiPreferences";
-import { clearOfflinePosition, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import { probeEmit, probeFirstPlaying, probeProgress, setPlaybackProbeEnabled, sourceSummary } from "@/services/playbackProbe";
 import { setPlaybackHold } from "@/services/playbackHold";
@@ -449,8 +449,7 @@ class AudioPlayerManager {
       }
       if (session.durationSeconds > 0 && finalPosition / session.durationSeconds >= COMPLETION_THRESHOLD) {
         markItemPlayed(session.itemId, true);
-        recordLocalPosition(session.itemId, 0, true);
-        recordOfflinePosition(session.itemId, 0, true);
+        await recordFinished(session.itemId);
       }
     });
   }
