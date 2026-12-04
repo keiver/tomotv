@@ -124,7 +124,7 @@ merge to `main` publishes it (`.github/workflows/publish-packages.yml`).
 Tomo TV runs on tvOS, iOS and iPadOS 16.4 or later, and on macOS 13.4 or later (Apple
 Silicon and Intel). What it supports on each is in [FEATURES.md](FEATURES.md).
 
-You need a Jellyfin server (10.10 or later for Skip Intro), Node.js 18 or later,
+You need a Jellyfin server (10.10 or later for Skip Intro), Node.js 22.13 or later,
 and Xcode 26 or later. CocoaPods is installed through Homebrew if missing.
 
 ```bash
