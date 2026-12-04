@@ -1,8 +1,10 @@
 import { MediaShelf } from "@/components/media-shelf";
 import { VideoGridItem } from "@/components/video-grid-item";
 import { ArtworkSlotShape, itemSlotShape } from "@/constants/app";
+import { queueableWith } from "@/hooks/useDownloadPlayback";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
 import { fetchResumeItems, fetchVideoDetails, subscribeResumeChange } from "@/services/jellyfinApi";
+import { groupDownloads, queueScopeOf } from "@/services/downloads/grouping";
 import { manifestEntries, type DownloadEntry } from "@/services/downloads/manifest";
 import { byLastPlayed, containerKey, resolveNextUp } from "@/services/nextUp";
 import { syncShelfFrames } from "@/services/topShelfFrames";
@@ -96,6 +98,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
   // The painted list, the card the viewer left through, and the pending focus claim's slot.
   const itemsRef = useRef<ResumeItem[]>([]);
   const filledByServer = useRef(false);
+  const fetchFailed = useRef(false);
   const anchorRef = useRef<FocusAnchor | null>(null);
   const [claimIndex, setClaimIndex] = useState<number | null>(null);
   const claimRef = useRef(false);
@@ -177,6 +180,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
           logger.debug("CW row fetch", { service: "ContinueWatching", count: resumeItems.length });
         }
         if (superseded()) return;
+        fetchFailed.current = resumeItems === null;
         if (resumeItems === null) {
           const local = localResumeCards(manifestEntries(), null, filledByServer.current && itemsRef.current.length > 0);
           if (local) {
@@ -238,7 +242,13 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
   const handlePress = useCallback(
     (video: JellyfinVideoItem) => {
       markAnchor(video);
-      openItem(video);
+      // With no answer from the server a finished download queues the downloads Downloads would queue behind it.
+      const found = fetchFailed.current ? queueScopeOf(groupDownloads(manifestEntries()), video.Id) : null;
+      if (found?.entry.state !== "ready") {
+        openItem(video);
+        return;
+      }
+      openItem(video, { held: { items: queueableWith(found.scope, found.entry), sourceId: found.group?.id ?? "downloads", sourceName: found.group?.name ?? t("downloads.title") } });
     },
     [markAnchor, openItem],
   );

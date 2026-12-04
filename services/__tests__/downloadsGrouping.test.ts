@@ -3,7 +3,7 @@
  * folder row that misreports its size or claims to be finished while part of it is not is a
  * user deleting the wrong several gigabytes.
  */
-import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watchedInGroup } from "@/services/downloads/grouping";
+import { groupDownloads, locateDownload, queueFrom, queueScopeOf, totalDownloadedBytes, watchedInGroup } from "@/services/downloads/grouping";
 import type { DownloadEntry, DownloadState } from "@/services/downloads/manifest";
 
 const MB = 1024 ** 2;
@@ -145,5 +145,21 @@ describe("queueFrom", () => {
 
   it("leaves out rows above the pressed file", () => {
     expect(ids(queueFrom(rows, "film"))).toEqual(["film", "old"]);
+  });
+
+  it("gives a file inside a folder that folder's files and the folder as its source", () => {
+    const found = queueScopeOf(rows, "t2");
+    expect(ids(found?.scope ?? [])).toEqual(["t1", "t2"]);
+    expect(found?.group).toMatchObject({ id: "album-1", name: "Veckatimest" });
+  });
+
+  it("gives a loose file itself and the rows below it, with no folder", () => {
+    const found = queueScopeOf(rows, "film");
+    expect(ids(found?.scope ?? [])).toEqual(["film", "old"]);
+    expect(found?.group).toBeNull();
+  });
+
+  it("gives nothing for an item that is not downloaded", () => {
+    expect(queueScopeOf(rows, "missing")).toBeNull();
   });
 });

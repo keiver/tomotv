@@ -14,6 +14,7 @@ import TestRenderer, { act } from "react-test-renderer";
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 const mockBuildQueue = jest.fn();
+const mockBuildQueueFromItems = jest.fn();
 
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush, replace: mockReplace }),
@@ -24,7 +25,7 @@ jest.mock("@/contexts/LoadingContext", () => ({
 }));
 
 jest.mock("@/contexts/PlayQueueContext", () => ({
-  usePlayQueue: () => ({ buildQueue: mockBuildQueue }),
+  usePlayQueue: () => ({ buildQueue: mockBuildQueue, buildQueueFromItems: mockBuildQueueFromItems }),
 }));
 
 jest.mock("@/services/jellyfinApi", () => ({
@@ -35,7 +36,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   isLiveChannel: (item: JellyfinItem) => item.Type === "TvChannel",
 }));
 
-type OpenHandle = { open: (item: JellyfinItem, options?: { replace?: boolean }) => void };
+type OpenHandle = { open: ReturnType<typeof useOpenShelfItem> };
 
 const Harness = forwardRef<OpenHandle>((_props, ref) => {
   const openItem = useOpenShelfItem();
@@ -79,6 +80,26 @@ describe("useOpenShelfItem", () => {
     mountHarness().open({ Id: "movie-1", Name: "Movie", Type: "Movie", ParentId: "folder-1" } as JellyfinItem);
 
     expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ pathname: "/player" }));
+  });
+
+  it("queues the downloaded items it is handed, asks the server for no queue, and keeps the resume position", () => {
+    const episode = { Id: "ep-1", Name: "Episode", Type: "Episode", SeriesId: "series-1", UserData: { PlaybackPositionTicks: 4200 } } as JellyfinItem;
+    const items = [episode, { Id: "ep-2", Name: "Next", Type: "Episode" }] as never[];
+
+    mountHarness().open(episode, { held: { items, sourceId: "show-1", sourceName: "Show" } });
+
+    expect(mockBuildQueue).not.toHaveBeenCalled();
+    expect(mockBuildQueueFromItems).toHaveBeenCalledWith(items, "show-1", "Show", "ep-1");
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/player", params: { videoId: "ep-1", videoName: "Episode", queueMode: "true", startTicks: "4200", played: "false" } });
+  });
+
+  it("opens a downloaded item with no parent in queue mode on the items it is handed", () => {
+    const film = { Id: "film-1", Name: "Film", Type: "Movie" } as JellyfinItem;
+
+    mountHarness().open(film, { held: { items: [film] as never[], sourceId: "downloads", sourceName: "Downloads" } });
+
+    expect(mockBuildQueueFromItems).toHaveBeenCalledWith([film], "downloads", "Downloads", "film-1");
+    expect(mockPush).toHaveBeenCalledWith(expect.objectContaining({ params: expect.objectContaining({ queueMode: "true" }) }));
   });
 
   it("tunes the channel of a programme on now, and opens the panel of a later one", () => {

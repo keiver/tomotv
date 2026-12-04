@@ -98,6 +98,19 @@ export function queueFrom(rows: DownloadListRow[], itemId: string): DownloadEntr
   return rows.slice(start).flatMap((row) => (row.kind === "item" ? [row.entry] : row.group.entries));
 }
 
+/** A download and what it plays through: its folder's files, or itself and the rows drawn below it. */
+export function queueScopeOf(rows: DownloadListRow[], itemId: string): { entry: DownloadEntry; scope: DownloadEntry[]; group: DownloadGroup | null } | null {
+  for (const row of rows) {
+    if (row.kind === "item") {
+      if (row.entry.itemId === itemId) return { entry: row.entry, scope: queueFrom(rows, itemId), group: null };
+      continue;
+    }
+    const entry = row.group.entries.find((member) => member.itemId === itemId);
+    if (entry) return { entry, scope: row.group.entries, group: row.group };
+  }
+  return null;
+}
+
 /** Bytes the whole downloads set occupies, for the storage bar. */
 export function totalDownloadedBytes(entries: DownloadEntry[]): number {
   return entries.reduce((sum, entry) => sum + bytesOf(entry), 0);

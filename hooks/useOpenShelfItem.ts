@@ -19,7 +19,7 @@ import { Platform } from "react-native";
 export function useOpenShelfItem() {
   const router = useRouter();
   const { showGlobalLoader } = useLoadingActions();
-  const { buildQueue } = usePlayQueue();
+  const { buildQueue, buildQueueFromItems } = usePlayQueue();
 
   return useCallback(
     // replace: swap the CURRENT route for the player instead of stacking. Required when the
@@ -27,7 +27,8 @@ export function useOpenShelfItem() {
     // pushed after a modal a zero-frame modal presentation, and AVKit presenting out of that
     // crashes the app.
     // fromStart: open at 0 even when the item has a resume point.
-    (item: JellyfinItem, options?: { replace?: boolean; fromStart?: boolean }) => {
+    // held: the queue is these downloaded items, and the server is asked for none.
+    (item: JellyfinItem, options?: { replace?: boolean; fromStart?: boolean; held?: { items: JellyfinVideoItem[]; sourceId: string; sourceName: string } }) => {
       // The Live TV view is a screen of its own (the guide), not a folder.
       if (item.CollectionType === "livetv") {
         if (Platform.isTV) router.navigate("/livetv");
@@ -86,8 +87,11 @@ export function useOpenShelfItem() {
         return;
       }
       showGlobalLoader();
+      const held = options?.held;
       const queueParent = item.SeriesId ?? item.ParentId;
-      if (queueParent) {
+      if (held) {
+        buildQueueFromItems(held.items, held.sourceId, held.sourceName, item.Id);
+      } else if (queueParent) {
         buildQueue(queueParent, item.SeriesName ?? item.Name, item.Id);
       }
       const destination = {
@@ -95,7 +99,7 @@ export function useOpenShelfItem() {
         params: {
           videoId: item.Id,
           videoName: item.Name,
-          ...(queueParent ? { queueMode: "true" } : {}),
+          ...(held || queueParent ? { queueMode: "true" } : {}),
           ...(options?.fromStart ? { startTicks: "0" } : item.UserData?.PlaybackPositionTicks ? { startTicks: String(item.UserData.PlaybackPositionTicks) } : {}),
           played: item.UserData?.Played ? "true" : "false",
         },
@@ -106,6 +110,6 @@ export function useOpenShelfItem() {
         router.push(destination);
       }
     },
-    [router, showGlobalLoader, buildQueue],
+    [router, showGlobalLoader, buildQueue, buildQueueFromItems],
   );
 }
