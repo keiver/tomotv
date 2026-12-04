@@ -202,12 +202,10 @@ function RootLayoutInner() {
             <LibraryFiltersProvider>
               <ThemeProvider value={navigationTheme}>
                 <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.BACKGROUND } }} screenLayout={localeScreenLayout}>
-                  <Stack.Protected guard={showTabs}>
+                  <Stack.Protected guard={showTabs} redirectTo="/who-is-watching">
                     <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   </Stack.Protected>
-                  {/* Declared first after the tabs: the stack's first remaining route is what an
-                      emptied stack lands on when the tabs leave it. Nothing lies beneath it, so Menu
-                      and back leave the app, as at any root. */}
+                  {/* Nothing lies beneath it, so Menu and back leave the app, as at any root. */}
                   <Stack.Screen name="who-is-watching" options={{ headerShown: false, gestureEnabled: false, animation: Platform.isTV ? "fade" : "default" }} />
                   {/* Folder browsing is a ROOT route, not nested in (tabs): a route inside the tabs
                       leaves the native tab bar on screen, and on tvOS the focus engine hands it focus
