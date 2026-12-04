@@ -34,7 +34,7 @@ export function problems(record) {
   if (!isObject(record)) return ["the file must be an object keyed by device family"];
   const found = [];
   for (const family of Object.keys(record)) {
-    if (!(family in PLATFORM_OF)) {
+    if (!Object.hasOwn(PLATFORM_OF, family)) {
       found.push(`${family}: not a device family Tomo ships (${Object.keys(PLATFORM_OF).join(", ")})`);
       continue;
     }
@@ -69,10 +69,7 @@ export function liveVersion(versions) {
 
 /** Per device Tomo ships: its answers, null while its platform has no live version. */
 export function liveAnswers(record, liveByPlatform) {
-  return Object.keys(PLATFORM_OF).map((family) => {
-    const version = liveByPlatform[PLATFORM_OF[family]] ?? null;
-    return { family, version, answers: version ? record[family] : null };
-  });
+  return Object.keys(PLATFORM_OF).map((family) => ({ family, answers: liveByPlatform[PLATFORM_OF[family]] ? record[family] : null }));
 }
 
 const matches = (attributes, answers, family) => offeredFeatures(family).every((feature) => (attributes?.[feature] ?? false) === answers[feature]);

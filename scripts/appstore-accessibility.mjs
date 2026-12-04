@@ -35,6 +35,9 @@ function fail(msg) {
   process.exit(1);
 }
 
+const unknown = args.filter((arg) => !["--dry-run", "--check", "--publish"].includes(arg));
+if (unknown.length) fail(`Unknown option ${unknown.join(", ")}. Use --check, --dry-run or --publish.`);
+
 async function main() {
   let record;
   try {
