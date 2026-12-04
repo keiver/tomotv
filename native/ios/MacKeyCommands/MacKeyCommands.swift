@@ -22,9 +22,10 @@ import React
 
 #if os(iOS)
 import AVKit
+internal import Expo
 import UIKit
 
-final class MacKeyCommandsViewController: UIViewController {
+final class MacKeyCommandsViewController: ExpoRootViewController {
 
     /// Logged once. `keyCommands` is queried constantly, and the useful fact is
     /// whether UIKit ever asked this controller at all.

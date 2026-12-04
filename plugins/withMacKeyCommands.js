@@ -6,10 +6,9 @@
  * Key commands are collected from the first responder upwards, so the only
  * responder that can see a press no matter what has focus is the root view
  * controller. Expo's react delegate hands one out through createRootViewController
- * (ExpoReactNativeFactoryDelegate.swift), and its default handler returns nil, so
- * this app currently gets a bare UIViewController. This override swaps in ours,
- * and ONLY on a Mac: everywhere else it returns super's object untouched, so an
- * iPhone, an iPad and an Apple TV allocate exactly what they allocate today.
+ * (ExpoReactNativeFactoryDelegate.swift): an ExpoRootViewController unless a handler
+ * supplies its own. This override swaps in our subclass of it, and ONLY on a Mac:
+ * everywhere else it returns super's object untouched.
  *
  * The controller itself lives in native/ios/MacKeyCommands, which this plugin also copies
  * in and compiles. Nothing but this override goes into generated code.
@@ -33,7 +32,7 @@ const OVERRIDE = `
   override func createRootViewController() -> UIViewController {
     let base = super.createRootViewController()
 #if os(iOS)
-    if MacKeyCommands.isMacHost, type(of: base) == UIViewController.self {
+    if MacKeyCommands.isMacHost, type(of: base) == ExpoRootViewController.self {
       return MacKeyCommandsViewController()
     }
 #endif
