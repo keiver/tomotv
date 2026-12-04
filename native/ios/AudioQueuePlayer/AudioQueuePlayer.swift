@@ -147,6 +147,8 @@ class AudioQueuePlayer: RCTEventEmitter {
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
+    private var artworkWaiters: [String: [(Data?) -> Void]] = [:]
+    private let artworkWaitersLock = NSLock()
     #if os(tvOS)
     private weak var upNextPanel: UpNextPanelViewController?
     private var lyricsOverlay: LyricsOverlayViewController?
@@ -1026,37 +1028,38 @@ class AudioQueuePlayer: RCTEventEmitter {
     /// main (synchronously for cache hits). Used by player-item metadata, Now
     /// Playing, and the Up Next panel cells.
     private func fetchArtworkData(url: URL, completion: @escaping (Data?) -> Void) {
-        if let cached = artworkCache.object(forKey: url.absoluteString as NSString) {
+        let key = url.absoluteString
+        if let cached = artworkCache.object(forKey: key as NSString) {
             completion(cached as Data)
             return
+        }
+        // One request per URL: a caller that arrives while it is out waits on its answer.
+        artworkWaitersLock.lock()
+        let alreadyFetching = artworkWaiters[key] != nil
+        artworkWaiters[key, default: []].append(completion)
+        artworkWaitersLock.unlock()
+        if alreadyFetching { return }
+
+        let answer: (Data?) -> Void = { [weak self] bytes in
+            // Bytes that decode to no image are no artwork; cached, they would count as art that never draws.
+            let artwork = bytes.flatMap { UIImage(data: $0) == nil ? nil : $0 }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Cost is the byte count, which is what totalCostLimit bounds.
+                if let artwork { self.artworkCache.setObject(artwork as NSData, forKey: key as NSString, cost: artwork.count) }
+                self.artworkWaitersLock.lock()
+                let waiters = self.artworkWaiters.removeValue(forKey: key) ?? []
+                self.artworkWaitersLock.unlock()
+                waiters.forEach { $0(artwork) }
+            }
         }
         // A downloaded item's poster is a file in the app container, and dataTask is the HTTP
         // path. Read it directly, off the main thread, then cache it like any other.
         if url.isFileURL {
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                let data = try? Data(contentsOf: url)
-                DispatchQueue.main.async {
-                    guard let data, !data.isEmpty else {
-                        completion(nil)
-                        return
-                    }
-                    self?.artworkCache.setObject(data as NSData, forKey: url.absoluteString as NSString, cost: data.count)
-                    completion(data)
-                }
-            }
+            DispatchQueue.global(qos: .utility).async { answer(try? Data(contentsOf: url)) }
             return
         }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            DispatchQueue.main.async {
-                guard let data, !data.isEmpty else {
-                    completion(nil)
-                    return
-                }
-                // Cost is the byte count, which is what totalCostLimit bounds.
-                self?.artworkCache.setObject(data as NSData, forKey: url.absoluteString as NSString, cost: data.count)
-                completion(data)
-            }
-        }.resume()
+        URLSession.shared.dataTask(with: url) { data, _, _ in answer(data) }.resume()
     }
 
     private func loadArtwork(for index: Int, into item: AVPlayerItem) {
