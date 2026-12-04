@@ -14,6 +14,7 @@ jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => n
 jest.mock("@/components/brand-corners", () => ({ BrandCorners: () => null }));
 jest.mock("@/components/loading-row", () => ({ LoadingRow: () => null }));
 jest.mock("@/components/settings/WhoIsWatchingScreen", () => ({ WhoIsWatchingScreen: () => null }));
+jest.mock("@/components/settings/DiagnosticsSection", () => ({ DiagnosticsSection: () => null }));
 jest.mock("@/services/jellyfinApi", () => ({
   getStoredUserName: jest.fn(async () => ""),
   getUserImageUrl: jest.fn(),

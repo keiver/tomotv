@@ -53,8 +53,11 @@ export class File {
   get name() {
     return this.uri.split("/").pop() ?? "";
   }
-  write(content: string) {
+  writeSync(content: string) {
     fakeFs.set(this.uri, { isDirectory: false, content, size: content.length, mtime: Date.now() });
+  }
+  write(content: string) {
+    this.writeSync(content);
   }
   info() {
     const node = fakeFs.get(this.uri);

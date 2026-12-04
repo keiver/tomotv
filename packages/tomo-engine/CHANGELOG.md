@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.2
+
+- Engine verdicts are saved with `File.writeSync()`: `File.write()` returns a promise in expo-file-system 58.
+
 ## 1.8.1
 
 - Link-probe rate tests use scripted deliveries and timestamps, with separate checks for session result forwarding and real HTTP requests. The probe runner and URLSession configuration are injectable; production defaults retain the existing behavior.

@@ -20,6 +20,7 @@ jest.mock("expo-file-system/legacy", () => ({
 const mockRepackage = jest.fn();
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios", isTV: false },
   NativeModules: {
     FileAttributes: { setExcludedFromBackup: jest.fn(async () => null) },

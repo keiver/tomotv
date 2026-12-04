@@ -51,6 +51,7 @@ const mockListeners = new Map<string, (payload: unknown) => void>();
 const mockNativeEvents: string[] = ["onEnginePlan", "onEngineThroughput", "onEngineTier", "onEngineFailed", "onEngineLink", "onEngineStage"];
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios" },
   // The device preferences store (the server transcoding level) reads and writes these.
   Settings: { get: jest.fn(), set: jest.fn() },

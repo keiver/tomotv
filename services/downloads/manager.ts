@@ -577,7 +577,7 @@ class DownloadManager {
     if (!lyrics) return;
     try {
       ensureItemDirectory(item.Id);
-      lyricsFile(item.Id).write(JSON.stringify(lyrics));
+      lyricsFile(item.Id).writeSync(JSON.stringify(lyrics));
     } catch (error) {
       logger.warn("Could not cache a download's lyrics", error, { service: "Downloads", itemId: item.Id });
     }

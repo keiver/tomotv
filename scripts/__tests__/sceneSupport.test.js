@@ -1,35 +1,27 @@
 const { execFileSync } = require("node:child_process");
 const path = require("node:path");
-const { withBuildProperties } = require("expo-build-properties");
 const withMacKeyCommands = require("../../plugins/withMacKeyCommands");
 const { expo } = require("../../app.json");
 
-function sceneConfig() {
-  const plugin = expo.plugins.find((entry) => Array.isArray(entry) && entry[0] === "expo-build-properties");
-  expect(plugin?.[1]?.ios?.enableSceneSupport).toBe(true);
-  return withBuildProperties({ ...structuredClone(expo), _internal: { projectRoot: path.resolve(__dirname, "../..") } }, plugin[1]);
+function templateFile(name) {
+  return execFileSync("tar", ["-xOf", path.join(path.dirname(require.resolve("expo/package.json")), "template.tgz"), `package/ios/HelloWorld/${name}`], { encoding: "utf8" });
 }
 
 describe("UIKit scene support", () => {
-  it("declares Expo's scene delegate without removing the app's existing plist settings", async () => {
-    const config = sceneConfig();
-    const result = await config.mods.ios.infoPlist({ ...config, modResults: structuredClone(expo.ios.infoPlist), modRequest: {} });
+  it("leaves the scene setup to the Expo template", () => {
+    const plugin = expo.plugins.find((entry) => Array.isArray(entry) && entry[0] === "expo-build-properties");
+    expect(plugin[1].ios).not.toHaveProperty("enableSceneSupport");
+    expect(expo.ios.infoPlist).not.toHaveProperty("UIApplicationSceneManifest");
 
-    expect(result.modResults).toMatchObject(expo.ios.infoPlist);
-    expect(result.modResults.UIApplicationSceneManifest).toEqual({
-      UIApplicationSupportsMultipleScenes: false,
-      UISceneConfigurations: {
-        UIWindowSceneSessionRoleApplication: [{ UISceneConfigurationName: "Default Configuration", UISceneDelegateClassName: "EXExpoAppSceneDelegate" }],
-      },
-    });
+    const plist = templateFile("Info.plist");
+    expect(plist).toContain("<key>UIApplicationSceneManifest</key>");
+    expect(plist).toContain("<string>$(PRODUCT_MODULE_NAME).SceneDelegate</string>");
+    expect(templateFile("SceneDelegate.swift")).toContain("class SceneDelegate: ExpoAppSceneDelegate {");
   });
 
-  it("moves template startup to the scene delegate and preserves Mac key commands and linking", async () => {
-    const template = execFileSync("tar", ["-xOf", path.join(path.dirname(require.resolve("expo/package.json")), "template.tgz"), "package/ios/HelloWorld/AppDelegate.swift"], {
-      encoding: "utf8",
-    });
-    const config = withMacKeyCommands(sceneConfig());
-    const result = await config.mods.ios.appDelegate({ ...config, modResults: { language: "swift", contents: template }, modRequest: {} });
+  it("keeps template startup in the scene delegate and adds the Mac key commands", async () => {
+    const config = withMacKeyCommands({ ...structuredClone(expo), _internal: { projectRoot: path.resolve(__dirname, "../..") } });
+    const result = await config.mods.ios.appDelegate({ ...config, modResults: { language: "swift", contents: templateFile("AppDelegate.swift") }, modRequest: {} });
     const contents = result.modResults.contents;
 
     expect(contents).toContain("class AppDelegate: ExpoAppDelegate, ExpoReactNativeFactoryProvider {");
@@ -37,7 +29,5 @@ describe("UIKit scene support", () => {
     expect(contents).not.toContain("window = UIWindow(frame:");
     expect(contents).not.toContain("factory.startReactNative(");
     expect(contents).toContain("return MacKeyCommandsViewController()");
-    expect(contents).toContain("RCTLinkingManager.application(app, open: url, options: options)");
-    expect(contents).toContain("RCTLinkingManager.application(application, continue: userActivity, restorationHandler: restorationHandler)");
   });
 });

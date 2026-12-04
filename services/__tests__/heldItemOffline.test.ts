@@ -11,6 +11,7 @@ jest.mock("expo-file-system", () => require("./fakeFileSystem"));
 const mockFetch = jest.fn();
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios", isTV: false },
   NativeModules: { FileAttributes: { setExcludedFromBackup: jest.fn(async () => null) } },
   AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
