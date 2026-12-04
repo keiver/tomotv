@@ -1,9 +1,7 @@
 #!/usr/bin/env python3
-"""Restore the versioned layout of the embedded React Native dependency framework.
+"""Restore the versioned layout of an embedded React Native framework on Mac Catalyst.
 
-The published Debug and Release tarballs contain dereferenced copies of the
-framework's links. Repair only the embedded copy, after rsync and before lipo
-and codesign, so configuration switches and cached Pods use the same fix.
+Runs on the embedded copy, after rsync and before lipo and codesign.
 """
 
 import filecmp
@@ -11,6 +9,11 @@ from pathlib import Path
 import plistlib
 import shutil
 import sys
+
+ROOT_RESOURCES = {
+    "React": ("RCTI18nStrings.bundle", "PrivacyInfo.xcprivacy"),
+    "ReactNativeDependencies": ("ReactNativeDependencies_*.bundle",),
+}
 
 
 def identical(left, right):
@@ -27,8 +30,8 @@ def identical(left, right):
 
 
 def repair(framework):
-    name = "ReactNativeDependencies"
-    if framework.name != f"{name}.framework":
+    name = framework.stem
+    if framework.suffix != ".framework" or name not in ROOT_RESOURCES:
         raise ValueError(f"Unexpected framework: {framework}")
     version = framework / "Versions/A"
     info = plistlib.loads((version / "Resources/Info.plist").read_bytes())
@@ -57,23 +60,24 @@ def repair(framework):
             duplicate.unlink()
         duplicate.symlink_to(target)
 
-    # Preserve the packaged privacy manifests inside the signed version's resources.
     # No root aliases: codesign requires each root link to point to its namesake
     # directly in Versions/Current, not to a child of that version's Resources.
-    for bundle in framework.glob(f"{name}_*.bundle"):
-        destination = version / "Resources" / bundle.name
-        if bundle.is_symlink():
-            # Remove aliases left by the previous repair without losing their data.
-            if not destination.is_dir() or bundle.resolve() != destination.resolve():
-                raise ValueError(f"Unexpected framework resource link: {bundle}")
-            bundle.unlink()
-            continue
-        if destination.exists():
-            if not identical(bundle, destination):
-                raise ValueError(f"Framework resource copies differ: {bundle}")
-            shutil.rmtree(bundle)
-        else:
-            bundle.rename(destination)
+    for pattern in ROOT_RESOURCES[name]:
+        for entry in sorted(framework.glob(pattern)):
+            destination = version / "Resources" / entry.name
+            if entry.is_symlink():
+                # Remove aliases left by the previous repair without losing their data.
+                if not destination.exists() or entry.resolve() != destination.resolve():
+                    raise ValueError(f"Unexpected framework resource link: {entry}")
+                entry.unlink()
+            elif not destination.exists():
+                entry.rename(destination)
+            elif not identical(entry, destination):
+                raise ValueError(f"Framework resource copies differ: {entry}")
+            elif entry.is_dir():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
 
 
 if __name__ == "__main__":
