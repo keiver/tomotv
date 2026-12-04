@@ -1954,8 +1954,6 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
       // Deferred one tick, NOT hopped to another thread: this runs inside a native
       // callback, and dispatching synchronously there re-enters render from it.
-      // (RN 0.85's InteractionManager, which this replaced, was already a
-      // setImmediate stub, it never moved work off the JS thread either.)
       setPlaybackStage(transportRef.current === "server" ? "server" : transportRef.current === "direct" ? "reading" : "buffering");
       setImmediate(() => {
         if (!isMountedRef.current || requestIdRef.current !== attempt) return;
@@ -2041,7 +2039,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         pendingSeekTargetRef.current = skipTarget;
         videoRef.current?.seek(skipTarget);
       }
-      if (retryProgressStartRef.current === null) retryProgressStartRef.current = data.currentTime as number;
+      if (retryProgressStartRef.current === null) retryProgressStartRef.current = data.currentTime;
       if (data.currentTime - retryProgressStartRef.current >= 30) {
         retryAttemptRef.current = 0;
         retryWindowStartRef.current = null;
