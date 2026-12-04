@@ -2,7 +2,7 @@ import { BUTTON_BORDER_WIDTH, FocusableButton } from "@/components/FocusableButt
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { t } from "@/services/i18n";
 import React, { forwardRef, useCallback, useMemo, useState } from "react";
-import { LayoutChangeEvent, NativeSyntheticEvent, StyleSheet, TargetedEvent, View } from "react-native";
+import { LayoutChangeEvent, NativeSyntheticEvent, StyleSheet, TargetedEvent, type ViewInstance } from "react-native";
 
 // The pill's left cap curves over roughly its first eighth, so a smaller true fraction
 // would cut inside the curve and show nothing. Same floor the card's bar carries.
@@ -21,7 +21,7 @@ interface ProgressButtonProps extends FocusableButtonProps {
  * the button's OWN background, not a layer behind it — tvOS magnifies the focused button,
  * and anything painted outside it would sit still while it grows.
  */
-export const ProgressButton = forwardRef<View, ProgressButtonProps>(function ProgressButton({ progress, style, onFocus, onBlur, onLayout, accessibilityValue, ...rest }, ref) {
+export const ProgressButton = forwardRef<ViewInstance, ProgressButtonProps>(function ProgressButton({ progress, style, onFocus, onBlur, onLayout, accessibilityValue, ...rest }, ref) {
   const [focused, setFocused] = useState(false);
   // A background image is sized to the PADDING box and tiled across the border box, so the
   // pill's transparent border shows the gradient's far end wrapped into the near cap. Pin the
@@ -73,7 +73,7 @@ export const ProgressButton = forwardRef<View, ProgressButtonProps>(function Pro
     <FocusableButton
       ref={ref}
       {...rest}
-      style={fillStyle ? StyleSheet.flatten([style, fillStyle]) : style}
+      style={fillStyle ? StyleSheet.flatten([style, fillStyle])! : style}
       onLayout={handleLayout}
       onFocus={handleFocus}
       onBlur={handleBlur}

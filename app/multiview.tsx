@@ -34,7 +34,7 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, useTVEventHandler, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, useTVEventHandler, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -241,7 +241,7 @@ export default function MultiviewScreen() {
   const [stageY, setStageY] = useState(0);
   const onStageScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => setStageY(event.nativeEvent.contentOffset.y);
   // The stage's top-left corner in the window, where the player's frame is measured from.
-  const containerRef = useRef<View>(null);
+  const containerRef = useRef<ViewInstance>(null);
   const [stageOrigin, setStageOrigin] = useState<{ x: number; y: number } | null>(null);
   const measureStage = useCallback(() => {
     containerRef.current?.measureInWindow((x, y) => setStageOrigin((prev) => (prev && prev.x === x + insets.left && prev.y === y + headerHeight ? prev : { x: x + insets.left, y: y + headerHeight })));

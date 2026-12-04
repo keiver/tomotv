@@ -3,7 +3,7 @@ import { COLORS } from "@/constants/colors";
 import { themedStyles, useCardPalette } from "@/hooks/useCardPalette";
 import { withAlpha } from "@/utils/color";
 import React, { forwardRef } from "react";
-import { ActivityIndicator, Platform, Pressable, PressableProps, StyleSheet, Text, TextStyle, View, ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, PressableProps, StyleSheet, Text, TextStyle, View, type ViewInstance, ViewStyle } from "react-native";
 
 export type ButtonVariant = "primary" | "secondary" | "record" | "destructive" | "debug" | "retry" | "link";
 
@@ -42,7 +42,7 @@ interface FocusableButtonProps extends Omit<PressableProps, "style"> {
  * NOTE: bare `forwardRef<...>` (not `React.forwardRef<...>`) — Metro's Babel fails to parse
  * type arguments on a member-expression call ("Missing initializer in const declaration").
  */
-export const FocusableButton = forwardRef<View, FocusableButtonProps>(function FocusableButton(
+export const FocusableButton = forwardRef<ViewInstance, FocusableButtonProps>(function FocusableButton(
   { title, variant = "primary", isLoading = false, icon, hasTVPreferredFocus = false, disabled = false, style, textStyle, ...pressableProps }: FocusableButtonProps,
   ref,
 ) {
@@ -72,7 +72,7 @@ export const FocusableButton = forwardRef<View, FocusableButtonProps>(function F
       style,
     ].filter(Boolean) as ViewStyle[];
 
-    return StyleSheet.flatten(baseStyle);
+    return StyleSheet.flatten(baseStyle)!;
   };
 
   const getTextStyle = (): TextStyle => {
@@ -92,7 +92,7 @@ export const FocusableButton = forwardRef<View, FocusableButtonProps>(function F
       textStyle,
     ].filter(Boolean) as TextStyle[];
 
-    return StyleSheet.flatten(baseStyle);
+    return StyleSheet.flatten(baseStyle)!;
   };
 
   return (

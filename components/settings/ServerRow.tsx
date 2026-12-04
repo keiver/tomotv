@@ -6,7 +6,7 @@ import { t } from "@/services/i18n";
 import { namedAction } from "@/utils/namedAction";
 import { Ionicons } from "@expo/vector-icons";
 import { forwardRef } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, type ViewInstance } from "react-native";
 
 type ServerRowVariant = "add" | "server" | "scan";
 
@@ -50,7 +50,7 @@ interface ServerRowProps {
  * ServerRow - the server-destination flavor of ListRow. Used for the add CTA, the network
  * scan, and each saved or discovered server. Forwards its ref to the row for requestTVFocus.
  */
-export const ServerRow = forwardRef<View, ServerRowProps>(function ServerRow(
+export const ServerRow = forwardRef<ViewInstance, ServerRowProps>(function ServerRow(
   {
     variant,
     name,

@@ -2,7 +2,7 @@ import { CONTROL_HEIGHT, RECESS_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import React, { forwardRef, useState } from "react";
-import { Platform, StyleProp, StyleSheet, TextInput, TextInputProps, View, ViewStyle } from "react-native";
+import { Platform, StyleProp, StyleSheet, TextInput, type TextInputInstance, TextInputProps, View, ViewStyle } from "react-native";
 
 interface SunkenTextInputProps extends TextInputProps {
   /** Wrapper overrides: layout caps and any TV chrome the call site keeps. */
@@ -31,7 +31,7 @@ interface SunkenTextInputProps extends TextInputProps {
  * or it covers the shadow (that is precisely what the overlay existed to work
  * around).
  */
-export const SunkenTextInput = forwardRef<TextInput, SunkenTextInputProps>(function SunkenTextInput({ containerStyle, children, onFocus, onBlur, ...inputProps }, ref) {
+export const SunkenTextInput = forwardRef<TextInputInstance, SunkenTextInputProps>(function SunkenTextInput({ containerStyle, children, onFocus, onBlur, ...inputProps }, ref) {
   const [isFocused, setIsFocused] = useState(false);
   const { accent } = useCardPalette();
 

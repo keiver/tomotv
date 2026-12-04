@@ -16,7 +16,7 @@ import { cleanLabel } from "@/utils/cleanLabel";
 import { bandExtendedSize, bandSwipeToggles, formatClockRange, type GuideMetrics } from "@/utils/guide";
 import { THIS_DEVICE } from "@/utils/hostEnvironment";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, type LayoutChangeEvent, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, type LayoutChangeEvent, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { LinearTransition, runOnJS, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -115,7 +115,7 @@ export function GuidePinnedBand({
   const videoH = extended ? large.height : rowVideoH;
   const onPicture = extended && ON_PICTURE;
 
-  const slotRef = useRef<View>(null);
+  const slotRef = useRef<ViewInstance>(null);
   const measure = useCallback(() => {
     if (showTile || resizing || sizing) {
       onSlot(null);

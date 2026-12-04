@@ -3,7 +3,7 @@ import { COLORS } from "@/constants/colors";
 import { themedStyles, useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import React, { forwardRef } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -19,7 +19,7 @@ interface FilterChipProps {
  * Sized to its label so sections can wrap several per row. Focus feedback is color/border
  * only — no scale animation (grid performance rule).
  */
-const FilterChipComponent = forwardRef<View, FilterChipProps>(function FilterChipComponent({ label, selected, onToggle, hasTVPreferredFocus = false }, ref) {
+const FilterChipComponent = forwardRef<ViewInstance, FilterChipProps>(function FilterChipComponent({ label, selected, onToggle, hasTVPreferredFocus = false }, ref) {
   const palette = useCardPalette();
   const themed = useThemedStyles();
   return (

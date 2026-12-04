@@ -3,6 +3,7 @@
 ## 1.8.2
 
 - Engine verdicts are saved with `File.writeSync()`: `File.write()` returns a promise in expo-file-system 58.
+- `engineEmitter()` returns a `NativeEventEmitter` typed with the engine's events, as React Native 0.88's types require.
 
 ## 1.8.1
 

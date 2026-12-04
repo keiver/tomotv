@@ -5,7 +5,7 @@ import { FolderStackEntry } from "@/types/jellyfin";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type ViewInstance } from "react-native";
 import { t } from "@/services/i18n";
 
 interface LibraryHeaderProps {
@@ -22,7 +22,7 @@ interface LibraryHeaderProps {
   /** Give the Filters button TV preferred focus (empty grids: it is the screen's focus anchor). */
   filtersButtonHasPreferredFocus?: boolean;
   /** Reports the Filters button's native node so the grid can target it with nextFocusUp. */
-  onFiltersButtonRef?: (node: View | null) => void;
+  onFiltersButtonRef?: (node: ViewInstance | null) => void;
   /** TV: the Filters button gained/lost focus (grid focus bookkeeping, see library-grid's recovery). */
   onFiltersFocusChange?: (focused: boolean) => void;
   /** The trailing capsule where Filters would sit, for a grid with a different action (the channel wall's Settings). */
@@ -64,7 +64,7 @@ function LibraryHeaderComponent({
   trailing,
 }: LibraryHeaderProps) {
   const filtersButtonRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       onFiltersButtonRef?.(node);
     },
     [onFiltersButtonRef],

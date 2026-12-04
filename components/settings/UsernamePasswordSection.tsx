@@ -4,7 +4,7 @@ import { SunkenTextInput } from "@/components/sunken-text-input";
 import { settingsStyles } from "./styles";
 import { COLORS } from "@/constants/colors";
 import React from "react";
-import { Platform, Text, TextInput, View } from "react-native";
+import { Platform, Text, View, type TextInputInstance } from "react-native";
 import { t } from "@/services/i18n";
 
 interface UsernamePasswordSectionProps {
@@ -12,8 +12,8 @@ interface UsernamePasswordSectionProps {
   setUsername: (v: string) => void;
   password: string;
   setPassword: (v: string) => void;
-  usernameRef: React.RefObject<TextInput | null>;
-  passwordRef: React.RefObject<TextInput | null>;
+  usernameRef: React.RefObject<TextInputInstance | null>;
+  passwordRef: React.RefObject<TextInputInstance | null>;
   isSigningIn: boolean;
   onSignIn: () => void;
   onBack: () => void;

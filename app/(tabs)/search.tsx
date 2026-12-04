@@ -26,7 +26,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { isNativeSearchAvailable, TvosSearchView } from "expo-tvos-search";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, findNodeHandle, Platform, StyleSheet, Text, TextInput, TVEventControl, View } from "react-native";
+import { Alert, findNodeHandle, Platform, StyleSheet, Text, TVEventControl, View, type TextInputInstance } from "react-native";
 import { t } from "@/services/i18n";
 import { takeSearchFocusRequest } from "@/services/searchFocus";
 
@@ -49,7 +49,7 @@ interface SearchHeaderProps {
   initialQuery?: string;
   onChangeText: (text: string) => void;
   onSubmitEditing: () => void;
-  inputRef: React.RefCallback<TextInput> | React.RefObject<TextInput>;
+  inputRef: React.RefCallback<TextInputInstance> | React.RefObject<TextInputInstance>;
   nextFocusDown?: number;
   isSearching: boolean;
   /** What the loading bar is waiting on, named under the field; empty when idle. */
@@ -267,7 +267,7 @@ function NativeSearchResults({
               <View style={styles.footerLoading}>
                 <LoadingRow label={t("search.loadingMore")} />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       </View>
@@ -351,7 +351,7 @@ function ReactNativeSearchScreen({ initialQuery }: { initialQuery?: string }) {
   const seededQuery = useRef(false);
   const [firstResultHandle, setFirstResultHandle] = useState<number | undefined>(undefined);
   const [isConnectingToDemo, setIsConnectingToDemo] = useState(false);
-  const searchInputRef = useRef<TextInput>(null);
+  const searchInputRef = useRef<TextInputInstance>(null);
   const gridRef = useRef<SearchResultsGridHandle>(null);
 
   const handleVideoPress = useOpenShelfItem();
@@ -407,7 +407,7 @@ function ReactNativeSearchScreen({ initialQuery }: { initialQuery?: string }) {
 
   const [searchInputHandle, setSearchInputHandle] = useState<number | undefined>(undefined);
 
-  const searchInputCallbackRef = useCallback((node: TextInput | null) => {
+  const searchInputCallbackRef = useCallback((node: TextInputInstance | null) => {
     setSearchInputHandle(getNativeHandle(node));
     // Assign to ref for imperative access
     searchInputRef.current = node;

@@ -85,7 +85,7 @@ import { Image, type ImageRef } from "expo-image";
 
 import { useNavigationContainerRef, useRouter } from "expo-router";
 import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Alert, findNodeHandle, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View } from "react-native";
+import { Alert, findNodeHandle, Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 
 import Animated, { Easing, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
@@ -866,7 +866,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   const livePaired = stackCtas && !IS_PAD && watchable && recordShown;
   // TV: the row's first live CTA, where Up from the groups bar's + lands.
   const [leadCtaHandle, setLeadCtaHandle] = useState<number>();
-  const leadCtaRef = useCallback((node: View | null) => {
+  const leadCtaRef = useCallback((node: ViewInstance | null) => {
     if (IS_TV) setLeadCtaHandle(node ? (findNodeHandle(node) ?? undefined) : undefined);
   }, []);
   const pairButton = livePaired ? styles.livePairButton : undefined;

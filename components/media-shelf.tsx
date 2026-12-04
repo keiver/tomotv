@@ -3,7 +3,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useScrollToTop } from "expo-router";
 import React, { ReactElement, useCallback, useMemo, useRef, useState } from "react";
-import { findNodeHandle, FlatList, Platform, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View } from "react-native";
+import { findNodeHandle, FlatList, Platform, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -57,7 +57,7 @@ export function MediaShelf<T>({ title, dot, data, slotShapeFor, renderItem, keyE
   const rowHeight = useMemo(() => data.reduce((max, item) => Math.max(max, heights[slotShapeFor(item)]), 0), [data, heights, slotShapeFor]);
 
   // TV: every card sits in a native wrapper so the last one can be named as the end guide's destination without remounting.
-  const [lastCard, setLastCard] = useState<View | null>(null);
+  const [lastCard, setLastCard] = useState<ViewInstance | null>(null);
   const renderListItem = useCallback(
     ({ item, index }: { item: T; index: number }) =>
       IS_TV ? (
@@ -71,7 +71,7 @@ export function MediaShelf<T>({ title, dot, data, slotShapeFor, renderItem, keyE
   );
   // The empty tail of a shelf narrower than the screen leads to its last card; keyed by target, as Fabric ignores a changed destination.
   const lastTarget = IS_TV && lastCard ? findNodeHandle(lastCard) : null;
-  const endGuide = lastTarget ? <TVFocusGuideView key={lastTarget} style={styles.endGuide} destinations={[lastTarget]} /> : null;
+  const endGuide = lastTarget ? <TVFocusGuideView key={lastTarget} style={styles.endGuide} destinations={[lastTarget]} /> : undefined;
 
   // The first commit carries the cards that fit the viewport and one more; the rest mount in
   // batches of the same size, so a shelf arriving never holds the JS thread for the whole row.

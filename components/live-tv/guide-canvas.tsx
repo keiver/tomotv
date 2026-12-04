@@ -13,6 +13,7 @@ import { sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import type { GuideRow as GuideRowData, GuideState } from "@/hooks/useGuide";
+import type { ViewToken } from "@/hooks/useLiveFrameViewport";
 import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import type { useLivePreview } from "@/hooks/useLivePreview";
 import { selectionFeedback } from "@/services/haptics";
@@ -40,7 +41,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { LayoutChangeEvent, Platform, Animated as RNAnimated, StyleSheet, Text, TVFocusGuideView, useAnimatedValue, useTVEventHandler, View, type ViewToken } from "react-native";
+import { LayoutChangeEvent, Platform, Animated as RNAnimated, StyleSheet, Text, TVFocusGuideView, useAnimatedValue, useTVEventHandler, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { runOnJS, runOnUI, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 
@@ -314,7 +315,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
   const entryProgramIdRef = useRef<string | undefined>(undefined);
   const [entryHandle, setEntryHandle] = useState<number | undefined>(undefined);
   const cellNodesRef = useRef(new Map<string, unknown>());
-  const handleCellHandle = useCallback((programId: string, handle: number | undefined, node: View | null) => {
+  const handleCellHandle = useCallback((programId: string, handle: number | undefined, node: ViewInstance | null) => {
     if (handle === undefined) handlesRef.current.delete(programId);
     else handlesRef.current.set(programId, handle);
     if (node) cellNodesRef.current.set(programId, node);

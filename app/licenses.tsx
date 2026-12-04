@@ -13,7 +13,7 @@ import { licenseParagraphs } from "@/utils/licenseParagraphs";
 import { useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import React, { useCallback, useRef, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "@/services/i18n";
 
@@ -58,7 +58,7 @@ export default function LicensesScreen() {
   // tvOS refuses a focus update leaving a ScrollView that is scrolled even slightly
   // (RCTScrollViewComponentView.shouldUpdateFocusInContext), so Down off the list's last
   // focusable would only scroll it. Pin the offset to the end there and focus can leave.
-  const creditsRef = useRef<ScrollView>(null);
+  const creditsRef = useRef<ScrollViewInstance>(null);
   const pinListToBottom = useCallback(() => {
     creditsRef.current?.scrollToEnd({ animated: false });
   }, []);

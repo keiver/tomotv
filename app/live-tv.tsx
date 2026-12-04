@@ -26,7 +26,7 @@ import { programInfoParams } from "@/utils/programInfo";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, findNodeHandle, Platform, StyleSheet, TVFocusGuideView, View } from "react-native";
+import { ActivityIndicator, findNodeHandle, Platform, StyleSheet, TVFocusGuideView, View, type ViewInstance } from "react-native";
 import { SafeAreaListener, useSafeAreaInsets, type EdgeInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -78,8 +78,8 @@ function LiveTvScreen({ refreshed, onRefresh: refreshGuide }: LiveTvScreenProps)
   const { showGlobalLoader } = useLoadingActions();
   const params = useLocalSearchParams<{ name?: string; opened?: string }>();
   const [topFocusHandle, setTopFocusHandle] = useState<number | undefined>(undefined);
-  const channelsNodeRef = useRef<View | null>(null);
-  const handleFirstActionRef = useCallback((node: View | null) => {
+  const channelsNodeRef = useRef<ViewInstance | null>(null);
+  const handleFirstActionRef = useCallback((node: ViewInstance | null) => {
     if (!IS_TV) return;
     channelsNodeRef.current = node;
     const handle = node ? findNodeHandle(node) : null;

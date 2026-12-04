@@ -4,7 +4,7 @@ import { useFinishLogin } from "@/hooks/useFinishLogin";
 import { authenticateByName, generateDeviceId, getSavedAccounts, saveAuthResult } from "@/services/jellyfinApi";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useRef, useState } from "react";
-import { Alert, TextInput } from "react-native";
+import { Alert, type TextInputInstance } from "react-native";
 import { t } from "@/services/i18n";
 
 /**
@@ -24,8 +24,8 @@ export default function LoginScreen() {
   const [username, setUsername] = useState(params.username ?? "");
   const [password, setPassword] = useState("");
   const [isSigningIn, setIsSigningIn] = useState(false);
-  const usernameRef = useRef<TextInput>(null);
-  const passwordRef = useRef<TextInput>(null);
+  const usernameRef = useRef<TextInputInstance>(null);
+  const passwordRef = useRef<TextInputInstance>(null);
 
   const serverName = params.name ?? "";
 

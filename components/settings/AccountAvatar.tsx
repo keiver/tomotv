@@ -8,7 +8,7 @@ import { withAlpha } from "@/utils/color";
 import { namedAction } from "@/utils/namedAction";
 import { Ionicons } from "@expo/vector-icons";
 import { forwardRef, useEffect, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 const RING = IS_TV ? 4 : 2;
@@ -52,7 +52,7 @@ interface AccountAvatarProps {
  * cell also drops to the card's surface, the inverse of a row lighting up gold.
  * Forwards its ref to the Pressable, so a focus guide can name it.
  */
-export const AccountAvatar = forwardRef<View, AccountAvatarProps>(function AccountAvatar(
+export const AccountAvatar = forwardRef<ViewInstance, AccountAvatarProps>(function AccountAvatar(
   { label, seed, sublabel, uri, icon, size, connected = false, loading = false, onGold = false, onPress, onLongPress, disabled = false, onFocus, onBlur, nextFocusLeft }: AccountAvatarProps,
   ref,
 ) {

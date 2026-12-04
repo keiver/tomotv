@@ -4,7 +4,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useEffect, useRef, useState } from "react";
-import { StyleSheet, TextInput, View } from "react-native";
+import { StyleSheet, View, type TextInputInstance } from "react-native";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 
 const DURATION = 260;
@@ -32,7 +32,7 @@ export function HeaderSearchReveal({ value, onChangeText, placeholder }: HeaderS
   // Whether the field has held the caret since this reveal, so a blur that
   // precedes its first focus can't be read as the user leaving.
   const editedOnce = useRef(false);
-  const fieldRef = useRef<TextInput>(null);
+  const fieldRef = useRef<TextInputInstance>(null);
   // What the field holds, kept out of state: any render while the tvOS keyboard
   // is up dismisses it, so the term only leaves on the keyboard's Search key.
   const draft = useRef(value);

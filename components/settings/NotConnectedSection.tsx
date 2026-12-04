@@ -10,7 +10,7 @@ import { SavedAccount, SavedServer } from "@/types/jellyfin";
 import { avatarSeed } from "@/utils/avatarSvg";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { findNodeHandle, Platform, ScrollView, TextInput, View } from "react-native";
+import { findNodeHandle, Platform, ScrollView, View, type ScrollViewInstance, type TextInputInstance, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -25,7 +25,7 @@ export interface ConnectedDestination {
 interface NotConnectedSectionProps {
   serverUrl: string;
   setServerUrl: (v: string) => void;
-  serverUrlRef: React.RefObject<TextInput | null>;
+  serverUrlRef: React.RefObject<TextInputInstance | null>;
   isValidating: boolean;
   /** The demo server connecting off the empty Add Server field; rows hold still meanwhile. */
   isConnectingDemo: boolean;
@@ -211,8 +211,8 @@ export function NotConnectedSection({
   const firstFoundKey = firstFound ? (savedServers.find((server) => server.url === firstFound.url)?.id ?? firstFound.url) : null;
   // Every row's native node by key: the scan and add rows, then the list by row key. Two maps that
   // never change identity, so a row's callback ref is stable across renders.
-  const [rowNodes] = useState(() => new Map<string, View>());
-  const [rowRefs] = useState(() => new Map<string, (node: View | null) => void>());
+  const [rowNodes] = useState(() => new Map<string, ViewInstance>());
+  const [rowRefs] = useState(() => new Map<string, (node: ViewInstance | null) => void>());
   const rowRef = (key: string) => {
     let callback = rowRefs.get(key);
     if (!callback) {
@@ -306,7 +306,7 @@ export function NotConnectedSection({
   // the only moment focus can leave, so pin the offset there. Same fix, same reason, as the
   // Video Quality list in app/(tabs)/settings.tsx, where the rows above this scroll (Scan,
   // Add Server) are what Up has to reach.
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const pinToTop = useCallback(() => listRef.current?.scrollTo({ y: 0, animated: false }), []);
   const pinToBottom = useCallback(() => listRef.current?.scrollToEnd({ animated: false }), []);
 

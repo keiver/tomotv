@@ -3,7 +3,7 @@ import { GlassSurface } from "@/components/glass-surface";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { withAlpha } from "@/utils/color";
 import React, { forwardRef, useState, type ComponentProps } from "react";
-import { StyleSheet, View, type NativeSyntheticEvent, type TargetedEvent, type ViewStyle } from "react-native";
+import { StyleSheet, type NativeSyntheticEvent, type TargetedEvent, type ViewInstance, type ViewStyle } from "react-native";
 
 const PILL_HEIGHT = 52;
 export const CAPSULE_PADDING = 6;
@@ -20,12 +20,12 @@ type GlassButtonProps = Omit<ComponentProps<typeof FocusableButton>, "ref" | "tv
 };
 
 /** CTA: a compact FocusableButton pill inside a glass capsule, the tab bar's shape. */
-export const GlassButton = forwardRef<View, GlassButtonProps>(function GlassButton({ variant = "link", style, textStyle, icon, onFocus, onBlur, selected = false, ...buttonProps }, ref) {
+export const GlassButton = forwardRef<ViewInstance, GlassButtonProps>(function GlassButton({ variant = "link", style, textStyle, icon, onFocus, onBlur, selected = false, ...buttonProps }, ref) {
   const [focused, setFocused] = useState(false);
   const { accent } = useCardPalette();
   // Focus turns the glyph white; the icon carries its own resting color prop.
   const focusedIcon = focused && React.isValidElement(icon) ? React.cloneElement(icon as React.ReactElement<{ color?: string }>, { color: "#FFFFFF" }) : icon;
-  const pillStyle: ViewStyle = StyleSheet.flatten([styles.pill, style, selected && { borderColor: accent }]);
+  const pillStyle: ViewStyle = StyleSheet.flatten([styles.pill, style, selected && { borderColor: accent }])!;
   // Concentric rim: half the pill's fixed height plus the padding.
   const pillHeight = typeof pillStyle.height === "number" ? pillStyle.height : typeof pillStyle.minHeight === "number" ? pillStyle.minHeight : PILL_HEIGHT;
   const handleFocus = (e: NativeSyntheticEvent<TargetedEvent>) => {
@@ -44,7 +44,7 @@ export const GlassButton = forwardRef<View, GlassButtonProps>(function GlassButt
         icon={focusedIcon}
         tvParallaxProperties={GLASS_PILL_PARALLAX}
         style={pillStyle}
-        textStyle={StyleSheet.flatten([styles.text, textStyle, focused && styles.textFocused])}
+        textStyle={StyleSheet.flatten([styles.text, textStyle, focused && styles.textFocused])!}
         onFocus={handleFocus}
         onBlur={handleBlur}
         {...buttonProps}

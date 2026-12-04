@@ -2041,7 +2041,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         pendingSeekTargetRef.current = skipTarget;
         videoRef.current?.seek(skipTarget);
       }
-      if (retryProgressStartRef.current === null) retryProgressStartRef.current = data.currentTime;
+      if (retryProgressStartRef.current === null) retryProgressStartRef.current = data.currentTime as number;
       if (data.currentTime - retryProgressStartRef.current >= 30) {
         retryAttemptRef.current = 0;
         retryWindowStartRef.current = null;

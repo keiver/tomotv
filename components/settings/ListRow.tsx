@@ -6,7 +6,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import { forwardRef, ReactNode } from "react";
-import { AccessibilityRole, AccessibilityState, ActivityIndicator, Platform, Pressable, StyleProp, StyleSheet, Text, TextStyle, View } from "react-native";
+import { AccessibilityRole, AccessibilityState, ActivityIndicator, Platform, Pressable, StyleProp, StyleSheet, Text, TextStyle, View, type ViewInstance } from "react-native";
 
 type IoniconName = keyof typeof Ionicons.glyphMap;
 
@@ -123,7 +123,7 @@ interface ListRowProps {
  *
  * Forwards its ref to the Pressable so a host can requestTVFocus on a row.
  */
-export const ListRow = forwardRef<View, ListRowProps>(function ListRow(
+export const ListRow = forwardRef<ViewInstance, ListRowProps>(function ListRow(
   {
     icon,
     title,

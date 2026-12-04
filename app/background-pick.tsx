@@ -114,9 +114,9 @@ export default function BackgroundPickScreen() {
         renderItem={renderTile}
         columnWrapperStyle={styles.row}
         contentContainerStyle={[styles.grid, { paddingTop: IS_TV ? 60 : headerHeight + 16, paddingLeft: left, paddingRight: right, paddingBottom: (IS_TV ? 60 : 24) + insets.bottom }]}
-        ListHeaderComponent={IS_TV ? <Text style={styles.title}>{t("appearance.backgroundPickTitle")}</Text> : null}
+        ListHeaderComponent={IS_TV ? <Text style={styles.title}>{t("appearance.backgroundPickTitle")}</Text> : undefined}
         ListEmptyComponent={empty}
-        ListFooterComponent={isLoadingMore ? <LoadingRow label={t("library.loadingMore")} hideLabel style={styles.wait} /> : null}
+        ListFooterComponent={isLoadingMore ? <LoadingRow label={t("library.loadingMore")} hideLabel style={styles.wait} /> : undefined}
         showsVerticalScrollIndicator={false}
         initialNumToRender={rowsOnScreen}
         maxToRenderPerBatch={rowsOnScreen}
