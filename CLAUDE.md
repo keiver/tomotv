@@ -85,7 +85,7 @@ Two npm workspaces (`packages/*` in the root `package.json`, symlinked into node
 
 - The server is a file host: on a link that carries the source (>= 1.2x its rate) no server rung or transcode is touched.
 - The phone player is the PRESENTED AVKit player. No custom controls, overlay buttons or lib patches for player behaviour. Player-adjacent UI goes between episodes (`components/up-next-interstitial.tsx`), never over the presentation.
-- Never add hunks to `patches/react-native-video+*.patch` for player behaviour; editing an existing hunk needs a go. Stay on RNV 6.19.2 until v7's podspec gains `:tvos`.
+- Never add hunks to `patches/react-native-video+*.patch` for player behaviour; editing an existing hunk needs a go. Stay on RNV 6.20.0 until v7's podspec gains `:tvos`.
 - `showNotificationControls={!Platform.isTV}` in `components/player-host.tsx` is load-bearing for the AirPlay dialog.
 - tvOS Menu key = native pop, zero handlers.
 - tvOS screens never get a native `UINavigationBar`. Ship TV layout changes behind `!Platform.isTV` from the first commit.

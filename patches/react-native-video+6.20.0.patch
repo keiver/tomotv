@@ -1,18 +1,16 @@
 diff --git a/node_modules/react-native-video/ios/Video/AudioSessionManager.swift b/node_modules/react-native-video/ios/Video/AudioSessionManager.swift
-index 93a8a9f..4210a2c 100644
+index b4f34ce..06c9aca 100644
 --- a/node_modules/react-native-video/ios/Video/AudioSessionManager.swift
 +++ b/node_modules/react-native-video/ios/Video/AudioSessionManager.swift
-@@ -8,6 +8,9 @@ class AudioSessionManager {
+@@ -9,6 +9,7 @@ class AudioSessionManager {
      private var isAudioSessionActive = false
      private var remoteControlEventsActive = false
      private var isAudioSessionManagementForcedDisabled = false
-+    // TomoTV patch: every AVAudioSession call runs here, in order. On the main thread
-+    // setActive/setCategory block it for the round trip to the audio server.
 +    private let sessionQueue = DispatchQueue(label: "react-native-video.audio-session", qos: .userInitiated)
  
      private var isAudioSessionManagementDisabled: Bool {
          if isAudioSessionManagementForcedDisabled {
-@@ -122,21 +125,22 @@ class AudioSessionManager {
+@@ -135,21 +136,22 @@ class AudioSessionManager {
      // MARK: - Audio Session Configuration
  
      private func configureForRemoteControlEvents() {
@@ -44,9 +42,9 @@ index 93a8a9f..4210a2c 100644
      private func configureAudioSession() {
 -        let audioSession = AVAudioSession.sharedInstance()
          var options: AVAudioSession.CategoryOptions = []
+         let managedViews = self.managedViews
  
-         // Check player properties
-@@ -216,21 +220,24 @@ class AudioSessionManager {
+@@ -230,21 +232,24 @@ class AudioSessionManager {
              notificationControls: anyPlayerShowNotificationControls
          )
  
@@ -84,7 +82,7 @@ index 93a8a9f..4210a2c 100644
          }
      }
  
-@@ -287,6 +294,15 @@ class AudioSessionManager {
+@@ -301,6 +306,15 @@ class AudioSessionManager {
      }
  
      private func activateAudioSession() {
@@ -100,7 +98,7 @@ index 93a8a9f..4210a2c 100644
          if isAudioSessionActive {
              return
          }
-@@ -299,7 +315,7 @@ class AudioSessionManager {
+@@ -313,7 +327,7 @@ class AudioSessionManager {
          }
      }
  
@@ -110,22 +108,20 @@ index 93a8a9f..4210a2c 100644
              return
          }
 diff --git a/node_modules/react-native-video/ios/Video/DataStructures/CustomMetadata.swift b/node_modules/react-native-video/ios/Video/DataStructures/CustomMetadata.swift
-index 8a38abf..2a8c3a1 100644
+index 8a38abf..98178be 100644
 --- a/node_modules/react-native-video/ios/Video/DataStructures/CustomMetadata.swift
 +++ b/node_modules/react-native-video/ios/Video/DataStructures/CustomMetadata.swift
-@@ -4,6 +4,11 @@ public struct CustomMetadata {
+@@ -4,6 +4,9 @@ public struct CustomMetadata {
      let artist: String?
      let description: String?
      let imageUri: String?
-+    // TomoTV patch: the image is a station logo, baked onto a tile for the tvOS info panel.
 +    let logo: Bool
-+    // TomoTV patch: shown in AVKit's tvOS Info tab (AVPlayerItem.h, externalMetadata).
 +    let contentRating: String?
 +    let genre: String?
  
      let json: NSDictionary?
  
-@@ -15,6 +20,9 @@ public struct CustomMetadata {
+@@ -15,6 +18,9 @@ public struct CustomMetadata {
              artist = nil
              description = nil
              imageUri = nil
@@ -135,7 +131,7 @@ index 8a38abf..2a8c3a1 100644
              return
          }
  
-@@ -24,5 +32,8 @@ public struct CustomMetadata {
+@@ -24,5 +30,8 @@ public struct CustomMetadata {
          artist = json["artist"] as? String ?? ""
          description = json["description"] as? String ?? ""
          imageUri = json["imageUri"] as? String ?? ""
@@ -146,19 +142,10 @@ index 8a38abf..2a8c3a1 100644
  }
 diff --git a/node_modules/react-native-video/ios/Video/Features/RCTChannelInterstitialViewController.swift b/node_modules/react-native-video/ios/Video/Features/RCTChannelInterstitialViewController.swift
 new file mode 100644
-index 0000000..ceb1f75
+index 0000000..dfe7cd8
 --- /dev/null
 +++ b/node_modules/react-native-video/ios/Video/Features/RCTChannelInterstitialViewController.swift
-@@ -0,0 +1,95 @@
-+//
-+//  RCTChannelInterstitialViewController.swift
-+//
-+//  TomoTV patch: the screen AVKit shows between live channels on tvOS (the delegate's
-+//  next/previousChannelInterstitialViewController). Non-interactive: the channel it is
-+//  moving to, its programme, and a spinner, until the delegate's completion dismisses it.
-+//  A failed channel holds it without the spinner; swipes on it still flip, Menu dismisses it.
-+//
-+
+@@ -0,0 +1,85 @@
 +#if os(tvOS)
 +
 +    import UIKit
@@ -169,7 +156,6 @@ index 0000000..ceb1f75
 +        private let spinner = UIActivityIndicatorView(style: .large)
 +        private let statusLabel = UILabel()
 +        private let hintLabel = UILabel()
-+        /// Called once the interstitial is off screen, whoever dismissed it.
 +        var onDisappear: (() -> Void)?
 +
 +        override func viewDidDisappear(_ animated: Bool) {
@@ -227,7 +213,7 @@ index 0000000..ceb1f75
 +            subtitleLabel.isHidden = subtitle.isEmpty
 +        }
 +
-+        /// What the flip is doing right now, under the spinner; a second line is the stage's hint.
++        /// "stage\nhint": the second line is optional.
 +        func setStatus(_ status: String?) {
 +            loadViewIfNeeded()
 +            let lines = (status ?? "").split(separator: "\n", maxSplits: 1).map(String.init)
@@ -247,23 +233,10 @@ index 0000000..ceb1f75
 +#endif
 diff --git a/node_modules/react-native-video/ios/Video/Features/RCTContentProposalViewController.swift b/node_modules/react-native-video/ios/Video/Features/RCTContentProposalViewController.swift
 new file mode 100644
-index 0000000..8a76a8b
+index 0000000..97ede3f
 --- /dev/null
 +++ b/node_modules/react-native-video/ios/Video/Features/RCTContentProposalViewController.swift
-@@ -0,0 +1,306 @@
-+//
-+//  RCTContentProposalViewController.swift
-+//
-+//  TomoTV patch: native tvOS "Up Next" proposal UI (AVContentProposal).
-+//  Presented by AVPlayerViewController at the proposal's transition time
-+//  (credits start when the app supplies a marker, else end of item). The
-+//  video keeps playing full screen behind; this lays a bottom-trailing card
-+//  with the next item's poster, title, and Play Now / Close actions. The
-+//  countdown runs from playback end + automaticAcceptanceInterval and drives
-+//  the acceptance itself (AVKit's own automatic acceptance never fires here —
-+//  see the anchor comment below).
-+//
-+
+@@ -0,0 +1,267 @@
 +#if os(tvOS)
 +
 +    import AVKit
@@ -284,31 +257,18 @@ index 0000000..8a76a8b
 +        private var isAppearing = false
 +        private weak var lastFocusedButton: UIButton?
 +
-+        // Playback-end anchor for the countdown AND for the acceptance itself.
-+        // AVKit's automatic acceptance does not happen here: tvOS 26 leaves
-+        // dateOfAutomaticAcceptance at .distantFuture (never scheduling), and
-+        // react-native-video pauses the player and zeroes its rate the instant
-+        // the item ends, so there is no timeline left for AVKit to count on.
-+        // The card would sit at "Playing in 1…" forever. So the deadline is
-+        // ours: end-notification time + automaticAcceptanceInterval, and the
-+        // countdown reaching zero accepts through the same call the Play Now
-+        // button makes. Bound before playback, since the end can arrive before
-+        // the proposal's view lifecycle runs.
++        /// When the item played to its end: the countdown and the acceptance run from here.
 +        private var playbackEndDate: Date?
 +
-+        // Manual actions and timer expiry share one dismissal, including the
-+        // animation window before viewWillDisappear stops the timer.
 +        private var didFinish = false
 +
-+        /// The app's primary image ratio (width over height): the card's shape until the picture lands.
++        /// Width over height.
 +        private var imageAspectRatio: CGFloat?
 +        private var posterWidth: NSLayoutConstraint?
 +        private static let posterHeight: CGFloat = 300
 +        private static let posterRatio: CGFloat = 2 / 3
 +        private static let posterRatioRange: ClosedRange<CGFloat> = (2 / 3)...(16 / 9)
 +
-+        /// Called when the player item or proposal config changes, before the card appears.
-+        /// Artwork/setting updates for the same item must preserve its end time and focus.
 +        func configure(for item: AVPlayerItem?, automaticAcceptanceInterval: TimeInterval?, imageAspectRatio: CGFloat? = nil) {
 +            self.imageAspectRatio = imageAspectRatio
 +            if playbackItem !== item {
@@ -331,16 +291,12 @@ index 0000000..8a76a8b
 +            acceptanceInterval = automaticAcceptanceInterval.flatMap {
 +                $0.isFinite && $0 > 0 && $0 < Double(Int.max) ? $0 : nil
 +            }
-+            // This card owns acceptance. Do not leave AVKit's separate timer armed
-+            // when a late preference update switches automatic playback off.
 +            if isAppearing { dateOfAutomaticAcceptance = nil }
 +            updateEndAppearance()
 +            updatePoster()
 +            updateCountdownTimer()
 +        }
 +
-+        /// The picture's own ratio first, then the app's, then a poster's 2:3; clamped so a banner
-+        /// cannot push the title and buttons off the card.
 +        private func updatePoster() {
 +            guard let posterWidth else { return }
 +            let image = contentProposal?.previewImage
@@ -376,7 +332,6 @@ index 0000000..8a76a8b
 +            super.viewDidLoad()
 +            updateEndAppearance()
 +
-+            // Bottom gradient scrim so the card reads over bright outros.
 +            dimView.translatesAutoresizingMaskIntoConstraints = false
 +            let gradient = CAGradientLayer()
 +            gradient.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.85).cgColor]
@@ -505,7 +460,6 @@ index 0000000..8a76a8b
 +            }
 +            updateCountdown()
 +            guard !didFinish, countdownTimer == nil else { return }
-+            // Keep counting through focus movement, which can stall a default-mode timer.
 +            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
 +                self?.updateCountdown()
 +            }
@@ -526,19 +480,12 @@ index 0000000..8a76a8b
 +            countdownLabel.text = "Playing in \(remaining)…"
 +        }
 +
-+        /// Seconds left until acceptance, or nil while the item is still playing
-+        /// (an early proposal over the outro has no deadline yet — credits run
-+        /// to the end first).
++        /// Nil while the item is still playing.
 +        private func secondsToAcceptance() -> Int? {
 +            guard let end = playbackEndDate, let interval = acceptanceInterval else { return nil }
 +            return Int(exactly: max(0, ceil(interval - Date().timeIntervalSince(end))))
 +        }
 +
-+        /// The countdown running out is the transition: same dismissal the Play
-+        /// Now button makes, so the delegate's didAccept — and the queue advance
-+        /// in JS behind it — is one code path, not two. Anything that takes the
-+        /// panel down first (Play Now, Close, a deferral) stops the timer in
-+        /// viewWillDisappear, which is what "unless interrupted" means here.
 +        private func finish(with action: AVContentProposalAction) {
 +            guard !didFinish else { return }
 +            didFinish = true
@@ -558,7 +505,7 @@ index 0000000..8a76a8b
 +
 +#endif
 diff --git a/node_modules/react-native-video/ios/Video/Features/RCTPlayerObserver.swift b/node_modules/react-native-video/ios/Video/Features/RCTPlayerObserver.swift
-index 339932f..bae8a1c 100644
+index 339932f..b32247e 100644
 --- a/node_modules/react-native-video/ios/Video/Features/RCTPlayerObserver.swift
 +++ b/node_modules/react-native-video/ios/Video/Features/RCTPlayerObserver.swift
 @@ -24,6 +24,7 @@ protocol RCTPlayerObserverHandler: RCTPlayerObserverHandlerObjc {
@@ -577,21 +524,19 @@ index 339932f..bae8a1c 100644
 +    func handleContentProposalAccepted()
 +    func handleContentProposalRejected()
 +    #if os(tvOS)
-+        /// tvOS live channel flip: +1 next, -1 previous. The completion dismisses AVKit's interstitial.
++        /// direction: +1 next, -1 previous.
 +        func handleSkipToChannel(direction: Int, completion: @escaping (Bool) -> Void)
 +        func channelInterstitialViewController(direction: Int) -> UIViewController?
 +    #endif
  }
  
  // MARK: - RCTPlayerObserver
-@@ -42,6 +51,30 @@ protocol RCTPlayerObserverHandler: RCTPlayerObserverHandlerObjc {
+@@ -42,6 +51,28 @@ protocol RCTPlayerObserverHandler: RCTPlayerObserverHandlerObjc {
  class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPlayerItemLegibleOutputPushDelegate, AVPlayerViewControllerDelegate {
      weak var _handlers: RCTPlayerObserverHandler?
  
 +    #if os(tvOS)
-+        // TomoTV patch: AVKit enables channel flipping for any item whose delegate answers the
-+        // channel selectors, so a VOD item must not answer them. Gated through responds(to:),
-+        // and the delegate is re-set when the gate moves in case AVKit cached the answer.
++        // A VOD item's delegate must not answer these.
 +        private static let channelSelectors: [Selector] = [
 +            NSSelectorFromString("playerViewController:skipToNextChannel:"),
 +            NSSelectorFromString("playerViewController:skipToPreviousChannel:"),
@@ -615,26 +560,24 @@ index 339932f..bae8a1c 100644
      var player: AVPlayer? {
          willSet {
              removePlayerObservers()
-@@ -104,6 +137,8 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -104,6 +135,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
  
      private var _playerRateChangeObserver: NSKeyValueObservation?
      private var _playerVolumeChangeObserver: NSKeyValueObservation?
-+    // TomoTV patch: the player's mute, whoever sets it.
 +    private var _playerMutedChangeObserver: NSKeyValueObservation?
      private var _playerTimeControlStatusChangeObserver: NSKeyValueObservation?
      private var _playerExternalPlaybackActiveObserver: NSKeyValueObservation?
      private var _playerItemStatusObserver: NSKeyValueObservation?
-@@ -115,6 +150,9 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -115,6 +147,8 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
      private var _playerViewControllerOverlayFrameObserver: NSKeyValueObservation?
      private var _playerTracksObserver: NSKeyValueObservation?
      private var _restoreUserInterfaceForPIPStopCompletionHandler: ((Bool) -> Void)?
-+    // TomoTV patch: the controller a PiP window belongs to keeps this delegate until the window stops, even
-+    // once AVKit dismisses it for the hand-off, so the window's stop and restore still reach JS.
++    // Keeps this delegate until its PiP window stops.
 +    private var _pictureInPictureOwner: AVPlayerViewController?
  
      deinit {
          if let _handlers {
-@@ -145,6 +183,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -145,6 +179,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
  
          _playerRateChangeObserver = player.observe(\.rate, options: [.old], changeHandler: _handlers.handlePlaybackRateChange)
          _playerVolumeChangeObserver = player.observe(\.volume, options: [.old], changeHandler: _handlers.handleVolumeChange)
@@ -642,7 +585,7 @@ index 339932f..bae8a1c 100644
          _playerTimeControlStatusChangeObserver = player.observe(\.timeControlStatus, options: [.old], changeHandler: _handlers.handleTimeControlStatusChange)
          #if !os(visionOS)
              _playerExternalPlaybackActiveObserver = player.observe(\.isExternalPlaybackActive, changeHandler: _handlers.handleExternalPlaybackActiveChange)
-@@ -155,6 +194,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -155,6 +190,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
          _playerRateChangeObserver?.invalidate()
          _playerExternalPlaybackActiveObserver?.invalidate()
          _playerVolumeChangeObserver?.invalidate()
@@ -650,7 +593,7 @@ index 339932f..bae8a1c 100644
          _playerTimeControlStatusChangeObserver?.invalidate()
      }
  
-@@ -211,7 +251,16 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -211,7 +247,16 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
      func removePlayerViewControllerObservers() {
          _playerViewControllerReadyForDisplayObserver?.invalidate()
          _playerViewControllerOverlayFrameObserver?.invalidate()
@@ -668,7 +611,7 @@ index 339932f..bae8a1c 100644
      }
  
      func addPlayerLayerObserver() {
-@@ -303,6 +352,14 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -303,6 +348,14 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
          }
      }
  
@@ -683,7 +626,7 @@ index 339932f..bae8a1c 100644
      func playerViewControllerDidStartPictureInPicture(_: AVPlayerViewController) {
          guard let _handlers else { return }
  
-@@ -310,6 +367,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -310,6 +363,7 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
      }
  
      func playerViewControllerDidStopPictureInPicture(_: AVPlayerViewController) {
@@ -691,36 +634,22 @@ index 339932f..bae8a1c 100644
          guard let _handlers else { return }
  
          _handlers.handlePictureInPictureExit()
-@@ -357,6 +415,64 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
+@@ -357,6 +411,48 @@ class RCTPlayerObserver: NSObject, AVPlayerItemMetadataOutputPushDelegate, AVPla
          }
      #endif
  
 +    #if os(tvOS)
-+        // The coordinator is an AVPlayerViewControllerAnimationCoordinator, NOT a
-+        // UIViewControllerTransitionCoordinator (AVPlayerViewController.h:667). With the
-+        // wrong type this did not match the optional protocol method, so it silently
-+        // never fired and controlsVisible stayed false forever.
 +        func playerViewController(
 +            _: AVPlayerViewController,
 +            willTransitionToVisibilityOfTransportBar visible: Bool,
 +            with coordinator: any AVPlayerViewControllerAnimationCoordinator
 +        ) {
-+            // Emit after the transition completes: at "will" time the transport bar still
-+            // owns focus containment, so a focus request from JS would be swallowed.
 +            coordinator.addCoordinatedAnimations(nil) { [weak self] _ in
 +                self?._handlers?.handleControlsVisibilityChange(visible: visible)
 +            }
 +        }
 +
-+        // TomoTV patch: AVContentProposal (native Up Next) delegate. Accept and
-+        // reject are BOTH forwarded to JS, which owns the queue advance and the
-+        // route pop — native never swaps player items. didReject is implemented
-+        // deliberately: AVKit's default for an unimplemented didReject is to
-+        // dismiss the player view controller, which is an embedded child here,
-+        // not a presentation.
 +        func playerViewController(_ playerViewController: AVPlayerViewController, shouldPresent _: AVContentProposal) -> Bool {
-+            // A seek across the transition re-presents mid-slide, before isPresentingContentProposal
-+            // is set; presentingViewController is set at present-start and covers that window.
 +            playerViewController.contentProposalViewController?.presentingViewController == nil
 +        }
 +
@@ -732,8 +661,6 @@ index 339932f..bae8a1c 100644
 +            _handlers?.handleContentProposalRejected()
 +        }
 +
-+        // TomoTV patch: live channel flipping (tvOS 13). JS swaps the source; the completion
-+        // is resolved once the new item is ready, or with false when it fails or times out.
 +        func playerViewController(_: AVPlayerViewController, skipToNextChannel completion: @escaping (Bool) -> Void) {
 +            guard let _handlers else { return completion(false) }
 +            _handlers.handleSkipToChannel(direction: 1, completion: completion)
@@ -758,25 +685,10 @@ index 339932f..bae8a1c 100644
  
 diff --git a/node_modules/react-native-video/ios/Video/Features/RCTUpNextInfoViewController.swift b/node_modules/react-native-video/ios/Video/Features/RCTUpNextInfoViewController.swift
 new file mode 100644
-index 0000000..cfe5ca1
+index 0000000..9b86773
 --- /dev/null
 +++ b/node_modules/react-native-video/ios/Video/Features/RCTUpNextInfoViewController.swift
-@@ -0,0 +1,506 @@
-+//
-+//  RCTUpNextInfoViewController.swift
-+//
-+//  TomoTV patch: custom "Up Next" tab for the tvOS video player's swipe-down
-+//  info panel (AVPlayerViewController.customInfoViewControllers). Shows the
-+//  app-provided upcoming items (episodes/videos) as focusable 16:9 cards;
-+//  selecting one fires the onSelect callback with the item id and the app
-+//  jumps playback there.
-+//
-+//  Reload discipline: reloadData while the panel is on screen strands
-+//  previously-focused cells in UIKit's lifted (floating-focus) appearance, so
-+//  entry updates are DEFERRED and applied on the next presentation
-+//  (viewWillAppear runs before focus lands on any cell).
-+//
-+
+@@ -0,0 +1,427 @@
 +#if os(tvOS)
 +
 +    import UIKit
@@ -787,18 +699,15 @@ index 0000000..cfe5ca1
 +            let title: String
 +            let subtitle: String
 +            let imageUri: String
-+            /// Primary image width over height, nil when the server reported none.
++            /// Width over height.
 +            let aspectRatio: CGFloat?
-+            /// A station logo (usually transparent): drawn fitted on an elevated tile, not cropped to fill.
++            /// A station logo: fitted on a tile, never cropped.
 +            var logo: Bool = false
 +        }
 +
 +        var onSelect: ((String) -> Void)?
 +
-+        /// Holds the finished card images, not the raw downloads: the
-+        /// decode-and-round pass is the expensive half and repeating it every
-+        /// time a cell scrolls back into view would show on the focus engine's
-+        /// runloop.
++        /// Finished card images, keyed by uri and card size.
 +        private static let imageCache: NSCache<NSString, UIImage> = {
 +            let cache = NSCache<NSString, UIImage>()
 +            cache.countLimit = 60
@@ -809,9 +718,6 @@ index 0000000..cfe5ca1
 +        private var pendingEntries: [Entry]?
 +        private var collectionView: UICollectionView?
 +
-+        // AVKit builds the info panel's tab bar from the child controllers'
-+        // title/preferredContentSize WITHOUT loading their views — set in init,
-+        // not viewDidLoad, or the tab renders blank.
 +        override init(nibName nibNameOrNil: String?, bundle nibBundleOrNil: Bundle?) {
 +            super.init(nibName: nibNameOrNil, bundle: nibBundleOrNil)
 +            title = "Up Next"
@@ -828,20 +734,12 @@ index 0000000..cfe5ca1
 +            view.backgroundColor = .clear
 +        }
 +
-+        /// Store new entries; the list materializes fresh on the panel's next
-+        /// presentation (see rebuildCollectionView).
++        /// Applied the next time the panel appears.
 +        func setEntries(_ newEntries: [Entry]) {
 +            pendingEntries = newEntries
 +        }
 +
-+        // Focus-strand discipline: a cell removed from the window while focused
-+        // (panel dismissed over it) keeps its lifted floating-focus appearance
-+        // forever — UIKit never delivers the focus-out — and reappears zoomed on
-+        // the next open until focus passes over it again. Resetting flags or
-+        // deferring reloadData does NOT clear it. The only reset guaranteed by
-+        // construction: no view survives across presentations. Build the
-+        // collection view fresh on every appearance, destroy it on disappear.
-+        // Bonus: every open shows the current queue.
++        // No collection view survives across presentations.
 +        private func rebuildCollectionView() {
 +            collectionView?.removeFromSuperview()
 +
@@ -900,7 +798,6 @@ index 0000000..cfe5ca1
 +
 +        // MARK: - UICollectionViewDelegateFlowLayout
 +
-+        /// Every card shares one height; the width follows the item's own image shape.
 +        func collectionView(_: UICollectionView, layout _: UICollectionViewLayout, sizeForItemAt indexPath: IndexPath) -> CGSize {
 +            let ratio = indexPath.item < entries.count ? entries[indexPath.item].aspectRatio : nil
 +            let artwork = UpNextArtwork.size(for: ratio)
@@ -918,17 +815,13 @@ index 0000000..cfe5ca1
 +
 +        private func loadImage(uri: String, size: CGSize, logo: Bool, into cell: RCTUpNextInfoCell) {
 +            guard !uri.isEmpty, let url = URL(string: uri) else { return }
-+            // On glass the logo is its own layer over the tile, so it is kept whole, not baked into a card.
 +            let glassLogo = logo && UpNextArtwork.usesGlass
-+            // Keyed by geometry too: the same poster is a different bitmap at another card size.
 +            let cacheKey = "\(uri)@\(Int(size.width))x\(Int(size.height))\(glassLogo ? "#glass-logo" : logo ? "#logo" : "")" as NSString
 +            if let cached = Self.imageCache.object(forKey: cacheKey) {
 +                if glassLogo { cell.setLogo(cached) } else { cell.setArtwork(cached) }
 +                return
 +            }
 +            URLSession.shared.dataTask(with: url) { [weak cell] data, _, _ in
-+                // Still on URLSession's queue: decode and round here, hand the
-+                // finished card to main.
 +                guard let data, !data.isEmpty, let image = UIImage(data: data) else { return }
 +                let finished: UIImage?
 +                if glassLogo {
@@ -946,40 +839,21 @@ index 0000000..cfe5ca1
 +        }
 +    }
 +
-+    /// Card artwork, baked to the card's exact geometry with rounded corners.
-+    ///
-+    /// Two tvOS focus rules force the drawing to happen here instead of on the
-+    /// layer:
-+    ///
-+    ///  - `adjustsImageWhenAncestorFocused` builds the lift, parallax and
-+    ///    specular sweep FROM the image. A card with no image has nothing to
-+    ///    animate and sits dead under focus, so every card gets an image —
-+    ///    artwork when the item has one, the placeholder when it doesn't (the
-+    ///    app omits imageUri entirely for items with no Primary image).
-+    ///  - `layer.cornerRadius` cannot round the artwork. CALayer applies the
-+    ///    radius to the layer's background and to the `masksToBounds` mask only
-+    ///    (CALayer.h), and the focus effect requires `clipsToBounds = false`, so
-+    ///    the image itself always drew square-cornered. Baking the corners into
-+    ///    the image and setting `masksFocusEffectToContents` masks the focus
-+    ///    shadow and highlight to the alpha channel rather than the bounds.
-+    ///    UIImageView.h requires the view and its image to share an aspect ratio
-+    ///    for that to take effect, which drawing at the card size guarantees.
++    /// Card images, drawn at the card's exact size with the corners in the bitmap.
 +    enum UpNextArtwork {
 +        static let height: CGFloat = 180
 +        static let defaultRatio: CGFloat = 16 / 9
 +        static let cornerRadius: CGFloat = 12
 +
-+        /// The card for an image shape: one shared height, width from the ratio.
 +        static func size(for ratio: CGFloat?) -> CGSize {
 +            let safe = ratio.map { $0.isFinite && $0 > 0 ? $0 : defaultRatio } ?? defaultRatio
 +            return CGSize(width: (height * safe).rounded(), height: height)
 +        }
 +
-+        /// Matches the posterless cards in the library grid (`video-grid-item.tsx`).
 +        private static let placeholderFill = UIColor(red: 44 / 255, green: 44 / 255, blue: 46 / 255, alpha: 1)
 +        private static let placeholderGlyph = UIColor(red: 72 / 255, green: 72 / 255, blue: 74 / 255, alpha: 1)
 +
-+        /// One per card width, drawn on first use. Main thread only: cells ask for it.
++        /// Main thread only.
 +        private static var placeholders: [CGFloat: UIImage] = [:]
 +
 +        static func placeholder(for size: CGSize) -> UIImage {
@@ -997,17 +871,12 @@ index 0000000..cfe5ca1
 +            return drawn
 +        }
 +
-+        /// The station tile: a dark surface with a hairline, the logo fitted inside it. Logos come
-+        /// as transparent PNGs, so drawn straight over the video they read as loose shapes.
 +        private static let tileFill = UIColor(white: 0.06, alpha: 0.55)
 +        private static let tileLine = UIColor(white: 1, alpha: 0.18)
-+        /// The soft light behind a logo, so a dark wordmark still reads on the dark tile.
 +        static let logoGlow = UIColor(white: 1, alpha: 0.55)
-+        /// The Info tab artwork's size and corner radius.
 +        private static let artworkSize = CGSize(width: 640, height: 360)
 +        private static let artworkCornerRadius: CGFloat = 20
 +
-+        /// tvOS 26 and later draw the Channels tab's tile as glass instead of the baked fill.
 +        static var usesGlass: Bool {
 +            #if compiler(>=6.2)
 +                if #available(tvOS 26.0, *) { return true }
@@ -1015,10 +884,8 @@ index 0000000..cfe5ca1
 +            return false
 +        }
 +
-+        /// The glass tint: the card colour the app's corner tab uses, at the same alpha.
 +        static let glassTint = UIColor(red: 44 / 255, green: 44 / 255, blue: 46 / 255, alpha: 0.3)
 +
-+        /// Under the glass: the tile's shape, which the focus lift and shadow are built from.
 +        private static var glassShapes: [CGFloat: UIImage] = [:]
 +
 +        static func glassShape(for size: CGSize) -> UIImage {
@@ -1039,7 +906,6 @@ index 0000000..cfe5ca1
 +                tileFill.setFill()
 +                UIBezierPath(rect: CGRect(origin: .zero, size: size)).fill()
 +                if outline {
-+                    // Half a pixel in, with the radius half a pixel smaller, so the line runs parallel to the clip at the corners.
 +                    let line = UIBezierPath(roundedRect: CGRect(origin: .zero, size: size).insetBy(dx: 0.5, dy: 0.5), cornerRadius: radius - 0.5)
 +                    line.lineWidth = 1
 +                    tileLine.setStroke()
@@ -1049,7 +915,6 @@ index 0000000..cfe5ca1
 +            }
 +        }
 +
-+        /// One per card width, like the poster placeholder.
 +        private static var logoPlaceholders: [CGFloat: UIImage] = [:]
 +
 +        static func logoPlaceholder(for size: CGSize) -> UIImage {
@@ -1064,14 +929,12 @@ index 0000000..cfe5ca1
 +            return drawn
 +        }
 +
-+        /// The info panel's artwork for a station: the logo on a 16:9 tile, as PNG bytes for the
-+        /// player item's metadata. Main thread: the renderer format reads the screen.
++        /// Main thread only: the renderer format reads the screen.
 +        static func logoArtwork(pngData: Data) -> Data? {
 +            guard let image = UIImage(data: pngData) else { return nil }
 +            return logoCard(from: image, size: artworkSize, outline: false, radius: artworkCornerRadius)?.pngData()
 +        }
 +
-+        /// The logo fitted inside the tile's inset, centred, never cropped, on a soft white glow.
 +        static func logoCard(from image: UIImage, size: CGSize, outline: Bool = true, radius: CGFloat = cornerRadius) -> UIImage? {
 +            guard image.size.width > 0, image.size.height > 0 else { return nil }
 +            return logoTile(size: size, outline: outline, radius: radius) { inset in
@@ -1082,8 +945,6 @@ index 0000000..cfe5ca1
 +            }
 +        }
 +
-+        /// Centre-cropped to fill the card (what `.scaleAspectFill` used to do
-+        /// at display time), then clipped to the rounded rect.
 +        static func card(from image: UIImage, size: CGSize) -> UIImage? {
 +            guard image.size.width > 0, image.size.height > 0 else { return nil }
 +            return render(size: size) { _ in
@@ -1096,10 +957,7 @@ index 0000000..cfe5ca1
 +            }
 +        }
 +
-+        /// Built once, off the screen traits, so `card(from:size:)` never touches
-+        /// them from URLSession's queue. Safe by ordering: the first access is
-+        /// a placeholder, which every cell renders in its initializer on the
-+        /// main thread, and a cell always exists before any download completes.
++        /// First built on the main thread: a cell's initializer draws a placeholder before any download ends.
 +        private static let format: UIGraphicsImageRendererFormat = {
 +            let format = UIGraphicsImageRendererFormat.preferred()
 +            format.opaque = false // the corners have to stay transparent
@@ -1116,7 +974,6 @@ index 0000000..cfe5ca1
 +
 +    private final class RCTUpNextInfoCell: UICollectionViewCell {
 +        static let reuseIdentifier = "RCTUpNextInfoCell"
-+        /// Title and subtitle rows under the artwork.
 +        static let captionHeight: CGFloat = 110
 +
 +        private let imageView = UIImageView()
@@ -1130,9 +987,6 @@ index 0000000..cfe5ca1
 +        override init(frame: CGRect) {
 +            super.init(frame: frame)
 +
-+            // The rounded corners live in the image (see UpNextArtwork) — hence
-+            // no layer cornerRadius, and a clear background so nothing square
-+            // shows through those corners.
 +            imageView.adjustsImageWhenAncestorFocused = true
 +            imageView.masksFocusEffectToContents = true
 +            imageView.clipsToBounds = false
@@ -1154,8 +1008,6 @@ index 0000000..cfe5ca1
 +            contentView.addSubview(imageView)
 +            contentView.addSubview(titleLabel)
 +            contentView.addSubview(subtitleLabel)
-+            // Sized to the geometry the artwork is drawn at: masksFocusEffectToContents
-+            // only takes effect while the view and its image share an aspect ratio (UIImageView.h).
 +            artworkWidth = imageView.widthAnchor.constraint(equalToConstant: artworkSize.width)
 +            artworkHeight = imageView.heightAnchor.constraint(equalToConstant: artworkSize.height)
 +            NSLayoutConstraint.activate([
@@ -1181,7 +1033,6 @@ index 0000000..cfe5ca1
 +        private var glassView: UIVisualEffectView?
 +        private let logoView = UIImageView()
 +
-+        /// The glass tile and its logo, in the image's overlay, which floats with the image under focus (UIImageView.h).
 +        private func installGlass() -> UIVisualEffectView? {
 +            if let glassView { return glassView }
 +            #if compiler(>=6.2)
@@ -1205,7 +1056,7 @@ index 0000000..cfe5ca1
 +                        view.bottomAnchor.constraint(equalTo: overlay.bottomAnchor),
 +                        view.leadingAnchor.constraint(equalTo: overlay.leadingAnchor),
 +                        view.trailingAnchor.constraint(equalTo: overlay.trailingAnchor),
-+                        // The baked tile's inset: 16% each side, 20% top and bottom.
++                        // Same inset as logoTile: 16% each side, 20% top and bottom.
 +                        logoView.centerXAnchor.constraint(equalTo: view.contentView.centerXAnchor),
 +                        logoView.centerYAnchor.constraint(equalTo: view.contentView.centerYAnchor),
 +                        logoView.widthAnchor.constraint(equalTo: view.contentView.widthAnchor, multiplier: 0.68),
@@ -1236,7 +1087,6 @@ index 0000000..cfe5ca1
 +                glassView?.isHidden = true
 +                imageView.image = logo ? UpNextArtwork.logoPlaceholder(for: size) : UpNextArtwork.placeholder(for: size)
 +            }
-+            // A station tile sits raised over the video; a poster card keeps the flat look.
 +            let layer = imageView.layer
 +            layer.shadowColor = UIColor.black.cgColor
 +            layer.shadowOpacity = logo ? 0.55 : 0
@@ -1256,8 +1106,6 @@ index 0000000..cfe5ca1
 +        override func prepareForReuse() {
 +            super.prepareForReuse()
 +            representedUri = nil
-+            // Never nil: an imageless card has nothing for the focus effect to
-+            // lift, so it would sit frozen while its neighbours animate.
 +            if showsGlass {
 +                imageView.image = UpNextArtwork.glassShape(for: artworkSize)
 +                logoView.image = UpNextArtwork.logoGlyph
@@ -1269,19 +1117,14 @@ index 0000000..cfe5ca1
 +
 +#endif
 diff --git a/node_modules/react-native-video/ios/Video/Features/RCTVideoTVUtils.swift b/node_modules/react-native-video/ios/Video/Features/RCTVideoTVUtils.swift
-index 8788d83..7ea46f4 100644
+index 8788d83..7e7771f 100644
 --- a/node_modules/react-native-video/ios/Video/Features/RCTVideoTVUtils.swift
 +++ b/node_modules/react-native-video/ios/Video/Features/RCTVideoTVUtils.swift
-@@ -8,18 +8,33 @@ import Foundation
+@@ -8,18 +8,26 @@ import Foundation
  
  #if os(tvOS)
      enum RCTVideoTVUtils {
 -        static func makeNavigationMarkerGroups(_ chapters: [Chapter]) -> [AVNavigationMarkersGroup] {
-+        // TomoTV patch: titles first, so playback never waits on a picture (#75), and a second
-+        // build whose pictures load on demand. Measured on tvOS 27, simulator and Apple TV: AVKit
-+        // asks for every artwork value the moment the groups are assigned, accepts an answer 20s
-+        // later, and keeps what it resolved across closing the panel. So the assignment is the
-+        // trigger, and a picture that takes seconds still draws with no reassignment and no flash.
 +        static func makeNavigationMarkerGroups(_ chapters: [Chapter], loadArtwork: Bool = false) -> [AVNavigationMarkersGroup] {
              var metadataGroups = [AVTimedMetadataGroup]()
  
@@ -1295,9 +1138,7 @@ index 8788d83..7ea46f4 100644
          }
  
 -        static func makeTimedMetadataGroup(for chapter: Chapter) -> AVTimedMetadataGroup {
-+        /// One picture at a time, in the order AVKit asked: the engine's frame grabber serves them
-+        /// from a single queue anyway, and parallel requests would hold loopback workers that also
-+        /// serve segments.
++        /// One picture at a time, in the order asked.
 +        private static let artworkQueue: OperationQueue = {
 +            let queue = OperationQueue()
 +            queue.maxConcurrentOperationCount = 1
@@ -1309,7 +1150,7 @@ index 8788d83..7ea46f4 100644
              var metadata = [AVMetadataItem]()
  
              // Create a metadata item that contains the chapter title.
-@@ -32,17 +47,41 @@ import Foundation
+@@ -32,17 +40,35 @@ import Foundation
              let endTime = CMTime(seconds: chapter.endTime, preferredTimescale: timescale)
              let timeRange = CMTimeRangeFromTimeToTime(start: startTime, end: endTime)
  
@@ -1328,16 +1169,12 @@ index 8788d83..7ea46f4 100644
              return AVTimedMetadataGroup(items: metadata, timeRange: timeRange)
          }
 +
-+        /// The artwork bytes for one chapter, fetched when AVKit asks for them. The wait is bounded
-+        /// well inside the 20s AVKit was measured to allow, since an engine frame is decoded from
-+        /// the source and a cold one takes seconds.
 +        private static func lazyArtworkItem(_ url: URL) -> AVMetadataItem {
 +            let seed = AVMutableMetadataItem()
 +            seed.identifier = .commonIdentifierArtwork
 +            seed.extendedLanguageTag = "und"
 +            return AVMetadataItem(propertiesOf: seed) { request in
 +                artworkQueue.addOperation {
-+                    let started = Date()
 +                    var request2 = URLRequest(url: url)
 +                    request2.timeoutInterval = 15
 +                    let semaphore = DispatchSemaphore(value: 0)
@@ -1348,11 +1185,9 @@ index 8788d83..7ea46f4 100644
 +                    }.resume()
 +                    _ = semaphore.wait(timeout: .now() + 16)
 +                    guard let png else {
-+                        NSLog("[RCTVideo] chapter artwork: %@ gave nothing after %.2fs", url.lastPathComponent, Date().timeIntervalSince(started))
 +                        request.respond(error: NSError(domain: "RCTVideoTVUtils", code: 1))
 +                        return
 +                    }
-+                    NSLog("[RCTVideo] chapter artwork: %@ in %.2fs", url.lastPathComponent, Date().timeIntervalSince(started))
 +                    request.respond(value: png as NSData)
 +                }
 +            }
@@ -1360,15 +1195,13 @@ index 8788d83..7ea46f4 100644
      }
  #endif
 diff --git a/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift b/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift
-index 7927c37..04d4e01 100644
+index c9a8d1e..e2c4c19 100644
 --- a/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift
 +++ b/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift
-@@ -22,6 +22,14 @@ class NowPlayingInfoCenterManager {
+@@ -22,6 +22,12 @@ class NowPlayingInfoCenterManager {
  
      private let remoteCommandCenter = MPRemoteCommandCenter.shared()
  
-+    // TomoTV patch: asset metadata and duration are loaded once per item off the
-+    // caller's thread; a synchronous read blocks main until the HLS playlists arrive.
 +    private let assetInfoLock = NSLock()
 +    private weak var loadedItem: AVPlayerItem?
 +    private var loadedMetadata: [AVMetadataItem] = []
@@ -1378,7 +1211,7 @@ index 7927c37..04d4e01 100644
      var receivingRemoveControlEvents = false {
          didSet {
              if receivingRemoveControlEvents {
-@@ -206,6 +214,8 @@ class NowPlayingInfoCenterManager {
+@@ -215,6 +221,8 @@ class NowPlayingInfoCenterManager {
              return
          }
  
@@ -1387,7 +1220,7 @@ index 7927c37..04d4e01 100644
          // commonMetadata is metadata from asset, externalMetadata is custom metadata set by user
          // externalMetadata should override commonMetadata to allow override metadata from source
          // When the metadata has the tag "iTunSMPB" or "iTunNORM" then the metadata is not converted correctly and comes [nil, nil, ...]
-@@ -223,7 +233,7 @@ class NowPlayingInfoCenterManager {
+@@ -232,7 +240,7 @@ class NowPlayingInfoCenterManager {
                  return result
              }
  
@@ -1396,7 +1229,7 @@ index 7927c37..04d4e01 100644
              let external = processMetadataItems(currentItem.externalMetadata)
  
              return Array(common.merging(external) { _, new in new }.values)
-@@ -239,20 +249,64 @@ class NowPlayingInfoCenterManager {
+@@ -248,20 +256,64 @@ class NowPlayingInfoCenterManager {
          let image = imgData.flatMap { UIImage(data: $0) } ?? UIImage()
          let artworkItem = MPMediaItemArtwork(boundsSize: image.size) { _ in image }
  
@@ -1464,21 +1297,19 @@ index 7927c37..04d4e01 100644
          if let newPlayer = players.allObjects.first(where: {
              $0.rate != 0
 diff --git a/node_modules/react-native-video/ios/Video/RCTVideo.swift b/node_modules/react-native-video/ios/Video/RCTVideo.swift
-index 5f2f5f6..2f59ee5 100644
+index 2cab83d..829ac49 100644
 --- a/node_modules/react-native-video/ios/Video/RCTVideo.swift
 +++ b/node_modules/react-native-video/ios/Video/RCTVideo.swift
-@@ -16,6 +16,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -16,6 +16,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
      private var _chapters: [Chapter]?
  
      private var _playerViewController: RCTVideoPlayerViewController?
-+    // TomoTV patch: whatever was handed to present(). Weak, and never cleared on a dismissal
-+    // event, because videoPlayerViewControllerDidDismiss nils the line above for dismissals that
-+    // may not have happened. presentingViewController is the authority. See removeFromSuperview.
++    // Never cleared on a dismissal event: presentingViewController is the authority.
 +    private weak var _presentedPlayerViewController: RCTVideoPlayerViewController?
      private var _videoURL: NSURL?
  
      /* Required to publish events */
-@@ -132,6 +136,411 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -134,6 +136,367 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
      @objc var onTextTracks: RCTDirectEventBlock?
      @objc var onAudioTracks: RCTDirectEventBlock?
      @objc var onTextTrackDataChanged: RCTDirectEventBlock?
@@ -1486,8 +1317,6 @@ index 5f2f5f6..2f59ee5 100644
 +    @objc var onContentProposalAccepted: RCTDirectEventBlock?
 +    @objc var onContentProposalRejected: RCTDirectEventBlock?
 +
-+    // TomoTV patch: pending tvOS AVContentProposal config; applied to the
-+    // current player item on set and re-applied whenever the item is replaced.
 +    private var _contentProposal: NSDictionary?
 +
 +    @objc
@@ -1513,9 +1342,6 @@ index 5f2f5f6..2f59ee5 100644
 +                automaticAcceptanceInterval: autoAccept,
 +                imageAspectRatio: (dict["imageAspectRatio"] as? Double).map { CGFloat($0) }
 +            )
-+            // No credits marker: a beat before the item's own end, a time playback passes. Not
-+            // .indefinite, which AVKit never reached on device: the card never came and the queue
-+            // stalled. The duration is known once the item is ready; handleReadyToPlay applies again.
 +            let itemEnd = item.duration.isNumeric ? CMTimeGetSeconds(item.duration) : 0
 +            let endLead = 1.0
 +            guard let startSeconds = dict["startTimeSeconds"] as? Double ?? (itemEnd > endLead ? itemEnd - endLead : nil) else {
@@ -1530,8 +1356,6 @@ index 5f2f5f6..2f59ee5 100644
 +                item.nextContentProposal = proposal
 +            }
 +
-+            // Set immediately without artwork (the proposal is re-settable),
-+            // then upgrade in place once the poster bytes land.
 +            apply(image: nil)
 +            if let imageUri = dict["imageUri"] as? String, let url = URL(string: imageUri) {
 +                URLSession.shared.dataTask(with: url) { [weak self, weak item] data, _, _ in
@@ -1546,14 +1370,8 @@ index 5f2f5f6..2f59ee5 100644
 +        }
 +    #endif
 +
-+    // TomoTV patch: tvOS "Up Next" tab in the swipe-down info panel
-+    // (customInfoViewControllers). Items: [{id, title, subtitle, imageUri}];
-+    // selecting one fires onInfoPanelItemSelected {id} and the app jumps the
-+    // queue. Entry updates are deferred inside the panel (see
-+    // RCTUpNextInfoViewController) so an open panel never reloads under focus.
 +    @objc var onInfoPanelItemSelected: RCTDirectEventBlock?
 +    private var _infoPanelItems: NSArray?
-+    // The tab's name: "Up Next" for a queue, "Channels" for a live channel's ring.
 +    private var _infoPanelTitle: String?
 +
 +    @objc
@@ -1563,7 +1381,6 @@ index 5f2f5f6..2f59ee5 100644
 +            _upNextInfoPanel?.title = _infoPanelTitle ?? "Up Next"
 +        #endif
 +    }
-+
 +
 +    @objc
 +    func setInfoPanelItems(_ infoPanelItems: NSArray?) {
@@ -1602,12 +1419,7 @@ index 5f2f5f6..2f59ee5 100644
 +                let created = RCTUpNextInfoViewController()
 +                created.onSelect = { [weak self] id in
 +                    guard let self else { return }
-+                    // tvOS 26 PRESENTS the info panel (AVInfoPanelViewController),
-+                    // so it lives in the window's presentation layer and outlives
-+                    // both the transport UI (a controls flip only strands its tab
-+                    // bar) and this view's unmount (the whole panel floats over
-+                    // the next player). Dismiss the presentation itself before JS
-+                    // swaps the video.
++                    // The panel is dismissed before JS swaps the video.
 +                    if let vc = self._playerViewController, vc.presentedViewController != nil {
 +                        vc.dismiss(animated: false, completion: nil)
 +                    }
@@ -1622,9 +1434,6 @@ index 5f2f5f6..2f59ee5 100644
 +        }
 +    #endif
 +
-+    // TomoTV patch: custom buttons in the transport bar's control row
-+    // (transportBarCustomMenuItems). Items: [{id, title, sfSymbol, tintColor}];
-+    // selecting one fires onTransportBarButtonSelected {id}.
 +    @objc var onTransportBarButtonSelected: RCTDirectEventBlock?
 +    private var _transportBarButtons: NSArray?
 +
@@ -1637,10 +1446,9 @@ index 5f2f5f6..2f59ee5 100644
 +    }
 +
 +    #if os(tvOS)
-+        /// The controller's own info-panel actions (Play From Beginning), kept so ours append.
++        /// The controller's own info actions; ours append to them.
 +        private var _defaultInfoViewActions: [UIAction]?
-+        /// The shown actions by id with the look each was built from: the Info tab copies an action
-+        /// into its button once and diffs by identity, so a new look is a new action plus a re-prepare.
++        /// Shown actions by id, with the look each was built from: a new look needs a new action.
 +        private var _transportBarActions: [String: (action: UIAction, look: String)] = [:]
 +
 +        private func applyTransportBarButtons() {
@@ -1671,14 +1479,12 @@ index 5f2f5f6..2f59ee5 100644
 +            }
 +            _transportBarActions = byId
 +            viewController.transportBarCustomMenuItems = actions
-+            // The same actions go on the swipe-down Info tab, after the controller's own.
 +            if _defaultInfoViewActions == nil { _defaultInfoViewActions = viewController.infoViewActions }
 +            viewController.infoViewActions = (_defaultInfoViewActions ?? []) + actions
 +            if !replaced.isEmpty { refreshInfoPanelActions(viewController, replaced: replaced) }
 +        }
 +
-+        /// Re-setting customInfoViewControllers is the public call that re-prepares an open Info tab;
-+        /// the replaced button loses focus with its view, so its successor is refocused by title.
++        /// Re-prepares an open Info tab, then refocuses the replaced button's successor by title.
 +        @available(tvOS 15.0, *)
 +        private func refreshInfoPanelActions(_ viewController: AVPlayerViewController, replaced: [(old: String, new: String)]) {
 +            guard viewController.viewIfLoaded?.window != nil else { return }
@@ -1686,7 +1492,7 @@ index 5f2f5f6..2f59ee5 100644
 +            let focused = focus?.focusedItem as? UIButton
 +            let swap = replaced.first { $0.old == RCTVideo.buttonTitle(focused) }
 +            let stack = swap == nil ? nil : focused?.superview
-+            // KVC passes this object as is: a bridged empty Swift array is a singleton AVKit's pointer check refuses.
++            // Set through KVC so AVKit receives a new array object, never the bridged empty singleton.
 +            let members = NSMutableArray(array: viewController.customInfoViewControllers)
 +            viewController.setValue(members, forKey: #keyPath(AVPlayerViewController.customInfoViewControllers))
 +            guard let swap = swap, let stack = stack, let focus = focus,
@@ -1726,22 +1532,13 @@ index 5f2f5f6..2f59ee5 100644
 +        }
 +    #endif
 +
-+    // TomoTV patch: tvOS contextual action pills (Skip Intro / Skip Credits).
-+    // Config: [{title, startSeconds, endSeconds, seekToSeconds}]. AVKit renders
-+    // the pills; a 0.5s observer decides which windows are active and each
-+    // action seeks the player itself — no JS roundtrip.
-+    // TomoTV patch: tvOS live channel flipping through AVKit's own channel-skip gesture.
-+    // liveChannelFlip: nil disables it (VOD); {next: {title, subtitle}, previous: {...}} enables
-+    // it and names the interstitial. A swipe fires onSkipToNextChannel / onSkipToPreviousChannel;
-+    // JS swaps the source in place and the pending completion resolves when that item is ready.
 +    @objc var onSkipToNextChannel: RCTDirectEventBlock?
 +    @objc var onSkipToPreviousChannel: RCTDirectEventBlock?
-+    // A skip Menu dismissed before its channel played: the player is left paused under it.
 +    @objc var onChannelSkipAbandoned: RCTDirectEventBlock?
++    /// nil disables channel flipping; {next, previous} name the interstitial.
 +    private var _liveChannelFlip: NSDictionary?
-+    // liveChannelStage: the line under the interstitial's spinner, "stage\nhint" for two lines.
++    /// "stage\nhint" for two lines.
 +    private var _liveChannelStage: String?
-+    // liveChannelFailed: the channel flipped to failed for good; the interstitial holds until a swipe or Menu.
 +    private var _liveChannelFailed = false
 +
 +    @objc
@@ -1771,13 +1568,10 @@ index 5f2f5f6..2f59ee5 100644
 +    #if os(tvOS)
 +        private var _pendingChannelSkip: ((Bool) -> Void)?
 +        private weak var _channelSkipItem: AVPlayerItem?
-+        // The interstitial AVKit last asked for; AVKit owns it, this only feeds it the stage line.
 +        private weak var _channelInterstitial: RCTChannelInterstitialViewController?
 +
 +        func handleSkipToChannel(direction: Int, completion: @escaping (Bool) -> Void) {
-+            NSLog("[RCTVideo] AVKit channel skip %@", direction > 0 ? "next" : "previous")
-+            // A newer request supersedes the one in flight (AVKit: each call advances one
-+            // channel even before the prior completes); its interstitial is dismissed as done.
++            // A newer request supersedes the one in flight.
 +            _pendingChannelSkip?(true)
 +            _pendingChannelSkip = completion
 +            _channelSkipItem = _playerItem
@@ -1785,16 +1579,13 @@ index 5f2f5f6..2f59ee5 100644
 +            if direction > 0 { onSkipToNextChannel?(event) } else { onSkipToPreviousChannel?(event) }
 +        }
 +
-+        // A fresh controller per request: AVKit drives the interstitial's appearance itself and
-+        // may still be dismissing the previous one when it asks for the next.
 +        func channelInterstitialViewController(direction: Int) -> UIViewController? {
 +            let entry = _liveChannelFlip?[direction > 0 ? "next" : "previous"] as? NSDictionary
 +            let vc = RCTChannelInterstitialViewController()
 +            vc.configure(title: entry?["title"] as? String ?? "", subtitle: entry?["subtitle"] as? String ?? "")
 +            // The failure it follows belongs to the channel left, not this one.
 +            vc.setStatus(_liveChannelFailed ? nil : _liveChannelStage)
-+            // Gone while its skip is still pending is Menu: UIKit dismisses the presented interstitial,
-+            // which AVKit neither resumes from nor reports.
++            // Gone while its skip is still pending means Menu dismissed it.
 +            vc.onDisappear = { [weak self, weak vc] in
 +                guard let self, let vc, vc === self._channelInterstitial, self._pendingChannelSkip != nil else { return }
 +                self.abandonChannelSkip(reason: "menu")
@@ -1808,8 +1599,7 @@ index 5f2f5f6..2f59ee5 100644
 +            onChannelSkipAbandoned?(["reason": reason, "target": reactTag as Any])
 +        }
 +
-+        /// The new item is ready: dismiss the interstitial. Ignored for the item the skip left. A failed
-+        /// channel holds it; Menu and the player leaving are the only false.
++        /// Ignored for the item the skip left.
 +        private func resolveChannelSkipIfReady() {
 +            guard _pendingChannelSkip != nil, let item = _playerItem, item !== _channelSkipItem else { return }
 +            resolveChannelSkip(true)
@@ -1835,8 +1625,7 @@ index 5f2f5f6..2f59ee5 100644
 +
 +    #if os(tvOS)
 +        private var _contextualActionsTimeObserver: Any?
-+        // The observer must be removed from the player that created it
-+        // (removeTimeObserver on another instance raises), so track it.
++        // The observer is removed from the player that added it.
 +        private weak var _contextualActionsObservedPlayer: AVPlayer?
 +        private var _activeContextualActionTitles: [String] = []
 +
@@ -1861,7 +1650,6 @@ index 5f2f5f6..2f59ee5 100644
 +        }
 +
 +        private func updateContextualActions(at seconds: Double) {
-+            // The pod's floor is tvOS 13; contextualActions is 15+.
 +            guard #available(tvOS 15.0, *), let viewController = _playerViewController else { return }
 +            var active: [(title: String, target: Double)] = []
 +            for case let dict as NSDictionary in _contextualActions ?? [] {
@@ -1872,7 +1660,6 @@ index 5f2f5f6..2f59ee5 100644
 +                      seconds >= start, seconds < end else { continue }
 +                active.append((title, target))
 +            }
-+            // Touch AVKit only when window membership changes, not every tick.
 +            let titles = active.map(\.title)
 +            guard titles != _activeContextualActionTitles else { return }
 +            _activeContextualActionTitles = titles
@@ -1890,12 +1677,11 @@ index 5f2f5f6..2f59ee5 100644
  
      @objc
      func _onPictureInPictureEnter() {
-@@ -325,15 +734,21 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -335,15 +698,18 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
              self.layoutIfNeeded()
  
              if let playerViewController = self._playerViewController {
 -                playerViewController.view.frame = UIScreen.main.bounds
-+                // TomoTV patch: sized to the window the controller is in, never to UIScreen.
 +                let windowBounds = playerViewController.view.window?.bounds ?? UIScreen.main.bounds
 +                playerViewController.view.frame = windowBounds
                  playerViewController.view.setNeedsLayout()
@@ -1909,21 +1695,16 @@ index 5f2f5f6..2f59ee5 100644
 +                    subview.frame = windowBounds
                  }
 +
-+                // TomoTV patch: a rotation is the one layout pass this view does not
-+                // drive, and a child left at the old size is half off screen.
 +                self.attachReactSubviewsToOverlay()
              }
          }
      }
-@@ -559,6 +974,17 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -591,6 +957,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
          _player?.pause()
          _playerItem = playerItem
          _playerObserver.playerItem = _playerItem
 +        #if os(tvOS)
-+            // TomoTV patch: proposal/pill/panel config set before the item or
-+            // player view controller existed applies when this function exits,
-+            // after replaceCurrentItem installed the item (and the controls
-+            // path created the view controller).
++            // Runs after replaceCurrentItem installed the item.
 +            defer {
 +                applyContentProposal()
 +                installContextualActionsObserver()
@@ -1933,29 +1714,27 @@ index 5f2f5f6..2f59ee5 100644
          setPreferredForwardBufferDuration(_preferredForwardBufferDuration)
          setPlaybackRange(playerItem, withCropStart: _source?.cropStart, withCropEnd: _source?.cropEnd)
          setFilter(_filterName)
-@@ -682,7 +1108,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
-                     DebugLog("An error occurred: \(error.localizedDescription)")
- 
-                     if let self {
+@@ -719,7 +1093,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+                 } catch {
+                     if let self, self.shouldProcessSourceRequest(requestId) {
+                         DebugLog("An error occurred: \(error.localizedDescription)")
 -                        self.onVideoError?(["error": error.localizedDescription])
 +                        self.onVideoError?(["error": error.localizedDescription, "uri": self._source?.uri ?? ""])
                          self.isSetSourceOngoing = false
                          self.applyNextSource()
  
-@@ -727,6 +1153,12 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -764,6 +1138,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
      }
  
      func playerItemPropegateMetadata(_ playerItem: AVPlayerItem!) async -> AVPlayerItem {
-+        // TomoTV patch: AVPlayerItem.h:574-580. Since iOS and tvOS 13 AVPlayer picks its own opening
-+        // variant; this restores "first listed", which is how the loopback master orders what the
-+        // measured link carries. Must be set before selection, so before the item is bound.
++        // Set before the item is bound to the player.
 +        if #available(iOS 14.0, tvOS 14.0, *) {
 +            playerItem.startsOnFirstEligibleVariant = true
 +        }
          var mapping: [AVMetadataIdentifier: Any] = [:]
  
          if let title = _source?.customMetadata?.title {
-@@ -745,9 +1177,27 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -782,9 +1160,25 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
              mapping[.commonIdentifierDescription] = description
          }
  
@@ -1971,8 +1750,6 @@ index 5f2f5f6..2f59ee5 100644
             let imageData = await RCTVideoUtils.createImageMetadataItem(imageUri: imageUri) {
 -            mapping[.commonIdentifierArtwork] = imageData
 +            #if os(tvOS)
-+                // TomoTV patch: a station logo goes to AVKit's info panel on the same tile the
-+                // channel cards use, so a transparent wordmark reads over any picture.
 +                if _source?.customMetadata?.logo == true, let tile = await MainActor.run(body: { UpNextArtwork.logoArtwork(pngData: imageData) }) {
 +                    mapping[.commonIdentifierArtwork] = tile
 +                } else {
@@ -1984,66 +1761,42 @@ index 5f2f5f6..2f59ee5 100644
          }
  
          if #available(iOS 12.2, *), !mapping.isEmpty {
-@@ -756,7 +1206,11 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
- 
-         #if os(tvOS)
-             if let chapters = _chapters {
-+                // TomoTV patch: titles only. Pictures are asked for when the chapters prop comes
-+                // back carrying uris, which JS does once playback is settled, so nothing competes
-+                // with the opening of the stream (#75).
-                 playerItem.navigationMarkerGroups = RCTVideoTVUtils.makeNavigationMarkerGroups(chapters)
-+                NSLog("[RCTVideo] chapter markers: %d titles, no picture asked for yet", chapters.count)
-             }
-         #endif
- 
-@@ -834,6 +1288,15 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -871,6 +1265,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
              } else {
                  _playerObserver.setRestoreUserInterfaceForPIPStopCompletionHandler(restore)
              }
 +        #elseif os(tvOS)
-+            // TomoTV patch: tvOS PiP is AVKit's own, driven by the
-+            // AVPlayerViewController delegate, and RCTPictureInPicture is a
-+            // no-op stub here (#if os(iOS)), so _pip is always nil. AVKit parks
-+            // the restore transition on a completion handler that the observer
-+            // stored in playerViewController(_:restoreUserInterfaceFor...); with
-+            // this whole body gated to iOS, JS could never answer it and the
-+            // transition out of PiP stalled. Answer it on the observer.
++            // _pip is a stub on tvOS, so the observer answers.
 +            _playerObserver.setRestoreUserInterfaceForPIPStopCompletionHandler(restore)
          #endif
      }
  
-@@ -1080,6 +1543,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1117,6 +1514,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
  
      func setChapters(_ chapters: [Chapter]?) {
          _chapters = chapters
 +        #if os(tvOS)
-+            // navigationMarkerGroups is otherwise assigned only while the item is built, so
-+            // chapters that arrive later never reach AVKit. Assigning them with on-demand artwork
-+            // is what starts the fetching, one picture at a time.
 +            guard let chapters, chapters.contains(where: { $0.uri?.isEmpty == false }), let item = _playerItem else { return }
 +            item.navigationMarkerGroups = RCTVideoTVUtils.makeNavigationMarkerGroups(chapters, loadArtwork: true)
-+            NSLog("[RCTVideo] chapter markers: %d with pictures to load", chapters.count)
 +        #endif
      }
  
      @objc
-@@ -1112,6 +1583,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1149,6 +1550,9 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                          self._playerViewController?.removeFromParent()
                      }
  
-+                    // TomoTV patch: remembered here rather than in the completion handler, so a
-+                    // presentation that never confirms is still findable at teardown.
++                    // Set before present(), not in its completion.
 +                    _presentedPlayerViewController = playerViewController
 +
                      viewController.present(playerViewController, animated: true, completion: { [weak self] in
                          guard let self else { return }
                          // In fullscreen we must display controls
-@@ -1121,15 +1596,21 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1158,15 +1562,18 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
  
                          // update layout after entering fullscreen
                          DispatchQueue.main.async {
 -                            self._playerViewController?.view.frame = UIScreen.main.bounds
-+                            // TomoTV patch: sized to the window the presentation is in, never to UIScreen.
 +                            let windowBounds = self._playerViewController?.view.window?.bounds ?? UIScreen.main.bounds
 +                            self._playerViewController?.view.frame = windowBounds
                              self._playerViewController?.view.setNeedsLayout()
@@ -2057,49 +1810,36 @@ index 5f2f5f6..2f59ee5 100644
 +                                subview.frame = windowBounds
                              }
 +
-+                            // TomoTV patch: the presentation is where the child stops
-+                            // sharing geometry with the view that owns it.
 +                            self.attachReactSubviewsToOverlay()
                          }
  
                          self.onVideoFullscreenPlayerDidPresent?(["target": self.reactTag as Any])
-@@ -1193,6 +1674,21 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1230,6 +1637,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
          }
  
          _playerObserver.playerViewController = _playerViewController
 +
-+        // TomoTV patch: this controller may be the SECOND one — setControls recreates
-+        // it — and React children mounted against the first are still held in
-+        // reactSubviews, orphaned. Re-hang them on the overlay that exists now.
 +        attachReactSubviewsToOverlay()
 +
 +        #if os(tvOS)
-+            // TomoTV patch: infoPanelItems stored before this controller existed
-+            // (props land before setSrc creates the player, and the prop never
-+            // changes again mid-video) must apply NOW — before presentation, the
-+            // only window where tvOS reliably builds the info panel's tab bar.
++            // Props stored before this controller existed apply here, before it is shown.
 +            applyInfoPanelItems()
-+            // Same ordering: buttons stored before this controller existed.
 +            applyTransportBarButtons()
 +        #endif
      }
  
      func createPlayerViewController(player: AVPlayer) -> RCTVideoPlayerViewController {
-@@ -1200,6 +1696,24 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1237,6 +1652,20 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
          viewController.showsPlaybackControls = self._controls
          #if !os(tvOS)
              viewController.updatesNowPlayingInfoCenter = false
 +            if #available(iOS 14.2, *) {
-+                // Auto-enter PiP when the app is backgrounded mid-playback (player is full-screen content)
 +                viewController.canStartPictureInPictureAutomaticallyFromInline = true
 +            }
 +        #endif
 +        #if os(tvOS)
-+            // A fresh controller carries fresh default info actions; the kept ones died with the old player.
 +            _defaultInfoViewActions = nil
 +            _transportBarActions = [:]
-+            // TomoTV patch: docs document no default proposal UI, so proposals
-+            // only present with a view controller assigned.
 +            let proposalController = RCTContentProposalViewController()
 +            proposalController.configure(
 +                for: _contentProposal == nil ? nil : player.currentItem,
@@ -2110,30 +1850,12 @@ index 5f2f5f6..2f59ee5 100644
          #endif
          viewController.rctDelegate = self
          viewController.preferredOrientation = _fullscreenOrientation
-@@ -1382,23 +1896,60 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1419,23 +1848,35 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
  
      // MARK: - React View Management
  
 -    func insertReactSubview(view: UIView!, atIndex: Int) {
-+    // TomoTV patch: React children of <Video> never reached AVKit on any platform.
-+    //
-+    // React Native mounts them by calling the ObjC selector insertReactSubview:atIndex:
-+    // and then didUpdateReactSubviews (RCTLegacyViewManagerInteropComponentView.mm).
-+    // The methods here were `func insertReactSubview(view:atIndex:)`: no override, no
-+    // @objc, and a parameter label that does not spell that selector, so React never
-+    // called them and UIView+React's default ran instead — record the child, then add
-+    // it as a subview of THIS view.
-+    //
-+    // Embedded that passes for working: the controller's view is a sibling below, so
-+    // the child draws over the video, and over the transport bar, which is a thing
-+    // contentOverlayView by definition never does. Presented it is fatal — setFullscreen
-+    // hands the controller's view to the presentation container and the child stays
-+    // behind, under the player. Bitmap subtitles drew on tvOS and were invisible on
-+    // iPhone for exactly this reason.
-+    //
-+    // contentOverlayView is where Apple puts non-interactive custom content, on both
-+    // platforms and in both presentation modes (WWDC19 503, "Delivering Intuitive Media
-+    // Playback with AVKit").
++    // React children of <Video> go on the controller's contentOverlayView.
 +
 +    override func insertReactSubview(_ subview: UIView!, at atIndex: Int) {
 +        super.insertReactSubview(subview, at: atIndex)
@@ -2157,18 +1879,11 @@ index 5f2f5f6..2f59ee5 100644
 +        subview?.removeFromSuperview()
 +    }
 +
-+    /// Deliberately does NOT call super: the default adds every React child to this
-+    /// view, which is the placement being corrected.
++    /// Does not call super, which adds every React child to this view.
 +    override func didUpdateReactSubviews() {
 +        attachReactSubviewsToOverlay()
 +    }
 +
-+    /// Hangs the React children on the overlay and sizes them to it.
-+    ///
-+    /// Re-run rather than assumed done: children can mount before this controller
-+    /// exists, the controller is recreated by setControls, and the overlay is resized
-+    /// by presentation and rotation. Cheap — there is at most a handful of children,
-+    /// and reparenting only happens when it actually moved.
 +    func attachReactSubviewsToOverlay() {
 +        guard let overlay = _playerViewController?.contentOverlayView else { return }
 +        for subview in reactSubviews() ?? [] {
@@ -2181,13 +1896,11 @@ index 5f2f5f6..2f59ee5 100644
      }
  
      override func layoutSubviews() {
-@@ -1416,9 +1967,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1453,9 +1894,12 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                  subview.frame = bounds
              }
  
-+            // TomoTV patch: last word on the React children, since the loop above
-+            // sizes them from THIS view. Presented, that is the player host's stage
-+            // rather than the player, and the overlay's own bounds are the truth.
++            // After the loop above, which sizes the children from this view.
 +            attachReactSubviewsToOverlay()
 +
              // ensure preferredContentSize is set when in fullscreen
@@ -2197,17 +1910,11 @@ index 5f2f5f6..2f59ee5 100644
              }
          } else {
              CATransaction.begin()
-@@ -1431,6 +1987,20 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1468,6 +1912,14 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
      // MARK: - Lifecycle
  
      override func removeFromSuperview() {
 +        #if os(iOS)
-+            // TomoTV patch: this view can be unmounted while AVKit still has the player PRESENTED
-+            // (an interrupted dismissal, or a teardown that could not wait). The cleanup below
-+            // pulls the controller's view out of the presentation container and nils the player,
-+            // leaving UIKit presenting an empty, opaque, unreachable view controller: a black
-+            // screen the app has no way to dismiss. The tvOS block further down is a different
-+            // case, a panel presented FROM the player; this is the player itself.
 +            let stranded = [_playerViewController, _presentedPlayerViewController]
 +                .compactMap { $0 }
 +                .first { $0.presentingViewController != nil }
@@ -2215,18 +1922,14 @@ index 5f2f5f6..2f59ee5 100644
 +            _presentedPlayerViewController = nil
 +        #endif
 +
-         self._player?.replaceCurrentItem(with: nil)
-         if let player = _player {
-             player.pause()
-@@ -1455,6 +2025,17 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+         // Cancel a setSrc that is still in flight. Otherwise it completes after this
+         // teardown and creates a new AVPlayer for a view that is gone, and that view and
+         // player are never released (#3567). setupPlayer() already returns early when
+@@ -1510,6 +1962,13 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
          self.removePlayerLayer()
  
          if let _playerViewController {
 +            #if os(tvOS)
-+                // TomoTV patch: tvOS 26 presents the info panel from the player
-+                // VC, so it lives in the window's presentation layer — removing
-+                // the view below does NOT take it down, and it would float over
-+                // whatever plays next (episode ending while the panel is open).
 +                // A pending channel skip ends here, so its interstitial going is not taken for Menu.
 +                resolveChannelSkip(false)
 +                if _playerViewController.presentedViewController != nil {
@@ -2236,13 +1939,12 @@ index 5f2f5f6..2f59ee5 100644
              _playerViewController.view.removeFromSuperview()
              _playerViewController.removeFromParent()
              _playerViewController.rctDelegate = nil
-@@ -1565,8 +2146,23 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1619,8 +2078,21 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                  self._startPosition = -1
              }
  
 +            #if os(tvOS)
-+                // TomoTV patch: a proposal with no credits marker is timed off the item's duration,
-+                // which is known from here.
++                // A proposal with no credits marker is timed off the duration, known from here.
 +                if self._contentProposal != nil, self._contentProposal?["startTimeSeconds"] == nil {
 +                    self.applyContentProposal()
 +                }
@@ -2250,7 +1952,6 @@ index 5f2f5f6..2f59ee5 100644
 +
              if onVideoLoad != nil, self._videoLoadStarted {
 -                var duration = Float(CMTimeGetSeconds(_playerItem.asset.duration))
-+                // TomoTV patch: a synchronous asset.duration read blocks the main actor.
 +                let assetDuration: CMTime
 +                if #available(iOS 15, tvOS 15, *) {
 +                    assetDuration = (try? await _playerItem.asset.load(.duration)) ?? .invalid
@@ -2261,7 +1962,7 @@ index 5f2f5f6..2f59ee5 100644
  
                  if duration.isNaN || duration == 0 {
                      // This is a safety check for live video.
-@@ -1616,10 +2212,18 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1670,10 +2142,17 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
              self._videoLoadStarted = false
              self._playerObserver.attachPlayerEventListeners()
              self.applyModifiers()
@@ -2273,28 +1974,24 @@ index 5f2f5f6..2f59ee5 100644
  
      func handlePlaybackFailed() {
 +        #if os(tvOS)
-+            // TomoTV patch: the channel a skip is leaving dies under the interstitial once its stream
-+            // closes. That is not the new channel's failure, so it is neither reported nor answered.
++            // A failure of the channel a skip is leaving is not the new channel's.
 +            if _pendingChannelSkip != nil, let item = _playerItem, item === _channelSkipItem { return }
 +        #endif
          if let player = _player {
              NowPlayingInfoCenterManager.shared.removePlayer(player: player)
          }
-@@ -1637,6 +2241,8 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1691,6 +2170,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                      "domain": (_playerItem.error as NSError?)?.domain ?? "",
                  ],
                  "target": reactTag as Any,
-+                // TomoTV patch: which source failed, so JS can drop a failure from one it moved on from.
 +                "uri": (_playerItem.asset as? AVURLAsset)?.url.absoluteString ?? "",
              ]
          )
      }
-@@ -1688,6 +2294,12 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1742,6 +2222,10 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
          }
      }
  
-+    // TomoTV patch: a mute set on the player outside the prop is kept, so applyModifiers on the next item
-+    // restores the viewer's last choice instead of the last value React sent.
 +    func handleMutedChange(player: AVPlayer, change _: NSKeyValueObservedChange<Bool>) {
 +        _muted = player.isMuted
 +    }
@@ -2302,21 +1999,13 @@ index 5f2f5f6..2f59ee5 100644
      func handleVolumeChange(player: AVPlayer, change: NSKeyValueObservedChange<Float>) {
          guard let _player, onVolumeChange != nil else { return }
  
-@@ -1742,6 +2354,39 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -1794,6 +2278,31 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
          self.onVideoFullscreenPlayerDidDismiss?(["target": self.reactTag as Any])
      }
  
 +    func handleControlsVisibilityChange(visible: Bool) {
 +        #if os(tvOS)
-+            // TomoTV patch: carry AVKit's own geometry for the area the transport
-+            // bar will not cover (AVPlayerViewController.unobscuredContentGuide,
-+            // tvOS 11+). Content drawn in contentOverlayView otherwise has to guess
-+            // the chrome's height, and a guessed fraction of the screen is wrong on
-+            // every layout Apple ever changes.
-+            //
-+            // Reported in the overlay's own coordinate space, since that is where a
-+            // React child of <Video> is laid out: insertReactSubview() inserts it
-+            // into contentOverlayView.
++            // Reported in the overlay's coordinate space.
 +            if let controller = _playerViewController, let overlay = controller.contentOverlayView {
 +                let guide = controller.view.convert(controller.unobscuredContentGuide.layoutFrame, to: overlay)
 +                if !guide.isNull && !guide.isEmpty {
@@ -2342,7 +2031,7 @@ index 5f2f5f6..2f59ee5 100644
      @objc
      func handleDidFailToFinishPlaying(notification: NSNotification!) {
          guard onVideoError != nil else { return }
-@@ -2062,7 +2707,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
+@@ -2109,7 +2618,7 @@ class RCTVideo: UIView, RCTVideoPlayerViewControllerDelegate, RCTPlayerObserverH
                      DebugLog("An error occurred: \(error.localizedDescription)")
  
                      if let self {
@@ -2386,18 +2075,10 @@ index 7ec8955..9e12fe8 100644
  RCT_EXTERN_METHOD(seekCmd : (nonnull NSNumber*)reactTag time : (nonnull NSNumber*)time tolerance : (nonnull NSNumber*)tolerance)
  RCT_EXTERN_METHOD(setLicenseResultCmd : (nonnull NSNumber*)reactTag license : (NSString*)license licenseUrl : (NSString*)licenseUrl)
 diff --git a/node_modules/react-native-video/lib/specs/VideoNativeComponent.d.ts b/node_modules/react-native-video/lib/specs/VideoNativeComponent.d.ts
-index 76a0224..9ebe151 100644
+index 8014746..a5bf9a7 100644
 --- a/node_modules/react-native-video/lib/specs/VideoNativeComponent.d.ts
 +++ b/node_modules/react-native-video/lib/specs/VideoNativeComponent.d.ts
-@@ -9,6 +9,7 @@ type VideoMetadata = Readonly<{
-     subtitle?: string;
-     description?: string;
-     imageUri?: string;
-+    logo?: boolean;
- }>;
- export type AdsConfig = Readonly<{
-     type?: string;
-@@ -278,6 +279,7 @@ type ControlsStyles = Readonly<{
+@@ -280,6 +280,7 @@ type ControlsStyles = Readonly<{
  }>;
  export type OnControlsVisibilityChange = Readonly<{
      isVisible: boolean;
@@ -2405,40 +2086,6 @@ index 76a0224..9ebe151 100644
  }>;
  export interface VideoNativeProps extends ViewProps {
      src?: VideoSrc;
-@@ -354,6 +356,33 @@ export interface VideoNativeProps extends ViewProps {
-     onTextTracks?: DirectEventHandler<OnTextTracksData>;
-     onTextTrackDataChanged?: DirectEventHandler<OnTextTrackDataChangedData>;
-     onVideoTracks?: DirectEventHandler<OnVideoTracksData>;
-+    infoPanelTitle?: string;
-+    liveChannelFlip?: Readonly<{
-+        next?: Readonly<{
-+            title: string;
-+            subtitle?: string;
-+        }>;
-+        previous?: Readonly<{
-+            title: string;
-+            subtitle?: string;
-+        }>;
-+    }>;
-+    liveChannelStage?: string;
-+    liveChannelFailed?: boolean;
-+    onSkipToNextChannel?: DirectEventHandler<{}>;
-+    onSkipToPreviousChannel?: DirectEventHandler<{}>;
-+    onChannelSkipAbandoned?: DirectEventHandler<Readonly<{
-+        reason: string;
-+    }>>;
-+    transportBarButtons?: ReadonlyArray<Readonly<{
-+        id: string;
-+        title: string;
-+        sfSymbol?: string;
-+        tintColor?: string;
-+    }>>;
-+    onTransportBarButtonSelected?: DirectEventHandler<Readonly<{
-+        id: string;
-+    }>>;
- }
- type NativeVideoComponentType = HostComponent<VideoNativeProps>;
- declare const _default: NativeVideoComponentType;
 diff --git a/node_modules/react-native-video/lib/types/events.d.ts b/node_modules/react-native-video/lib/types/events.d.ts
 index c24fa11..2f03e4a 100644
 --- a/node_modules/react-native-video/lib/types/events.d.ts
@@ -2464,10 +2111,10 @@ index c24fa11..2f03e4a 100644
      onError?: (e: OnVideoErrorData) => void;
      onExternalPlaybackChange?: (e: OnExternalPlaybackChangeData) => void;
 diff --git a/node_modules/react-native-video/lib/types/video.d.ts b/node_modules/react-native-video/lib/types/video.d.ts
-index 67a9d63..65df8ff 100644
+index 6e61b89..f04a540 100644
 --- a/node_modules/react-native-video/lib/types/video.d.ts
 +++ b/node_modules/react-native-video/lib/types/video.d.ts
-@@ -43,6 +43,7 @@ export type VideoMetadata = Readonly<{
+@@ -47,6 +47,7 @@ export type VideoMetadata = Readonly<{
      description?: string;
      artist?: string;
      imageUri?: string;
@@ -2475,7 +2122,7 @@ index 67a9d63..65df8ff 100644
  }>;
  export type DebugConfig = Readonly<{
      enable?: boolean;
-@@ -309,5 +310,44 @@ export interface ReactVideoProps extends ReactVideoEvents, ViewProps {
+@@ -315,5 +316,44 @@ export interface ReactVideoProps extends ReactVideoEvents, ViewProps {
      allowsExternalPlayback?: boolean;
      controlsStyles?: ControlsStyles;
      disableAudioSessionManagement?: boolean;
@@ -2521,43 +2168,29 @@ index 67a9d63..65df8ff 100644
  }
  export {};
 diff --git a/node_modules/react-native-video/src/Video.tsx b/node_modules/react-native-video/src/Video.tsx
-index 789d915..cd32524 100644
+index 8813cab..a106612 100644
 --- a/node_modules/react-native-video/src/Video.tsx
 +++ b/node_modules/react-native-video/src/Video.tsx
-@@ -135,6 +135,21 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
+@@ -135,6 +135,9 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
        onBuffer,
        onBandwidthUpdate,
        onControlsVisibilityChange,
-+      contentProposal,
-+      contextualActions,
-+      onContentProposalAccepted,
-+      onContentProposalRejected,
-+      infoPanelItems,
-+      infoPanelTitle,
 +      onInfoPanelItemSelected,
-+      liveChannelFlip,
-+      liveChannelStage,
-+      liveChannelFailed,
-+      onSkipToNextChannel,
-+      onSkipToPreviousChannel,
 +      onChannelSkipAbandoned,
-+      transportBarButtons,
 +      onTransportBarButtonSelected,
        onExternalPlaybackChange,
        onFullscreenPlayerWillPresent,
        onFullscreenPlayerDidPresent,
-@@ -219,7 +234,9 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
-         if (!uri && _source.ad?.type !== 'ssai') {
+@@ -222,7 +225,7 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
+         if (!uri && _sourceObject?.ad?.type !== 'ssai') {
            console.log('Trying to load empty source');
          }
 -        const isNetwork = !!(uri && uri.match(/^(rtp|rtsp|http|https):/));
-+        // TomoTV patch: jellyfin-multi:// is the app's own AVAssetResourceLoader
-+        // scheme and must be classified as network, not asset.
 +        const isNetwork = !!(uri && uri.match(/^(rtp|rtsp|http|https|jellyfin-multi):/));
          const isAsset = !!(
            uri &&
            uri.match(
-@@ -674,6 +691,29 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
+@@ -677,6 +680,29 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
        [onAspectRatio],
      );
  
@@ -2587,187 +2220,19 @@ index 789d915..cd32524 100644
      const _onControlsVisibilityChange = useCallback(
        (e: NativeSyntheticEvent<OnControlsVisibilityChange>) => {
          onControlsVisibilityChange?.(e.nativeEvent);
-@@ -948,6 +988,27 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
+@@ -951,6 +977,15 @@ const Video = forwardRef<VideoRef, ReactVideoProps>(
            onControlsVisibilityChange={
              onControlsVisibilityChange ? _onControlsVisibilityChange : undefined
            }
-+          contentProposal={contentProposal}
-+          contextualActions={contextualActions}
-+          onContentProposalAccepted={onContentProposalAccepted}
-+          onContentProposalRejected={onContentProposalRejected}
-+          infoPanelItems={infoPanelItems}
-+          infoPanelTitle={infoPanelTitle}
 +          onInfoPanelItemSelected={
 +            onInfoPanelItemSelected ? _onInfoPanelItemSelected : undefined
 +          }
-+          liveChannelFlip={liveChannelFlip}
-+          liveChannelStage={liveChannelStage}
-+          liveChannelFailed={liveChannelFailed}
-+          onSkipToNextChannel={onSkipToNextChannel}
-+          onSkipToPreviousChannel={onSkipToPreviousChannel}
 +          onChannelSkipAbandoned={
 +            onChannelSkipAbandoned ? _onChannelSkipAbandoned : undefined
 +          }
-+          transportBarButtons={transportBarButtons}
 +          onTransportBarButtonSelected={
 +            onTransportBarButtonSelected ? _onTransportBarButtonSelected : undefined
 +          }
            viewType={_viewType}
          />
          {_renderPoster()}
-diff --git a/node_modules/react-native-video/src/specs/VideoNativeComponent.ts b/node_modules/react-native-video/src/specs/VideoNativeComponent.ts
-index 3dcbe01..292ca9c 100644
---- a/node_modules/react-native-video/src/specs/VideoNativeComponent.ts
-+++ b/node_modules/react-native-video/src/specs/VideoNativeComponent.ts
-@@ -24,6 +24,9 @@ type VideoMetadata = Readonly<{
-   subtitle?: string;
-   description?: string;
-   imageUri?: string;
-+  logo?: boolean; // TomoTV patch
-+  contentRating?: string; // TomoTV patch
-+  genre?: string; // TomoTV patch
- }>;
- 
- export type AdsConfig = Readonly<{
-@@ -333,6 +336,34 @@ type ControlsStyles = Readonly<{
- 
- export type OnControlsVisibilityChange = Readonly<{
-   isVisible: boolean;
-+  // TomoTV patch: AVPlayerViewController.unobscuredContentGuide, in the content
-+  // overlay's coordinate space, so an overlay can stay clear of the transport
-+  // bar using AVKit's own geometry rather than a guessed fraction of the
-+  // screen. tvOS only; absent on every other platform.
-+  unobscuredBottom?: Float;
-+}>;
-+
-+// TomoTV patch: tvOS info-panel Up Next tab selection payload.
-+export type OnInfoPanelItemSelected = Readonly<{
-+  id: string;
-+}>;
-+
-+export type OnChannelSkipAbandoned = Readonly<{
-+  reason: string;
-+}>;
-+
-+// TomoTV patch: tvOS transport bar custom button selection payload.
-+export type OnTransportBarButtonSelected = Readonly<{
-+  id: string;
-+}>;
-+
-+// TomoTV patch: tvOS AVContentProposal (native Up Next) configuration.
-+export type NativeContentProposal = Readonly<{
-+  title: string;
-+  imageUri?: string;
-+  imageAspectRatio?: Double;
-+  startTimeSeconds?: Double;
-+  autoAcceptSeconds?: Double;
- }>;
- 
- export interface VideoNativeProps extends ViewProps {
-@@ -379,6 +410,21 @@ export interface VideoNativeProps extends ViewProps {
-   bufferingStrategy?: BufferingStrategyType; // Android
-   controlsStyles?: ControlsStyles; // Android
-   disableAudioSessionManagement?: boolean; // iOS
-+  contentProposal?: NativeContentProposal; // tvOS (TomoTV patch)
-+  contextualActions?: ReadonlyArray<Readonly<{title: string; startSeconds: Double; endSeconds: Double; seekToSeconds: Double}>>; // tvOS (TomoTV patch)
-+  onContentProposalAccepted?: DirectEventHandler<{}>; // tvOS (TomoTV patch)
-+  onContentProposalRejected?: DirectEventHandler<{}>; // tvOS (TomoTV patch)
-+  infoPanelItems?: ReadonlyArray<Readonly<{id: string; title: string; subtitle?: string; imageUri?: string; imageAspectRatio?: Double; logo?: boolean}>>; // tvOS (TomoTV patch)
-+  onInfoPanelItemSelected?: DirectEventHandler<OnInfoPanelItemSelected>; // tvOS (TomoTV patch)
-+  infoPanelTitle?: string; // tvOS (TomoTV patch)
-+  liveChannelFlip?: Readonly<{next?: Readonly<{title: string; subtitle?: string}>; previous?: Readonly<{title: string; subtitle?: string}>}>; // tvOS (TomoTV patch)
-+  liveChannelStage?: string; // tvOS (TomoTV patch)
-+  liveChannelFailed?: boolean; // tvOS (TomoTV patch)
-+  onSkipToNextChannel?: DirectEventHandler<{}>; // tvOS (TomoTV patch)
-+  onSkipToPreviousChannel?: DirectEventHandler<{}>; // tvOS (TomoTV patch)
-+  onChannelSkipAbandoned?: DirectEventHandler<OnChannelSkipAbandoned>; // tvOS (TomoTV patch)
-+  transportBarButtons?: ReadonlyArray<Readonly<{id: string; title: string; sfSymbol?: string; tintColor?: string}>>; // tvOS (TomoTV patch)
-+  onTransportBarButtonSelected?: DirectEventHandler<OnTransportBarButtonSelected>; // tvOS (TomoTV patch)
-   onControlsVisibilityChange?: DirectEventHandler<OnControlsVisibilityChange>;
-   onVideoLoad?: DirectEventHandler<OnLoadData>;
-   onVideoLoadStart?: DirectEventHandler<OnLoadStartData>;
-diff --git a/node_modules/react-native-video/src/types/events.ts b/node_modules/react-native-video/src/types/events.ts
-index 027fd5b..9d88303 100644
---- a/node_modules/react-native-video/src/types/events.ts
-+++ b/node_modules/react-native-video/src/types/events.ts
-@@ -241,6 +241,13 @@ export interface ReactVideoEvents {
-   onBandwidthUpdate?: (e: OnBandwidthUpdateData) => void; //Android
-   onBuffer?: (e: OnBufferData) => void; //Android, iOS
-   onControlsVisibilityChange?: (e: OnControlsVisibilityChange) => void; // Android, iOS
-+  onContentProposalAccepted?: () => void; // tvOS (TomoTV patch)
-+  onContentProposalRejected?: () => void; // tvOS (TomoTV patch)
-+  onInfoPanelItemSelected?: (e: {id: string}) => void; // tvOS (TomoTV patch)
-+  onSkipToNextChannel?: () => void; // tvOS (TomoTV patch)
-+  onSkipToPreviousChannel?: () => void; // tvOS (TomoTV patch)
-+  onChannelSkipAbandoned?: (e: {reason: 'menu'}) => void; // tvOS (TomoTV patch)
-+  onTransportBarButtonSelected?: (e: {id: string}) => void; // tvOS (TomoTV patch)
-   onEnd?: () => void; //All
-   onError?: (e: OnVideoErrorData) => void; //Android, iOS
-   onExternalPlaybackChange?: (e: OnExternalPlaybackChangeData) => void; //iOS
-diff --git a/node_modules/react-native-video/src/types/video.ts b/node_modules/react-native-video/src/types/video.ts
-index 0482944..dcb26af 100644
---- a/node_modules/react-native-video/src/types/video.ts
-+++ b/node_modules/react-native-video/src/types/video.ts
-@@ -63,6 +63,11 @@ export type VideoMetadata = Readonly<{
-   description?: string;
-   artist?: string;
-   imageUri?: string;
-+  /** TomoTV patch: the image is a station logo, drawn on a tile for the tvOS info panel. */
-+  logo?: boolean;
-+  /** TomoTV patch: shown in AVKit's tvOS Info tab. */
-+  contentRating?: string;
-+  genre?: string;
- }>;
- 
- export type DebugConfig = Readonly<{
-@@ -385,4 +390,50 @@ export interface ReactVideoProps extends ReactVideoEvents, ViewProps {
-   allowsExternalPlayback?: boolean; // iOS
-   controlsStyles?: ControlsStyles; // Android
-   disableAudioSessionManagement?: boolean; // iOS
-+  /** TomoTV patch: tvOS AVContentProposal (native Up Next). */
-+  contentProposal?: {
-+    title: string;
-+    imageUri?: string;
-+    /** Primary image width over height; the card takes this shape before the image lands. */
-+    imageAspectRatio?: number;
-+    startTimeSeconds?: number;
-+    autoAcceptSeconds?: number;
-+  }; // tvOS
-+  /** TomoTV patch: tvOS timed action pills (Skip Intro / Skip Credits). */
-+  contextualActions?: {
-+    title: string;
-+    startSeconds: number;
-+    endSeconds: number;
-+    seekToSeconds: number;
-+  }[]; // tvOS
-+  /** TomoTV patch: tvOS info-panel Up Next tab items. */
-+  infoPanelItems?: {
-+    id: string;
-+    title: string;
-+    subtitle?: string;
-+    imageUri?: string;
-+    /** Primary image width over height; the card takes this shape before the image lands. */
-+    imageAspectRatio?: number;
-+    /** A station logo: fitted on an elevated tile instead of cropped to fill the card. */
-+    logo?: boolean;
-+  }[]; // tvOS
-+  /** TomoTV patch: the info-panel tab's name; "Up Next" when unset. */
-+  infoPanelTitle?: string; // tvOS
-+  /** TomoTV patch: tvOS live channel flipping; the neighbours name AVKit's interstitial. */
-+  liveChannelFlip?: {
-+    next?: {title: string; subtitle?: string};
-+    previous?: {title: string; subtitle?: string};
-+  }; // tvOS
-+  /** TomoTV patch: the line under the interstitial's spinner while a flip loads; "stage\nhint" for two. */
-+  liveChannelStage?: string; // tvOS
-+  /** TomoTV patch: the channel flipped to failed for good; its interstitial holds without the spinner. */
-+  liveChannelFailed?: boolean; // tvOS
-+  /** TomoTV patch: custom buttons in the transport bar's control row. */
-+  transportBarButtons?: {
-+    id: string;
-+    title: string;
-+    sfSymbol?: string;
-+    /** "#RRGGBB": the SF Symbol keeps this color instead of the bar's tint. */
-+    tintColor?: string;
-+  }[]; // tvOS
- }

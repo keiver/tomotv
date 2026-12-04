@@ -2182,7 +2182,7 @@ those files, so nothing regresses.
 - `hooks/useVideoPlayback.ts` (ordinal resolution, gated on the engine lane)
 - `native/ios/LocalRemuxer/Remuxer.swift` (FORCED, LANGUAGE, CLOSED-CAPTIONS, variant attributes)
 - `native/ios/MultiAudioResourceLoader/HLSManifestGenerator.swift` and `HLSManifestParser.swift`
-- `components/image-subtitle-overlay.tsx`, `patches/react-native-video+6.19.2.patch`
+- `components/image-subtitle-overlay.tsx`, `patches/react-native-video+6.20.0.patch`
 - `scripts/playback-regression.mjs`, `test/playback/manifest.json`
 
 ## Test Fixtures Ate the Owner's Own Jellyfin (August 2026)
