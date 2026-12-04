@@ -1,5 +1,6 @@
 /** The viewer's own background picture: a JPEG kept on this device, a blurred copy of it, and the decoded one the canvas draws. */
-import { type BackgroundBlur, getUiPreferences, subscribeUiPreferences, updateUiPreferences } from "@/services/uiPreferences";
+import { getItemImageUrl, waitForConfig } from "@/services/jellyfinApi";
+import { type BackgroundBlur, type BackgroundSource, getUiPreferences, subscribeUiPreferences, updateUiPreferences } from "@/services/uiPreferences";
 import { logger } from "@/utils/logger";
 import { Directory, File, Paths } from "expo-file-system";
 import { Image, type ImageRef } from "expo-image";
@@ -13,6 +14,7 @@ const BLUR_SHARE: Record<BackgroundBlur, number> = { 0: 0, 1: 0.006, 2: 0.015, 3
 
 let decoded: { key: string; picture: ImageRef } | null = null;
 let decoding: string | null = null;
+let restoring: Promise<void> | null = null;
 const listeners = new Set<() => void>();
 
 function directory(): Directory {
@@ -48,8 +50,38 @@ function removeOthers(keep: string[]): void {
   }
 }
 
+/** `raw`, any image file, rewritten as `picture` at this screen's size; `raw` is deleted. */
+async function resize(raw: File, picture: File): Promise<void> {
+  try {
+    await write(raw, picture, backgroundPixelSize(), 0);
+  } finally {
+    if (raw.exists) raw.delete();
+  }
+}
+
+async function download(source: BackgroundSource): Promise<File> {
+  const url = getItemImageUrl(source.itemId, source.type, source.index, source.tag, backgroundPixelSize());
+  if (!url) throw new Error("No server session to fetch the picture from");
+  const raw = await File.downloadFileAsync(url, new File(Paths.cache, `background-${Date.now()}`), { idempotent: true });
+  if (!raw.size) {
+    if (raw.exists) raw.delete();
+    throw new Error("The server sent an empty picture");
+  }
+  return raw;
+}
+
+/** A library picture whose file is gone is fetched and resized again: one try for each run of the app, failed or not. */
+function restore(name: string): Promise<void> {
+  const source = getUiPreferences().customBackgroundSource;
+  const picture = new File(directory(), name);
+  if (!source || picture.exists) return Promise.resolve();
+  restoring ??= waitForConfig().then(async () => resize(await download(source), picture));
+  return restoring;
+}
+
 /** The file drawn at a blur strength: the picture itself when sharp, else its blurred copy, written the first time it is drawn. */
 async function fileFor(name: string, blur: BackgroundBlur): Promise<File> {
+  await restore(name);
   const picture = new File(directory(), name);
   if (blur === 0) return picture;
   const blurred = new File(directory(), name.replace(/\.jpg$/, `-${blur}.jpg`));
@@ -105,25 +137,16 @@ export function subscribeCustomBackground(listener: () => void): () => void {
   };
 }
 
-/** `raw`, any image file, becomes the picture: resized for this screen once, then `raw` is deleted. */
-async function keep(raw: File): Promise<void> {
+/** `raw`, any image file, becomes the picture; `source` is where the server holds it, null when it does not. */
+async function keep(raw: File, source: BackgroundSource | null): Promise<void> {
   const picture = new File(directory(), `${Date.now()}.jpg`);
-  try {
-    await write(raw, picture, backgroundPixelSize(), 0);
-  } finally {
-    if (raw.exists) raw.delete();
-  }
-  updateUiPreferences({ background: "custom", customBackground: picture.name });
+  await resize(raw, picture);
+  updateUiPreferences({ background: "custom", customBackground: picture.name, customBackgroundSource: source });
 }
 
-export async function setBackgroundFromUrl(url: string): Promise<void> {
-  if (!url) throw new Error("No server session to fetch the picture from");
-  const raw = await File.downloadFileAsync(url, new File(Paths.cache, `background-${Date.now()}`), { idempotent: true });
-  if (!raw.size) {
-    if (raw.exists) raw.delete();
-    throw new Error("The server sent an empty picture");
-  }
-  await keep(raw);
+export async function setBackgroundFromLibrary({ itemId, type, index, tag }: BackgroundSource): Promise<void> {
+  const source = { itemId, type, index, tag };
+  await keep(await download(source), source);
 }
 
 export function photosPickerAvailable(): boolean {
@@ -134,6 +157,6 @@ export function photosPickerAvailable(): boolean {
 export async function setBackgroundFromPhotos(): Promise<boolean> {
   const uri: string | null = await NativeModules.ImagePicker.pick();
   if (!uri) return false;
-  await keep(new File(uri));
+  await keep(new File(uri), null);
   return true;
 }

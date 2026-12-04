@@ -25,6 +25,8 @@ export interface UiPreferences {
   background: BackgroundMode;
   /** The viewer's picture: its file name in the device's background folder. */
   customBackground: string | null;
+  /** Where the server holds the viewer's picture; null for one that came from Photos. */
+  customBackgroundSource: BackgroundSource | null;
   /** How strongly the viewer's picture is blurred: 0 is sharp. */
   customBackgroundBlur: BackgroundBlur;
   /** The music player follows a song's lyrics. */
@@ -54,6 +56,14 @@ export type PhotoFit = "whole" | "fill";
 export type BackgroundMode = "clear" | "accent" | "artwork" | "custom";
 export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear", "custom"];
 const BACKGROUND_FILE_NAME = /^[\w-]+\.jpg$/;
+export interface BackgroundSource {
+  itemId: string;
+  type: "Primary" | "Backdrop" | "Thumb";
+  index: number;
+  tag: string;
+}
+const BACKGROUND_SOURCE_TYPES: readonly BackgroundSource["type"][] = ["Primary", "Backdrop", "Thumb"];
+const URL_SAFE = /^[\w-]+$/;
 export type BackgroundBlur = 0 | 1 | 2 | 3;
 export const BACKGROUND_BLURS: readonly BackgroundBlur[] = [0, 1, 2, 3];
 
@@ -73,6 +83,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   cardTheme: DEFAULT_CARD_THEME,
   background: "artwork",
   customBackground: null,
+  customBackgroundSource: null,
   customBackgroundBlur: 0,
   showLyrics: true,
   findLyrics: true,
@@ -116,6 +127,14 @@ function parseCardBadges(raw: unknown): CardBadges {
   return parsed;
 }
 
+function parseBackgroundSource(raw: unknown): BackgroundSource | null {
+  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const { itemId, type, index, tag } = source;
+  if (typeof itemId !== "string" || !URL_SAFE.test(itemId) || typeof tag !== "string" || !URL_SAFE.test(tag)) return null;
+  if (!BACKGROUND_SOURCE_TYPES.includes(type as BackgroundSource["type"]) || typeof index !== "number" || !Number.isInteger(index) || index < 0) return null;
+  return { itemId, type: type as BackgroundSource["type"], index, tag };
+}
+
 /**
  * Every field falls back to its default on its own, so a document from another build still reads.
  * `legacySkipCommercials` is the live TV document's switch, read only when this document has no autoSkip.
@@ -147,6 +166,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
         ? "clear"
         : DEFAULT_UI_PREFERENCES.background,
     customBackground: typeof source.customBackground === "string" && BACKGROUND_FILE_NAME.test(source.customBackground) ? source.customBackground : null,
+    customBackgroundSource: parseBackgroundSource(source.customBackgroundSource),
     customBackgroundBlur: BACKGROUND_BLURS.includes(source.customBackgroundBlur as BackgroundBlur) ? (source.customBackgroundBlur as BackgroundBlur) : DEFAULT_UI_PREFERENCES.customBackgroundBlur,
     showLyrics: typeof source.showLyrics === "boolean" ? source.showLyrics : DEFAULT_UI_PREFERENCES.showLyrics,
     findLyrics: typeof source.findLyrics === "boolean" ? source.findLyrics : DEFAULT_UI_PREFERENCES.findLyrics,

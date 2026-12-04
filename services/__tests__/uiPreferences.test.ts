@@ -13,6 +13,7 @@ describe("uiPreferences", () => {
       cardTheme: { id: "gold", name: "", accent: "#FFC312" },
       background: "artwork",
       customBackground: null,
+      customBackgroundSource: null,
       customBackgroundBlur: 0,
       showLyrics: true,
       findLyrics: true,
@@ -55,6 +56,16 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ customBackground: "../secret.jpg" }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ customBackground: "picture.png" }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ customBackground: 7 }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads where the server holds the picture, and drops one with a part that is missing or not safe in a URL", () => {
+    const source = { itemId: "m1", type: "Backdrop", index: 2, tag: "b1" };
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, name: "Film" } }))).toEqual({ ...DEFAULT_UI_PREFERENCES, customBackgroundSource: source });
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, itemId: "m1/../x" } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, tag: "b1&x=1" } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, type: "Logo" } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, index: -1 } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: "m1" }))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
   it("reads the picture's blur as one of its four strengths, and falls back on sharp otherwise", () => {

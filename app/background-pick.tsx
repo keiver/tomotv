@@ -5,9 +5,9 @@ import { LoadingRow } from "@/components/loading-row";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useLibraryPictures } from "@/hooks/useLibraryPictures";
-import { backgroundPixelSize, photosPickerAvailable, setBackgroundFromPhotos, setBackgroundFromUrl } from "@/services/customBackground";
+import { photosPickerAvailable, setBackgroundFromLibrary, setBackgroundFromPhotos } from "@/services/customBackground";
 import { t } from "@/services/i18n";
-import { getItemImageUrl, type LibraryPicture } from "@/services/jellyfinApi";
+import { type LibraryPicture } from "@/services/jellyfinApi";
 import { logger } from "@/utils/logger";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useRouter, type NativeStackNavigationOptions } from "expo-router";
@@ -56,7 +56,7 @@ export default function BackgroundPickScreen() {
       busy.current = true;
       setSaving(picture.tag);
       try {
-        await setBackgroundFromUrl(getItemImageUrl(picture.itemId, picture.type, picture.index, picture.tag, backgroundPixelSize()));
+        await setBackgroundFromLibrary(picture);
         router.back();
       } catch (reason) {
         busy.current = false;

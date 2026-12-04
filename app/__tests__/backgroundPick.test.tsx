@@ -1,6 +1,6 @@
 /** The background picker: a pressed picture is saved and the screen goes back, a failure stays and says so, and Photos sits in the header where the device has a picker. */
 import BackgroundPickScreen, { pickerLayout } from "@/app/background-pick";
-import { photosPickerAvailable, setBackgroundFromPhotos, setBackgroundFromUrl } from "@/services/customBackground";
+import { photosPickerAvailable, setBackgroundFromLibrary, setBackgroundFromPhotos } from "@/services/customBackground";
 import React from "react";
 import { Alert, Dimensions, FlatList } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
@@ -26,10 +26,9 @@ jest.mock("@/services/jellyfinApi", () => ({
   getItemImageUrl: (itemId: string, type: string, index: number, tag: string, maxWidth: number) => `jpeg://${itemId}/${type}/${index}/${tag}/${maxWidth}`,
 }));
 jest.mock("@/services/customBackground", () => ({
-  backgroundPixelSize: () => 2796,
   photosPickerAvailable: jest.fn(() => true),
+  setBackgroundFromLibrary: jest.fn(),
   setBackgroundFromPhotos: jest.fn(),
-  setBackgroundFromUrl: jest.fn(),
 }));
 const pictures = [
   { itemId: "m1", type: "Primary", index: 0, tag: "p1", name: "Film" },
@@ -38,7 +37,7 @@ const pictures = [
 let mockList = { pictures, isLoading: false, isLoadingMore: false, hasMore: true, error: null as string | null, loadMore: jest.fn(), retry: jest.fn() };
 jest.mock("@/hooks/useLibraryPictures", () => ({ useLibraryPictures: () => mockList }));
 
-const mockFromUrl = setBackgroundFromUrl as jest.Mock;
+const mockFromUrl = setBackgroundFromLibrary as jest.Mock;
 const mockFromPhotos = setBackgroundFromPhotos as jest.Mock;
 
 function render() {
@@ -62,11 +61,11 @@ describe("BackgroundPickScreen", () => {
     jest.spyOn(Alert, "alert").mockImplementation(() => {});
   });
 
-  it("saves the pressed picture's JPEG at the screen's size and goes back", async () => {
+  it("saves the pressed picture and goes back", async () => {
     const tree = render();
     await act(async () => tiles(tree)[1].props.onPress(pictures[1]));
 
-    expect(mockFromUrl).toHaveBeenCalledWith("jpeg://m1/Backdrop/1/b2/2796");
+    expect(mockFromUrl).toHaveBeenCalledWith(pictures[1]);
     expect(mockBack).toHaveBeenCalledTimes(1);
     act(() => tree.unmount());
   });
