@@ -16,16 +16,23 @@ jest.mock("@/services/audioPlayerManager", () => ({
     },
   },
 }));
-let mockPath = "/";
-jest.mock("expo-router", () => ({ usePathname: () => mockPath }));
+let mockRouteReads = 0;
+jest.mock("expo-router", () => ({
+  usePathname: () => {
+    mockRouteReads += 1;
+    return "/";
+  },
+}));
 
 import { BAR_HEIGHT, PARK_CLEARANCE } from "@/components/audio-mini-player";
 import { NOTCH_HEIGHT } from "@/components/draggable-toolbar";
 import { MINI_PLAYER_INSET, miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 
 let inset = -1;
+let renders = 0;
 const onInset = (value: number) => {
   inset = value;
+  renders += 1;
 };
 function Probe({ report = onInset }: { report?: (value: number) => void }) {
   report(useMiniPlayerInset());
@@ -46,7 +53,9 @@ describe("useMiniPlayerInset", () => {
   beforeEach(() => {
     mockState.active = true;
     mockState.uiVisible = false;
-    mockPath = "/";
+    mockListener = null;
+    mockRouteReads = 0;
+    renders = 0;
     setTV(false);
   });
   afterAll(() => setTV(false));
@@ -67,15 +76,31 @@ describe("useMiniPlayerInset", () => {
     act(() => tree.unmount());
 
     mockState.uiVisible = false;
-    mockPath = "/player";
-    tree = render();
-    expect(inset).toBe(0);
-    act(() => tree.unmount());
-
-    mockPath = "/";
     setTV(true);
     tree = render();
     expect(inset).toBe(0);
+    act(() => tree.unmount());
+  });
+
+  it("never reads the route, so a navigation re-renders no screen through it", () => {
+    const tree = render();
+    expect(mockRouteReads).toBe(0);
+    act(() => tree.unmount());
+  });
+
+  it("re-renders its screen only when the room changes, not on each player update", () => {
+    const tree = render();
+    const before = renders;
+    act(() => mockListener?.());
+    act(() => mockListener?.());
+    expect(renders).toBe(before);
+    act(() => tree.unmount());
+  });
+
+  it("listens to nothing on tvOS", () => {
+    setTV(true);
+    const tree = render();
+    expect(mockListener).toBeNull();
     act(() => tree.unmount());
   });
 });

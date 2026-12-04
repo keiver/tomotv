@@ -1,22 +1,19 @@
-import { BAR_HEIGHT, miniPlayerShows, PARK_CLEARANCE } from "@/components/audio-mini-player";
+import { BAR_HEIGHT, miniPlayerHasQueue, PARK_CLEARANCE } from "@/components/audio-mini-player";
 import { NOTCH_HEIGHT } from "@/components/draggable-toolbar";
 import { audioPlayerManager } from "@/services/audioPlayerManager";
-import { usePathname } from "expo-router";
-import { useCallback, useSyncExternalStore } from "react";
+import { useSyncExternalStore } from "react";
+import { Platform } from "react-native";
 
 /** Room above the bottom safe area that the parked mini player takes, plus a 12pt gap: the bar is centred in a box PARK_CLEARANCE up. */
 export const MINI_PLAYER_INSET = PARK_CLEARANCE + (Math.max(BAR_HEIGHT, NOTCH_HEIGHT) + BAR_HEIGHT) / 2 + 12;
 
-const subscribe = (onChange: () => void) => audioPlayerManager.subscribe(onChange);
+const never = () => () => {};
+const subscribe = (onChange: () => void) => (Platform.isTV ? never() : audioPlayerManager.subscribe(onChange));
+const room = () => (miniPlayerHasQueue(audioPlayerManager.getUIState()) ? MINI_PLAYER_INSET : 0);
 
-/** MINI_PLAYER_INSET while the mini player is drawn, else 0. */
+/** MINI_PLAYER_INSET while a queue runs with its full player dismissed, else 0. */
 export function useMiniPlayerInset(): number {
-  const pathname = usePathname();
-  const shows = useSyncExternalStore(
-    subscribe,
-    useCallback(() => miniPlayerShows(audioPlayerManager.getUIState(), pathname), [pathname]),
-  );
-  return shows ? MINI_PLAYER_INSET : 0;
+  return useSyncExternalStore(subscribe, room);
 }
 
 /**

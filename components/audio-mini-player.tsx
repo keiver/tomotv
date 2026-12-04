@@ -68,7 +68,12 @@ export function transportReach(state: Pick<AudioPlayerUIState, "index" | "queueL
  * appears; the route check covers the video player, which stops audio but paints its own canvas first.
  */
 export function miniPlayerShows(state: Pick<AudioPlayerUIState, "active" | "uiVisible">, pathname: string): boolean {
-  return !Platform.isTV && state.active && !state.uiVisible && !PLAYBACK_ROUTES.includes(pathname);
+  return miniPlayerHasQueue(state) && !PLAYBACK_ROUTES.includes(pathname);
+}
+
+/** A queue is running with its full player dismissed: the bar is drawn on every screen but the players. */
+export function miniPlayerHasQueue(state: Pick<AudioPlayerUIState, "active" | "uiVisible">): boolean {
+  return !Platform.isTV && state.active && !state.uiVisible;
 }
 
 /**
