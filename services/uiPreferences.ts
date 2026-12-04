@@ -43,8 +43,8 @@ export interface UiPreferences {
   autoSkip: AutoSkip;
   /** Every card's size as a share of its own, written by the Appearance stepper, a pinch or the Mac keys. */
   cardSize: number;
-  /** Cards wear the marks in their picture's top left corner: a count, an episode or track number, a live mark. */
-  cardBadges: boolean;
+  /** Which marks cards wear in their picture's top left corner. */
+  cardBadges: CardBadges;
   /** How a photo rests in the viewer: all of it, or scaled to cover the screen. */
   photoFit: PhotoFit;
 }
@@ -60,6 +60,11 @@ export const BACKGROUND_BLURS: readonly BackgroundBlur[] = [0, 1, 2, 3];
 export type AutoSkipKind = "intro" | "recap" | "preview" | "commercial";
 export const AUTO_SKIP_KINDS: readonly AutoSkipKind[] = ["intro", "recap", "preview", "commercial"];
 export type AutoSkip = Record<AutoSkipKind, boolean>;
+
+/** A folder's item count, an episode or track number, and a channel or programme's mark (NOW, LIVE, REC, offline, a start time, a channel number). */
+export type CardBadgeKind = "count" | "index" | "live";
+export const CARD_BADGE_KINDS: readonly CardBadgeKind[] = ["count", "index", "live"];
+export type CardBadges = Record<CardBadgeKind, boolean>;
 
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   version: 2,
@@ -77,7 +82,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   saveSubtitles: true,
   autoSkip: { intro: false, recap: false, preview: false, commercial: true },
   cardSize: 1,
-  cardBadges: true,
+  cardBadges: { count: true, index: true, live: true },
   photoFit: "whole",
 };
 
@@ -95,6 +100,17 @@ function parseAutoSkip(raw: unknown, legacyCommercial: boolean | undefined): Aut
     return parsed;
   }
   for (const kind of AUTO_SKIP_KINDS) {
+    if (typeof source[kind] === "boolean") parsed[kind] = source[kind] as boolean;
+  }
+  return parsed;
+}
+
+/** A lone boolean is the single switch an earlier document stored: it sets every kind. */
+function parseCardBadges(raw: unknown): CardBadges {
+  if (typeof raw === "boolean") return { count: raw, index: raw, live: raw };
+  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const parsed = { ...DEFAULT_UI_PREFERENCES.cardBadges };
+  for (const kind of CARD_BADGE_KINDS) {
     if (typeof source[kind] === "boolean") parsed[kind] = source[kind] as boolean;
   }
   return parsed;
@@ -143,7 +159,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
       typeof source.cardSize === "number" && Number.isFinite(source.cardSize) && source.cardSize >= GRID.CARD_ZOOM_MIN && source.cardSize <= GRID.CARD_ZOOM_MAX
         ? source.cardSize
         : DEFAULT_UI_PREFERENCES.cardSize,
-    cardBadges: typeof source.cardBadges === "boolean" ? source.cardBadges : DEFAULT_UI_PREFERENCES.cardBadges,
+    cardBadges: parseCardBadges(source.cardBadges),
     photoFit: source.photoFit === "fill" || source.photoFit === "whole" ? source.photoFit : DEFAULT_UI_PREFERENCES.photoFit,
   };
 }

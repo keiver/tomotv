@@ -21,7 +21,7 @@ jest.mock("@/services/jellyfinApi", () => ({ isAudioItem: () => false, isBook: (
 import { CardBadge } from "@/components/card-badge";
 import { CardCornerNotch } from "@/components/card-corner-notch";
 import { t } from "@/services/i18n";
-import { updateUiPreferences } from "@/services/uiPreferences";
+import { DEFAULT_UI_PREFERENCES, updateUiPreferences } from "@/services/uiPreferences";
 import { CardNavProgress } from "@/components/card-nav-progress";
 import { CardStand, STAND_NAME_TEXT, standFillPercent } from "@/components/card-stand";
 import { Image } from "expo-image";
@@ -137,27 +137,29 @@ describe("media card base", () => {
     act(() => tree.unmount());
   });
 
-  it("draws no notch and no pill in the top-left corner while card badges are off", () => {
+  it("draws a top-left mark only while its own kind of card badge is on: an episode number with the numbers, a programme or channel mark with the live marks", () => {
     const now = Date.now();
     const episode = { Id: "e1", Name: "Pilot", Type: "Episode", IndexNumber: 5, ParentIndexNumber: 1 } as JellyfinVideoItem;
+    const track = { Id: "a1", Name: "Song", Type: "Audio", IndexNumber: 3 } as JellyfinVideoItem;
     const program = { Id: "p1", Name: "News", Type: "Program", StartDate: new Date(now - 60_000).toISOString(), EndDate: new Date(now + 60_000).toISOString() } as JellyfinVideoItem;
     const cards = [
-      <VideoGridItem key="episode" video={episode} onPress={jest.fn()} index={0} />,
-      <VideoGridItem key="program" video={program} onPress={jest.fn()} index={0} />,
-      <VideoGridItem key="logo" video={{ ...channel, ChannelNumber: "7" } as JellyfinVideoItem} onPress={jest.fn()} index={0} />,
-      <VideoGridItem key="offline" video={channel} onPress={jest.fn()} index={0} liveCard offline />,
-      <VideoGridItem key="recording" video={channel} onPress={jest.fn()} index={0} liveCard recording />,
+      { kind: "index", card: <VideoGridItem video={episode} onPress={jest.fn()} index={0} /> },
+      { kind: "index", card: <VideoGridItem video={track} onPress={jest.fn()} index={0} /> },
+      { kind: "live", card: <VideoGridItem video={program} onPress={jest.fn()} index={0} /> },
+      { kind: "live", card: <VideoGridItem video={{ ...channel, ChannelNumber: "7" } as JellyfinVideoItem} onPress={jest.fn()} index={0} /> },
+      { kind: "live", card: <VideoGridItem video={channel} onPress={jest.fn()} index={0} liveCard offline /> },
+      { kind: "live", card: <VideoGridItem video={channel} onPress={jest.fn()} index={0} liveCard recording /> },
     ];
-    for (const badges of [true, false]) {
-      act(() => updateUiPreferences({ cardBadges: badges }));
-      for (const card of cards) {
+    for (const off of ["count", "index", "live"] as const) {
+      act(() => updateUiPreferences({ cardBadges: { ...DEFAULT_UI_PREFERENCES.cardBadges, [off]: false } }));
+      for (const { kind, card } of cards) {
         const tree = mount(card);
         const drawn = tree.root.findAllByType(CardCornerNotch).length + tree.root.findAllByType(CardBadge).length;
-        expect(drawn).toBe(badges ? 1 : 0);
         act(() => tree.unmount());
+        expect([off, kind, drawn]).toEqual([off, kind, kind === off ? 0 : 1]);
       }
     }
-    act(() => updateUiPreferences({ cardBadges: true }));
+    act(() => updateUiPreferences({ cardBadges: DEFAULT_UI_PREFERENCES.cardBadges }));
   });
 
   it("puts a programme's NOW in the corner notch in the live red", () => {

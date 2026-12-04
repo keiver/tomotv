@@ -15,7 +15,7 @@ export const glassTint = (accent: string, focused = false) => withAlpha(accent, 
 export const GLASS_PILL_PARALLAX = { magnification: 1.0, pressMagnification: 1.0 };
 
 type GlassButtonProps = Omit<ComponentProps<typeof FocusableButton>, "ref" | "tvParallaxProperties"> & {
-  /** A chosen toggle wears the focus tint at rest (the duration chips). */
+  /** A chosen toggle is ringed in the accent (the duration chips). */
   selected?: boolean;
 };
 
@@ -25,7 +25,7 @@ export const GlassButton = forwardRef<View, GlassButtonProps>(function GlassButt
   const { accent } = useCardPalette();
   // Focus turns the glyph white; the icon carries its own resting color prop.
   const focusedIcon = focused && React.isValidElement(icon) ? React.cloneElement(icon as React.ReactElement<{ color?: string }>, { color: "#FFFFFF" }) : icon;
-  const pillStyle: ViewStyle = StyleSheet.flatten([styles.pill, style]);
+  const pillStyle: ViewStyle = StyleSheet.flatten([styles.pill, style, selected && { borderColor: accent }]);
   // Concentric rim: half the pill's fixed height plus the padding.
   const pillHeight = typeof pillStyle.height === "number" ? pillStyle.height : typeof pillStyle.minHeight === "number" ? pillStyle.minHeight : PILL_HEIGHT;
   const handleFocus = (e: NativeSyntheticEvent<TargetedEvent>) => {
@@ -37,7 +37,7 @@ export const GlassButton = forwardRef<View, GlassButtonProps>(function GlassButt
     onBlur?.(e);
   };
   return (
-    <GlassSurface style={styles.capsule} radius={pillHeight / 2 + CAPSULE_PADDING} tintColor={glassTint(accent, focused || selected)}>
+    <GlassSurface style={styles.capsule} radius={pillHeight / 2 + CAPSULE_PADDING} tintColor={glassTint(accent, focused)}>
       <FocusableButton
         ref={ref}
         variant={variant}

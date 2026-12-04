@@ -1,5 +1,5 @@
 import { AmbientBackground } from "@/components/ambient-background";
-import { CardSizeSection } from "@/components/settings/CardSizeSection";
+import { CardsSection } from "@/components/settings/CardsSection";
 import { DurationChips } from "@/components/settings/DurationChips";
 import { DurationSlider } from "@/components/settings/DurationSlider";
 import { ListRow } from "@/components/settings/ListRow";
@@ -33,7 +33,7 @@ export default function AppearanceScreen() {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const router = useRouter();
-  const { cardTheme, background, customBackgroundBlur, cardBadges } = useUiPreferences();
+  const { cardTheme, background, customBackgroundBlur } = useUiPreferences();
   const blurOptions = BACKGROUND_BLURS.map((value) => ({ value, label: t(BLUR_LABELS[value]) }));
   const setBlur = (blur: BackgroundBlur) => updateUiPreferences({ customBackgroundBlur: blur });
   const { isConnected } = useAuth();
@@ -145,29 +145,13 @@ export default function AppearanceScreen() {
                   <DurationSlider options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} accessibilityLabel={t("appearance.backgroundBlur")} />
                 )}
                 <SectionFooter>
-                  <Text style={settingsStyles.sectionNote}>{t("appearance.backgroundBlur")}</Text>
+                  <Text style={settingsStyles.sectionNote}>{t("appearance.backgroundBlurHint")}</Text>
                 </SectionFooter>
               </>
             ) : null}
           </View>
 
-          <CardSizeSection />
-
-          <View style={settingsStyles.sectionHeader}>
-            <Text style={settingsStyles.sectionHeaderText}>{t("appearance.cardBadgesHeader")}</Text>
-          </View>
-          <View style={settingsStyles.section}>
-            <ListRow
-              icon="pricetag-outline"
-              title={t("appearance.cardBadges")}
-              subtitle={t("appearance.cardBadgesHint")}
-              trailingIcon={cardBadges ? tick : undefined}
-              onPress={() => updateUiPreferences({ cardBadges: !cardBadges })}
-              accessibilityState={{ checked: cardBadges }}
-              isFirst
-              isLast
-            />
-          </View>
+          <CardsSection />
         </View>
       </ScrollView>
     </View>

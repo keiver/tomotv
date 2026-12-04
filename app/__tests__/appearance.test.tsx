@@ -3,7 +3,7 @@
  * a long press asks before removing it, and removing the chosen one returns the cards to gold.
  */
 import AppearanceScreen from "@/app/appearance";
-import { CardSizeSection } from "@/components/settings/CardSizeSection";
+import { CardsSection } from "@/components/settings/CardsSection";
 import { DurationSlider } from "@/components/settings/DurationSlider";
 import { DEFAULT_CARD_THEME } from "@/services/cardTheme";
 import { deleteTheme } from "@/services/themeLibrary";
@@ -20,7 +20,7 @@ let mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => mockInsets }));
 jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => null }));
 jest.mock("@/components/settings/SectionFooter", () => ({ SectionFooter: ({ children }: { children: React.ReactNode }) => children }));
-jest.mock("@/components/settings/CardSizeSection", () => ({ CardSizeSection: () => null }));
+jest.mock("@/components/settings/CardsSection", () => ({ CardsSection: () => null }));
 jest.mock("@/components/settings/DurationSlider", () => ({ DurationSlider: () => null }));
 jest.mock("@/hooks/useSavedThemes", () => ({ useSavedThemes: () => ({ themes: [{ id: "t1", name: "Sea", accent: "#12CBC4" }], pending: [], status: "ready" }) }));
 jest.mock("@/services/themeLibrary", () => ({ deleteTheme: jest.fn(async () => undefined), themeSaveInFlight: () => false }));
@@ -44,7 +44,7 @@ const seaRow = (tree: TestRenderer.ReactTestRenderer) => cells(tree).filter((nod
 describe("Appearance", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork", customBackgroundBlur: 0, cardBadges: true });
+    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork", customBackgroundBlur: 0 });
   });
 
   it("offers the blur strengths under the Picture row only while a picture is the background, and sets the one chosen", () => {
@@ -60,15 +60,13 @@ describe("Appearance", () => {
     act(() => tree.unmount());
   });
 
-  it("turns the card badges off and on from the Show badges row", () => {
+  it("says under the blur strengths what they change, in a sentence and not the bare word Blur", () => {
     const tree = render();
-    const row = () => tree.root.findAll((node) => node.props.title === "Show badges" && typeof node.props.onPress === "function")[0];
-    expect(row().props.accessibilityState).toEqual({ checked: true });
-    act(() => row().props.onPress());
-    expect(getUiPreferences().cardBadges).toBe(false);
-    expect(row().props.accessibilityState).toEqual({ checked: false });
-    act(() => row().props.onPress());
-    expect(getUiPreferences().cardBadges).toBe(true);
+    const notes = (text: string) => tree.root.findAll((node) => typeof node.type === "string" && node.props.children === text);
+    expect(notes("How much the background picture is blurred")).toHaveLength(0);
+    act(() => updateUiPreferences({ background: "custom" }));
+    expect(notes("How much the background picture is blurred")).toHaveLength(1);
+    expect(notes("Blur")).toHaveLength(0);
     act(() => tree.unmount());
   });
 
@@ -113,9 +111,9 @@ describe("Appearance", () => {
     act(() => tree.unmount());
   });
 
-  it("ends with the card size section", () => {
+  it("ends with the one cards section", () => {
     const tree = render();
-    expect(tree.root.findAllByType(CardSizeSection)).toHaveLength(1);
+    expect(tree.root.findAllByType(CardsSection)).toHaveLength(1);
     act(() => tree.unmount());
   });
 

@@ -3,14 +3,17 @@ import { GRID } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { themedStyles } from "@/hooks/useCardPalette";
 import React from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
+const IS_TV = Platform.isTV;
 /** A poster card at 100%, in points; every pick scales from it. */
-const CARD_H = 48;
-const RADIUS = 7;
+const CARD_H = IS_TV ? 80 : 48;
+const RADIUS = IS_TV ? 12 : 7;
 /** The base under the art, in the real card's share of its height. */
-const STAND_H = 9;
-const RING = 2;
+const STAND_H = IS_TV ? 15 : 9;
+const RING = IS_TV ? 4 : 2;
+/** TV: air between a card and the frame focus draws around it. */
+const FRAME_GAP = 4;
 
 /** The miniature card's box for a size: a poster shape, its corners and stand scaled with it. */
 export function previewMetrics(size: number) {
@@ -22,6 +25,12 @@ export function previewMetrics(size: number) {
   };
 }
 
+/** How an option draws: the chosen card is ringed and its label takes the accent; TV frames the focused card, and its label turns white unless chosen. */
+export function optionLook(chosen: boolean, focused: boolean): { ringed: boolean; framed: boolean; label: "chosen" | "focused" | "resting" } {
+  const lit = IS_TV && focused;
+  return { ringed: chosen, framed: lit, label: chosen ? "chosen" : lit ? "focused" : "resting" };
+}
+
 interface CardSizePickerProps {
   sizes: readonly number[];
   selected: number;
@@ -29,7 +38,7 @@ interface CardSizePickerProps {
   onSelect: (size: number) => void;
 }
 
-/** A row of miniature cards, one per size, standing on a common baseline; a tap picks that size. */
+/** A row of miniature cards, one per size, standing on a common baseline; a press picks that size. */
 export function CardSizePicker({ sizes, selected, format, onSelect }: CardSizePickerProps) {
   const themed = useThemedStyles();
   return (
@@ -41,16 +50,29 @@ export function CardSizePicker({ sizes, selected, format, onSelect }: CardSizePi
           <Pressable
             key={size}
             onPress={() => onSelect(size)}
+            isTVSelectable
+            tvParallaxProperties={{ enabled: false }}
             accessibilityRole="radio"
             accessibilityLabel={format(size)}
             accessibilityState={{ selected: chosen, checked: chosen }}
             style={styles.option}
             testID={`card-size-${Math.round(size * 100)}`}>
-            <View style={[styles.card, { width: metrics.width, height: metrics.height, borderRadius: metrics.borderRadius }, chosen && [styles.cardChosen, themed.ring]]}>
-              <View style={styles.art} />
-              <View style={[styles.stand, { height: metrics.standHeight }]} />
-            </View>
-            <Text style={[styles.label, chosen && [styles.labelChosen, themed.accent]]}>{format(size)}</Text>
+            {({ focused }) => {
+              const look = optionLook(chosen, focused);
+              return (
+                <>
+                  <View style={[IS_TV && styles.frame, IS_TV && { borderRadius: metrics.borderRadius + FRAME_GAP + RING }, look.framed && styles.frameFocused]} collapsable={false}>
+                    <View style={[styles.card, { width: metrics.width, height: metrics.height, borderRadius: metrics.borderRadius }, look.ringed && [styles.cardChosen, themed.ring]]}>
+                      <View style={styles.art} />
+                      <View style={[styles.stand, { height: metrics.standHeight }]} />
+                    </View>
+                  </View>
+                  <Text style={[styles.label, look.label !== "resting" && styles.labelStrong, look.label === "chosen" && themed.accent, look.label === "focused" && styles.labelFocused]}>
+                    {format(size)}
+                  </Text>
+                </>
+              );
+            }}
           </Pressable>
         );
       })}
@@ -71,7 +93,15 @@ const styles = StyleSheet.create({
   option: {
     width: AVATAR_CELL_WIDTH,
     alignItems: "center",
-    gap: 8,
+    gap: IS_TV ? 6 : 8,
+  },
+  frame: {
+    padding: FRAME_GAP,
+    borderWidth: RING,
+    borderColor: "transparent",
+  },
+  frameFocused: {
+    borderColor: COLORS.BORDER_FOCUSED,
   },
   // The art over its stand, as the real cards draw. The stand is lighter than the real one: the section card is the card surface, which would swallow it.
   card: {
@@ -90,13 +120,16 @@ const styles = StyleSheet.create({
   label: {
     width: AVATAR_CELL_WIDTH,
     textAlign: "center",
-    fontSize: 13,
+    fontSize: IS_TV ? 20 : 13,
     lineHeight: AVATAR_CAPTION_LINE,
     fontWeight: "500",
     color: COLORS.TEXT_TERTIARY,
   },
-  labelChosen: {
+  labelStrong: {
     fontWeight: "700",
+  },
+  labelFocused: {
+    color: COLORS.TEXT_PRIMARY,
   },
 });
 

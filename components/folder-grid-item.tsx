@@ -213,7 +213,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
             </View>
           )}
 
-          {cardBadges && itemCount != null ? <CardCornerNotch segments={[{ label: itemCount.toLocaleString(locale()) }]} focused={focused} /> : null}
+          {cardBadges.count && itemCount != null ? <CardCornerNotch segments={[{ label: itemCount.toLocaleString(locale()) }]} focused={focused} /> : null}
 
           {recording ? (
             <View style={styles.recBadge} pointerEvents="none">

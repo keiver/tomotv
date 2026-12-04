@@ -113,18 +113,23 @@ describe("card palette", () => {
     act(() => tree.unmount());
   });
 
-  it("a folder draws no count notch while card badges are off, and still reads its count to screen readers", () => {
-    updateUiPreferences({ cardBadges: false });
-    let tree!: TestRenderer.ReactTestRenderer;
-    act(() => {
-      tree = TestRenderer.create(<FolderGridItem folder={folder} onPress={jest.fn()} index={0} />);
-    });
-    const notches = tree.root.findAllByType(CardCornerNotch).length;
-    const hint = tree.root.findAll((n) => n.props.accessibilityRole === "button" && typeof n.type === "string")[0].props.accessibilityHint;
-    act(() => tree.unmount());
-    updateUiPreferences({ cardBadges: true });
-    expect(notches).toBe(0);
-    expect(hint).toContain("3");
+  it("a folder draws its count notch only while the counts are on, whatever the other badges, and always reads its count to screen readers", () => {
+    const drawn = (cardBadges: { count: boolean; index: boolean; live: boolean }) => {
+      updateUiPreferences({ cardBadges });
+      let tree!: TestRenderer.ReactTestRenderer;
+      act(() => {
+        tree = TestRenderer.create(<FolderGridItem folder={folder} onPress={jest.fn()} index={0} />);
+      });
+      const notches = tree.root.findAllByType(CardCornerNotch).length;
+      const hint = tree.root.findAll((n) => n.props.accessibilityRole === "button" && typeof n.type === "string")[0].props.accessibilityHint;
+      act(() => tree.unmount());
+      return { notches, counted: hint.includes("3") };
+    };
+    const countOff = drawn({ count: false, index: true, live: true });
+    const othersOff = drawn({ count: true, index: false, live: false });
+    updateUiPreferences({ cardBadges: { count: true, index: true, live: true } });
+    expect(countOff).toEqual({ notches: 0, counted: true });
+    expect(othersOff).toEqual({ notches: 1, counted: true });
   });
 
   it.each([

@@ -22,7 +22,7 @@ describe("uiPreferences", () => {
       saveSubtitles: true,
       autoSkip: { intro: false, recap: false, preview: false, commercial: true },
       cardSize: 1,
-      cardBadges: true,
+      cardBadges: { count: true, index: true, live: true },
       photoFit: "whole",
     });
     expect(getUiPreferences().devicePosters).toBe(true);
@@ -64,8 +64,11 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: "2" }))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
-  it("reads the card badges switch as on or off, and falls back on on otherwise", () => {
-    expect(parseUiPreferences(JSON.stringify({ cardBadges: false }))).toEqual({ ...DEFAULT_UI_PREFERENCES, cardBadges: false });
+  it("reads the card badges kind by kind, each on unless stored off, and an earlier document's single switch as all three", () => {
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: { index: false } })).cardBadges).toEqual({ count: true, index: false, live: true });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: { count: "no", live: false } })).cardBadges).toEqual({ count: true, index: true, live: false });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: false })).cardBadges).toEqual({ count: false, index: false, live: false });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: true }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardBadges: "no" }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({}))).toEqual(DEFAULT_UI_PREFERENCES);
   });

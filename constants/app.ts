@@ -116,7 +116,7 @@ export const GRID = {
   SIDE_PADDING: { tv: 80, phone: 20 },
 } as const;
 
-/** The card sizes the Apple TV pills offer, as a share of the cards' own size. */
+/** The card sizes Apple TV offers, as a share of the cards' own size. */
 export const CARD_SIZES = [0.75, 1, 1.25, 1.5] as const;
 export type CardSize = (typeof CARD_SIZES)[number];
 /** The card sizes the Appearance picker draws on iPhone, iPad and Mac; the window's ceiling trims the top. */

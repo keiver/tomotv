@@ -24,7 +24,7 @@ export function steppedCardZoom(current: number, direction: 1 | -1, ceiling: num
   return snap(direction > 0 ? current * KEY_FACTOR : current / KEY_FACTOR, ceiling);
 }
 
-/** The TV pill to light: the largest step at or under the saved zoom. */
+/** The size TV marks as chosen: the largest step at or under the saved zoom. */
 export function shownCardSize(saved: number, choices: readonly CardSize[]): CardSize {
   return choices.reduce((shown, size) => (size <= saved ? size : shown), choices[0]);
 }
