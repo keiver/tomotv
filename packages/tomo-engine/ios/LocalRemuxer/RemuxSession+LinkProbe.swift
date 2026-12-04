@@ -96,7 +96,7 @@ extension RemuxSession {
     /// A buffer report older than this no longer describes the player.
     static let playerReportStaleSeconds = 3.0
 
-    func probeLink(reporting: Bool = false) {
+    func probeLink(reporting: Bool = false, runProbe: (RateProbe) -> RateProbe.Outcome = { $0.run() }) {
         guard let url = URL(string: config.inputUrl) else { return finishLinkProbe(nil, reporting: reporting) }
         let firstByteWithin = reporting ? Self.linkProbeStartSeconds : max(Self.linkProbeStartSeconds, masterBudgetLeft() - Self.linkProbeSeconds)
         var request = URLRequest(url: url, timeoutInterval: firstByteWithin + Self.linkProbeSeconds)
@@ -112,7 +112,7 @@ extension RemuxSession {
                               beside: { [transfers] in transfers.carried() },
                               settled: settled, settleAfter: Self.linkProbeSettleSeconds)
         transfers.probeStarted()
-        let outcome = probe.run()
+        let outcome = runProbe(probe)
         transfers.probeEnded()
         if let reading = outcome.reading {
             NSLog("[LocalRemuxer] Slipstream: link probe read %.2f Mb/s (%@, %.2f to %.2f) over %.2fs",
