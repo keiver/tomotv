@@ -658,6 +658,22 @@ function RootLayoutInner() {
                     }
                   />
                   <Stack.Screen
+                    name="background-pick"
+                    options={
+                      Platform.isTV
+                        ? { headerShown: false, animation: "fade" }
+                        : {
+                            headerShown: true,
+                            headerTransparent: true,
+                            headerShadowVisible: false,
+                            headerTitle: t("appearance.backgroundPickTitle"),
+                            headerTitleStyle: { color: COLORS.TEXT_PRIMARY },
+                            headerBackTitle: t("settings.appearance"),
+                            animation: "fade",
+                          }
+                    }
+                  />
+                  <Stack.Screen
                     name="lyrics-settings"
                     options={
                       Platform.isTV

@@ -21,8 +21,10 @@ export interface UiPreferences {
   serverTranscoding: ServerTranscoding;
   /** A copy of the chosen theme, so the cards draw it from the first frame, offline, or after it was deleted elsewhere. */
   cardTheme: CardTheme;
-  /** The canvas behind every screen: folder artwork over the light, the theme's tint on it, or the clear light alone. */
+  /** The canvas behind every screen: folder artwork over the light, the theme's tint on it, the clear light alone, or the viewer's picture. */
   background: BackgroundMode;
+  /** The viewer's picture: its file name in the device's background folder. */
+  customBackground: string | null;
   /** The music player follows a song's lyrics. */
   showLyrics: boolean;
   /** A song the server has no lyrics for is looked up on lrclib.net. */
@@ -47,8 +49,9 @@ export interface UiPreferences {
 
 export type PhotoFit = "whole" | "fill";
 
-export type BackgroundMode = "clear" | "accent" | "artwork";
-export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear"];
+export type BackgroundMode = "clear" | "accent" | "artwork" | "custom";
+export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear", "custom"];
+const BACKGROUND_FILE_NAME = /^[\w-]+\.jpg$/;
 
 export type AutoSkipKind = "intro" | "recap" | "preview" | "commercial";
 export const AUTO_SKIP_KINDS: readonly AutoSkipKind[] = ["intro", "recap", "preview", "commercial"];
@@ -60,6 +63,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   serverTranscoding: "fileOnly",
   cardTheme: DEFAULT_CARD_THEME,
   background: "artwork",
+  customBackground: null,
   showLyrics: true,
   findLyrics: true,
   listenForLyrics: true,
@@ -121,6 +125,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
       : source.background === "tomo" || source.folderTint === false
         ? "clear"
         : DEFAULT_UI_PREFERENCES.background,
+    customBackground: typeof source.customBackground === "string" && BACKGROUND_FILE_NAME.test(source.customBackground) ? source.customBackground : null,
     showLyrics: typeof source.showLyrics === "boolean" ? source.showLyrics : DEFAULT_UI_PREFERENCES.showLyrics,
     findLyrics: typeof source.findLyrics === "boolean" ? source.findLyrics : DEFAULT_UI_PREFERENCES.findLyrics,
     listenForLyrics: typeof source.listenForLyrics === "boolean" ? source.listenForLyrics : DEFAULT_UI_PREFERENCES.listenForLyrics,

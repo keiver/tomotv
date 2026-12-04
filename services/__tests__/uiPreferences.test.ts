@@ -12,6 +12,7 @@ describe("uiPreferences", () => {
       serverTranscoding: "fileOnly",
       cardTheme: { id: "gold", name: "", accent: "#FFC312" },
       background: "artwork",
+      customBackground: null,
       showLyrics: true,
       findLyrics: true,
       listenForLyrics: true,
@@ -42,6 +43,17 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ cardSize: 0.5 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardSize: 9 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardSize: "1.5" }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads the picture canvas and its file name, and drops a name that is not a plain JPEG file name", () => {
+    expect(parseUiPreferences(JSON.stringify({ background: "custom", customBackground: "1700000000000.jpg" }))).toEqual({
+      ...DEFAULT_UI_PREFERENCES,
+      background: "custom",
+      customBackground: "1700000000000.jpg",
+    });
+    expect(parseUiPreferences(JSON.stringify({ customBackground: "../secret.jpg" }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackground: "picture.png" }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackground: 7 }))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
   it("reads the card badges switch as on or off, and falls back on on otherwise", () => {

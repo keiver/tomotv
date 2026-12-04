@@ -57,6 +57,20 @@ describe("Appearance", () => {
     act(() => tree.unmount());
   });
 
+  it("opens the picture picker from the Picture row, which is ticked once a picture is the background", () => {
+    const tree = render();
+    const row = () => tree.root.findAll((node) => node.props.title === "Picture" && typeof node.props.onPress === "function")[0];
+    expect(row().props.accessibilityState).toEqual({ selected: false });
+    expect(row().props.trailingIcon).toBe("chevron-forward");
+    act(() => row().props.onPress());
+    expect(mockPush).toHaveBeenCalledWith("/background-pick");
+    expect(getUiPreferences().background).toBe("artwork");
+    act(() => updateUiPreferences({ background: "custom" }));
+    expect(row().props.accessibilityState).toEqual({ selected: true });
+    expect(row().props.trailingIcon).not.toBe("chevron-forward");
+    act(() => tree.unmount());
+  });
+
   it("strips the four built-in themes ahead of the saved ones, Tomo chosen by default", () => {
     const tree = render();
     const labels = cells(tree).map((node) => node.props.accessibilityLabel);

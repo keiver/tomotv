@@ -214,6 +214,8 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Themes: Tomo, Green, Blue, Purple, or your own          | Yes      | Yes          | Yes | Saved themes follow the Jellyfin account |
 | Theme editor: hue, saturation, brightness or a hex code | Yes      | Yes          | Yes |                                          |
 | Background: Folder artwork, Theme color, Clear          | Yes      | Yes          | Yes |                                          |
+| Background: any poster, fanart or photo in the library  | Yes      | Yes          | Yes | Appearance; kept on the device           |
+| Background: a picture from the Photos library           | No       | Yes          | Yes |                                          |
 | Card size, saved on the device                          | Yes      | Yes          | Yes | Appearance; a pinch sets it off Apple TV |
 | English, German, French, Spanish                        | Yes      | Yes          | Yes | Follows the device or picked in Settings |
 | Reduce Motion is honored                                | Yes      | Yes          | Yes |                                          |

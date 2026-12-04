@@ -75,6 +75,7 @@
       "./plugins/withBookRenderer",
       "./plugins/withTunerGroups",
       "./plugins/withSubtitleSearch",
+      "./plugins/withImagePicker",
       "@keiver/tomo-engine",
       "./plugins/withXcodeIdentity",
       [

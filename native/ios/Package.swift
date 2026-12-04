@@ -71,6 +71,19 @@ let package = Package(
             path: "Tests/TomoSubtitleSearchTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // The photo picker's JPEG writer. Its one ImageIO-only file; the picker around it needs UIKit.
+        .target(
+            name: "TomoImagePicker",
+            path: "ImagePicker",
+            sources: ["ImageDownscale.swift"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "TomoImagePickerTests",
+            dependencies: ["TomoImagePicker"],
+            path: "Tests/TomoImagePickerTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         // The book reader's page renderer (plugins/withBookRenderer.js copies the same
         // files into the app). No UIKit outside the native module, so it tests on the host.
         .target(

@@ -97,7 +97,7 @@ export default function AppearanceScreen() {
             <Text style={settingsStyles.sectionHeaderText}>{t("appearance.backgroundHeader")}</Text>
           </View>
           <View style={settingsStyles.section}>
-            {/* One canvas at a time, the default first: folder artwork over the light, the theme's tint on it, or the clear light alone. */}
+            {/* One canvas at a time, the default first: folder artwork over the light, the theme's tint on it, the clear light alone, or a picture chosen on its own screen. */}
             <ListRow
               icon="images-outline"
               title={t("appearance.backgroundArtwork")}
@@ -122,6 +122,14 @@ export default function AppearanceScreen() {
               trailingIcon={background === "clear" ? tick : undefined}
               onPress={() => updateUiPreferences({ background: "clear" })}
               accessibilityState={{ selected: background === "clear" }}
+            />
+            <ListRow
+              icon="image-outline"
+              title={t("appearance.backgroundCustom")}
+              subtitle={t("appearance.backgroundCustomHint")}
+              trailingIcon={background === "custom" ? tick : "chevron-forward"}
+              onPress={() => router.push("/background-pick")}
+              accessibilityState={{ selected: background === "custom" }}
               isLast
             />
           </View>

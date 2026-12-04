@@ -217,6 +217,7 @@ export {
   getBackdropUrl,
   getChapterImageUrl,
   getFolderThumbnailUrl,
+  getItemImageUrl,
   getLogoUrl,
   getPersonImageUrl,
   getBookFileUrl,
@@ -227,6 +228,8 @@ export {
   getTintUrl,
   getUserImageUrl,
   hasPoster,
+  type ItemImageType,
   WEBP_ACCEPT,
 } from "./jellyfin/images";
+export { fetchLibraryPictures, picturesOf, type LibraryPicture } from "./jellyfin/pictures";
 export { getBurnInSubtitleStream, getSubtitleUrl, getTextSubtitleStreams, isImageBasedSubtitleCodec } from "./jellyfin/subtitles";

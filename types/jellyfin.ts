@@ -222,6 +222,7 @@ export interface JellyfinVideoItem {
   ImageTags?: {
     Primary?: string;
     Logo?: string;
+    Thumb?: string;
   };
   BackdropImageTags?: string[];
   PrimaryImageAspectRatio?: number;
