@@ -25,6 +25,8 @@ export interface UiPreferences {
   background: BackgroundMode;
   /** The viewer's picture: its file name in the device's background folder. */
   customBackground: string | null;
+  /** How strongly the viewer's picture is blurred: 0 is sharp. */
+  customBackgroundBlur: BackgroundBlur;
   /** The music player follows a song's lyrics. */
   showLyrics: boolean;
   /** A song the server has no lyrics for is looked up on lrclib.net. */
@@ -52,6 +54,8 @@ export type PhotoFit = "whole" | "fill";
 export type BackgroundMode = "clear" | "accent" | "artwork" | "custom";
 export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear", "custom"];
 const BACKGROUND_FILE_NAME = /^[\w-]+\.jpg$/;
+export type BackgroundBlur = 0 | 1 | 2 | 3;
+export const BACKGROUND_BLURS: readonly BackgroundBlur[] = [0, 1, 2, 3];
 
 export type AutoSkipKind = "intro" | "recap" | "preview" | "commercial";
 export const AUTO_SKIP_KINDS: readonly AutoSkipKind[] = ["intro", "recap", "preview", "commercial"];
@@ -64,6 +68,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   cardTheme: DEFAULT_CARD_THEME,
   background: "artwork",
   customBackground: null,
+  customBackgroundBlur: 0,
   showLyrics: true,
   findLyrics: true,
   listenForLyrics: true,
@@ -126,6 +131,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
         ? "clear"
         : DEFAULT_UI_PREFERENCES.background,
     customBackground: typeof source.customBackground === "string" && BACKGROUND_FILE_NAME.test(source.customBackground) ? source.customBackground : null,
+    customBackgroundBlur: BACKGROUND_BLURS.includes(source.customBackgroundBlur as BackgroundBlur) ? (source.customBackgroundBlur as BackgroundBlur) : DEFAULT_UI_PREFERENCES.customBackgroundBlur,
     showLyrics: typeof source.showLyrics === "boolean" ? source.showLyrics : DEFAULT_UI_PREFERENCES.showLyrics,
     findLyrics: typeof source.findLyrics === "boolean" ? source.findLyrics : DEFAULT_UI_PREFERENCES.findLyrics,
     listenForLyrics: typeof source.listenForLyrics === "boolean" ? source.listenForLyrics : DEFAULT_UI_PREFERENCES.listenForLyrics,

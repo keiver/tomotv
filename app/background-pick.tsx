@@ -43,6 +43,7 @@ export default function BackgroundPickScreen() {
   const left = IS_TV ? PAD : Math.max(PAD, insets.left);
   const right = IS_TV ? PAD : Math.max(PAD, insets.right);
   const { columns, tileWidth, tileHeight } = pickerLayout(width, height, left + right);
+  const rowsOnScreen = Math.max(1, Math.ceil(height / (tileHeight + GUTTER)));
 
   const failed = useCallback((reason: unknown) => {
     logger.warn("Background picture was not set", reason, { service: "BackgroundPick" });
@@ -117,6 +118,9 @@ export default function BackgroundPickScreen() {
         ListEmptyComponent={empty}
         ListFooterComponent={isLoadingMore ? <LoadingRow label={t("library.loadingMore")} hideLabel style={styles.wait} /> : null}
         showsVerticalScrollIndicator={false}
+        initialNumToRender={rowsOnScreen}
+        maxToRenderPerBatch={rowsOnScreen}
+        windowSize={5}
         removeClippedSubviews={!IS_TV}
         onEndReached={hasMore ? loadMore : undefined}
         onEndReachedThreshold={0.5}

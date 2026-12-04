@@ -2,7 +2,7 @@
 //  ImagePicker.swift
 //  TomoTV
 //
-//  The system photo picker for one image, handed to JavaScript as a JPEG in the temporary folder.
+//  The system photo picker for one image, handed to JavaScript as a copy in the temporary folder.
 //
 
 import Foundation
@@ -16,13 +16,12 @@ import UniformTypeIdentifiers
 
 @objc(ImagePicker)
 class ImagePicker: NSObject {
-    private var pending: (resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock, maxPixel: Int)?
+    private var pending: (resolve: RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock)?
 
-    /// Resolves the JPEG's file URL, or nil when the viewer chose nothing.
+    /// Resolves the copy's file URL, or nil when the viewer chose nothing.
     @objc
     func pick(
-        _ maxPixel: NSNumber,
-        resolver resolve: @escaping RCTPromiseResolveBlock,
+        _ resolve: @escaping RCTPromiseResolveBlock,
         rejecter reject: @escaping RCTPromiseRejectBlock
     ) {
         #if os(tvOS)
@@ -41,7 +40,7 @@ class ImagePicker: NSObject {
             let picker = PHPickerViewController(configuration: configuration)
             picker.delegate = self
             picker.presentationController?.delegate = self
-            self.pending = (resolve, reject, maxPixel.intValue)
+            self.pending = (resolve, reject)
             top.present(picker, animated: true)
         }
         #endif
@@ -80,12 +79,13 @@ extension ImagePicker: PHPickerViewControllerDelegate, UIAdaptivePresentationCon
                 request.reject("load_failed", error?.localizedDescription ?? "The picture could not be read", error)
                 return
             }
-            let destination = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jpg")
+            // loadFileRepresentation(forTypeIdentifier:) deletes its file when this handler returns.
+            let destination = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).appendingPathExtension(url.pathExtension)
             do {
-                try ImageDownscale.writeJPEG(from: url, to: destination, maxPixel: request.maxPixel)
+                try FileManager.default.copyItem(at: url, to: destination)
                 request.resolve(destination.absoluteString)
             } catch {
-                request.reject("write_failed", error.localizedDescription, error)
+                request.reject("copy_failed", error.localizedDescription, error)
             }
         }
     }

@@ -2,7 +2,7 @@
 import BackgroundPickScreen, { pickerLayout } from "@/app/background-pick";
 import { photosPickerAvailable, setBackgroundFromPhotos, setBackgroundFromUrl } from "@/services/customBackground";
 import React from "react";
-import { Alert, FlatList } from "react-native";
+import { Alert, Dimensions, FlatList } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
 const mockBack = jest.fn();
@@ -126,6 +126,18 @@ describe("BackgroundPickScreen", () => {
     const tree = render();
 
     expect(photos()).toBeUndefined();
+    act(() => tree.unmount());
+  });
+
+  it("keeps five screens of tiles mounted and renders one screen of rows at a time", () => {
+    const tree = render();
+    const list = tree.root.findByType(FlatList).props;
+    const { width, height } = Dimensions.get("window");
+    const rows = Math.ceil(height / (pickerLayout(width, height, 32).tileHeight + 8));
+
+    expect(list.windowSize).toBe(5);
+    expect(list.initialNumToRender).toBe(rows);
+    expect(list.maxToRenderPerBatch).toBe(rows);
     act(() => tree.unmount());
   });
 

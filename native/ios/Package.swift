@@ -71,17 +71,17 @@ let package = Package(
             path: "Tests/TomoSubtitleSearchTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
-        // The photo picker's JPEG writer. Its one ImageIO-only file; the picker around it needs UIKit.
+        // The JPEG writer alone; the module file beside it needs React.
         .target(
-            name: "TomoImagePicker",
-            path: "ImagePicker",
-            sources: ["ImageDownscale.swift"],
+            name: "TomoImageWriter",
+            path: "ImageWriter",
+            sources: ["JPEGWriter.swift"],
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         .testTarget(
-            name: "TomoImagePickerTests",
-            dependencies: ["TomoImagePicker"],
-            path: "Tests/TomoImagePickerTests",
+            name: "TomoImageWriterTests",
+            dependencies: ["TomoImageWriter"],
+            path: "Tests/TomoImageWriterTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
         // The book reader's page renderer (plugins/withBookRenderer.js copies the same

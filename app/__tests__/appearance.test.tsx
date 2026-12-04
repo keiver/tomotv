@@ -4,6 +4,7 @@
  */
 import AppearanceScreen from "@/app/appearance";
 import { CardSizeSection } from "@/components/settings/CardSizeSection";
+import { DurationSlider } from "@/components/settings/DurationSlider";
 import { DEFAULT_CARD_THEME } from "@/services/cardTheme";
 import { deleteTheme } from "@/services/themeLibrary";
 import { getUiPreferences, updateUiPreferences } from "@/services/uiPreferences";
@@ -20,6 +21,7 @@ jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => mo
 jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => null }));
 jest.mock("@/components/settings/SectionFooter", () => ({ SectionFooter: ({ children }: { children: React.ReactNode }) => children }));
 jest.mock("@/components/settings/CardSizeSection", () => ({ CardSizeSection: () => null }));
+jest.mock("@/components/settings/DurationSlider", () => ({ DurationSlider: () => null }));
 jest.mock("@/hooks/useSavedThemes", () => ({ useSavedThemes: () => ({ themes: [{ id: "t1", name: "Sea", accent: "#12CBC4" }], pending: [], status: "ready" }) }));
 jest.mock("@/services/themeLibrary", () => ({ deleteTheme: jest.fn(async () => undefined), themeSaveInFlight: () => false }));
 jest.mock("@/utils/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
@@ -42,7 +44,20 @@ const seaRow = (tree: TestRenderer.ReactTestRenderer) => cells(tree).filter((nod
 describe("Appearance", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork", cardBadges: true });
+    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork", customBackgroundBlur: 0, cardBadges: true });
+  });
+
+  it("offers the blur strengths under the Picture row only while a picture is the background, and sets the one chosen", () => {
+    const tree = render();
+    expect(tree.root.findAllByType(DurationSlider)).toHaveLength(0);
+    act(() => updateUiPreferences({ background: "custom" }));
+    const blur = () => tree.root.findByType(DurationSlider).props;
+    expect(blur().options.map((option: { label: string }) => option.label)).toEqual(["Off", "Light", "Medium", "Strong"]);
+    expect(blur().selected).toBe(0);
+    act(() => blur().onSelect(2));
+    expect(getUiPreferences().customBackgroundBlur).toBe(2);
+    expect(blur().selected).toBe(2);
+    act(() => tree.unmount());
   });
 
   it("turns the card badges off and on from the Show badges row", () => {

@@ -2,7 +2,7 @@
 
 const { withNativeModuleFiles } = require("./nativeModuleFiles");
 
-const MODULE_FILES = ["ImagePicker.swift", "ImagePicker.m", "ImageDownscale.swift"];
+const MODULE_FILES = ["ImagePicker.swift", "ImagePicker.m"];
 
 function withImagePicker(config) {
   return withNativeModuleFiles(config, "ImagePicker", MODULE_FILES);

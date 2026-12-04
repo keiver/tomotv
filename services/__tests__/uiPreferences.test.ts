@@ -13,6 +13,7 @@ describe("uiPreferences", () => {
       cardTheme: { id: "gold", name: "", accent: "#FFC312" },
       background: "artwork",
       customBackground: null,
+      customBackgroundBlur: 0,
       showLyrics: true,
       findLyrics: true,
       listenForLyrics: true,
@@ -54,6 +55,13 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ customBackground: "../secret.jpg" }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ customBackground: "picture.png" }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ customBackground: 7 }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads the picture's blur as one of its four strengths, and falls back on sharp otherwise", () => {
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: 3 }))).toEqual({ ...DEFAULT_UI_PREFERENCES, customBackgroundBlur: 3 });
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: 4 }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: 1.5 }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: "2" }))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
   it("reads the card badges switch as on or off, and falls back on on otherwise", () => {

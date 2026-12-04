@@ -25,7 +25,8 @@ Tomo's own native modules. Each one is a folder here, copied into the generated 
 - `MacKeyCommands`: the Mac's hardware keys and double click; `plugins/withMacKeyCommands.js` also installs its root view controller.
 - `FileAttributes`: the do-not-back-up flag on downloads.
 - `RemoteTouch`: two touches on the Apple TV remote's surface.
-- `ImagePicker`: the system photo picker for one image, written out as a JPEG (iPhone, iPad, Mac).
+- `ImagePicker`: the system photo picker for one image (iPhone, iPad, Mac).
+- `ImageWriter`: an image file rewritten as a JPEG at a given size and blur.
 - `AudioQueuePlayer`, `BookRenderer`, `LyricsListener`, `SubtitleSearch`, `TunerGroups`, `TopShelf`, `TopShelfReload`: each its own feature, named by its folder.
 
 Swift tests live in `native/ios/Tests/`, built through `native/ios/Package.swift`.
