@@ -20,6 +20,7 @@ describe("uiPreferences", () => {
       saveSubtitles: true,
       autoSkip: { intro: false, recap: false, preview: false, commercial: true },
       cardSize: 1,
+      cardBadges: true,
       photoFit: "whole",
     });
     expect(getUiPreferences().devicePosters).toBe(true);
@@ -41,6 +42,12 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ cardSize: 0.5 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardSize: 9 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardSize: "1.5" }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads the card badges switch as on or off, and falls back on on otherwise", () => {
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: false }))).toEqual({ ...DEFAULT_UI_PREFERENCES, cardBadges: false });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: "no" }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({}))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
   it("reads how a photo rests as whole or fill, and falls back on whole otherwise", () => {

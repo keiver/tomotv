@@ -30,7 +30,7 @@ export default function AppearanceScreen() {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const router = useRouter();
-  const { cardTheme, background } = useUiPreferences();
+  const { cardTheme, background, cardBadges } = useUiPreferences();
   const { isConnected } = useAuth();
   const saved = useSavedThemes();
   // Saved themes live on the account: signed out there is nothing to list and nowhere to save a new one.
@@ -127,6 +127,22 @@ export default function AppearanceScreen() {
           </View>
 
           <CardSizeSection />
+
+          <View style={settingsStyles.sectionHeader}>
+            <Text style={settingsStyles.sectionHeaderText}>{t("appearance.cardBadgesHeader")}</Text>
+          </View>
+          <View style={settingsStyles.section}>
+            <ListRow
+              icon="pricetag-outline"
+              title={t("appearance.cardBadges")}
+              subtitle={t("appearance.cardBadgesHint")}
+              trailingIcon={cardBadges ? tick : undefined}
+              onPress={() => updateUiPreferences({ cardBadges: !cardBadges })}
+              accessibilityState={{ checked: cardBadges }}
+              isFirst
+              isLast
+            />
+          </View>
         </View>
       </ScrollView>
     </View>

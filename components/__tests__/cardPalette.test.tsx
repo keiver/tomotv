@@ -36,6 +36,7 @@ import { COLORS } from "@/constants/colors";
 import { CardPaletteOverride } from "@/hooks/useCardPalette";
 import { cardPalette, isLowContrast } from "@/services/cardTheme";
 import { __setLocaleForTests } from "@/services/i18n";
+import { updateUiPreferences } from "@/services/uiPreferences";
 import type { JellyfinItem, JellyfinVideoItem } from "@/types/jellyfin";
 
 const ACCENT = "#1A237E";
@@ -110,6 +111,20 @@ describe("card palette", () => {
     expect(notch.findAll((n) => typeof n.type === "string" && n.props.children === "3").map((n) => StyleSheet.flatten(n.props.style).color)).toEqual([COLORS.TEXT_PRIMARY]);
     expect(tree.root.findByType(CardStand).props).toMatchObject({ name: "Shows", icon: "heart" });
     act(() => tree.unmount());
+  });
+
+  it("a folder draws no count notch while card badges are off, and still reads its count to screen readers", () => {
+    updateUiPreferences({ cardBadges: false });
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(<FolderGridItem folder={folder} onPress={jest.fn()} index={0} />);
+    });
+    const notches = tree.root.findAllByType(CardCornerNotch).length;
+    const hint = tree.root.findAll((n) => n.props.accessibilityRole === "button" && typeof n.type === "string")[0].props.accessibilityHint;
+    act(() => tree.unmount());
+    updateUiPreferences({ cardBadges: true });
+    expect(notches).toBe(0);
+    expect(hint).toContain("3");
   });
 
   it.each([

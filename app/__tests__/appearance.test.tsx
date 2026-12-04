@@ -42,7 +42,19 @@ const seaRow = (tree: TestRenderer.ReactTestRenderer) => cells(tree).filter((nod
 describe("Appearance", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork" });
+    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork", cardBadges: true });
+  });
+
+  it("turns the card badges off and on from the Show badges row", () => {
+    const tree = render();
+    const row = () => tree.root.findAll((node) => node.props.title === "Show badges" && typeof node.props.onPress === "function")[0];
+    expect(row().props.accessibilityState).toEqual({ checked: true });
+    act(() => row().props.onPress());
+    expect(getUiPreferences().cardBadges).toBe(false);
+    expect(row().props.accessibilityState).toEqual({ checked: false });
+    act(() => row().props.onPress());
+    expect(getUiPreferences().cardBadges).toBe(true);
+    act(() => tree.unmount());
   });
 
   it("strips the four built-in themes ahead of the saved ones, Tomo chosen by default", () => {
