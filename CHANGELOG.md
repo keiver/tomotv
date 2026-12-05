@@ -7,9 +7,13 @@ All notable changes to Tomo TV are documented here.
 ### Added
 
 - A picture from the library or Photos as the background, with an optional blur
-- A switch per card badge kind
+  - Appearance, Background, Picture lists every poster, fanart, thumb and photo the server holds for the library. iPhone, iPad and Mac also offer the Photos picker
+  - Blur: Off, Light, Medium, Strong
+  - The picture is kept on the device as a JPEG no larger than the screen. A library picture the system removed is fetched again, one try per launch
+  - Two new native modules, `ImagePicker` and `ImageWriter`
+- A switch per card badge kind: item counts, episode and track numbers, Live TV marks
 - Continue on Home from downloads while offline
-- Downloads show watched progress and are marked watched at the end
+- Downloads show watched progress and are marked watched at the end. A folder's row counts its watched items
 - A loose download queues itself and every row below it
 - Appearance and Playback settings when signed out
 - Finder file sharing on iPhone and iPad
@@ -18,17 +22,31 @@ All notable changes to Tomo TV are documented here.
 
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
+- A rewrapped download keeps its source until the manifest naming the new file is saved, and when that save fails
+- A position held while offline is dropped once the server takes a newer one, where the next sync sent the held one over it
 - Free space on the downloads screen stays current
 - One offline toast per offline period
 - Audio artwork no longer goes missing or spins forever
 - Screens leave room for the mini player
 - Settings: NOT MEASURED hides offline, and the duplicate device language row is gone
+- Settings: one account name on two servers draws two generated faces
 
 ### Changed
 
-- Expo SDK 58 and React Native 0.88 (issue 118)
-- `react-native-video` 6.20.0
+- Expo SDK 58 and React Native 0.88 (issue 118), from SDK 57 and 0.86
+  - React 19.3.0, `react-native-reanimated` 4.7.2 (4.7.1 does not compile on Mac Catalyst), `react-native-worklets` 0.13.0, `react-native-screens` 4.30.1. The last three take patch releases
+  - `File.write()` returns a promise in expo-file-system 58: the 11 call sites use `File.writeSync()` (`@keiver/tomo-engine@1.8.2` for its one)
+  - `ios.enableSceneSupport` is gone from `app.json`: the 58 template ships the scene delegate
+  - `npx tsc --noEmit` is clean against React Native 0.88's strict TypeScript API
+  - The guard around the tabs names `/who-is-watching`, so a signed-out device with nothing downloaded opens there
+  - Mac: the key command controller subclasses `ExpoRootViewController`, and `React.framework`'s layout is repaired before signing, like `ReactNativeDependencies.framework`
+- Building needs Node 22.13 or later
+- `react-native-video` 6.20.0, from 6.19.2, with the patch ported and trimmed
 - The mini player is up to 325 points wide, from 288
+- Apple TV: the card size picker is a row of miniature cards, as on the other platforms, where it was a row of percent pills
+- A chosen pill is ringed and ticked in the theme accent, where it wore the focus tint and a green tick
+- `npm run clear -- --npm` keeps `package-lock.json` and installs from it with `npm ci`
+- App Store accessibility labels are one block per device in `scripts/appstore/accessibility.json`. The script stops on an option it does not know, and the archive never writes the file
 
 ## [2.2.16]
 
