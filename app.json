@@ -76,6 +76,7 @@
       "./plugins/withSubtitleSearch",
       "./plugins/withImagePicker",
       "./plugins/withImageWriter",
+      "./plugins/withMacTabBar",
       "@keiver/tomo-engine",
       "./plugins/withXcodeIdentity",
       [

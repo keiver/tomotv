@@ -12,6 +12,7 @@ import { useLocale } from "@/hooks/useLocale";
 import { useOfflineOpensDownloads } from "@/hooks/useOfflineOpensDownloads";
 import { useIsRecording } from "@/hooks/useRecordingStatus";
 import { shouldUnwindToTabs } from "@/utils/tabUnwind";
+import { MacTabBarHost } from "@/components/mac-tab-bar-host";
 
 const { Icon, Label, Badge } = NativeTabs.Trigger;
 
@@ -115,34 +116,36 @@ export default function TabLayout() {
   }, [rootNavigation]);
 
   return (
-    <NativeTabs key={showLiveTvTab ? "tabs-livetv" : "tabs"} {...TAB_BAR_BACKGROUND} tintColor={tabTint} disableTransparentOnScrollEdge screenListeners={{ tabPress: unwindToTabs }}>
-      <NativeTabs.Trigger name="(library)" disablePopToTop={DISABLE_TAB_RESELECT_EFFECTS} disableScrollToTop={DISABLE_TAB_RESELECT_EFFECTS}>
-        <Icon sf="house.fill" />
-        <Label>{t("tab.home")}</Label>
-        {!Platform.isTV && <Badge hidden={!recording} />}
-      </NativeTabs.Trigger>
+    <MacTabBarHost>
+      <NativeTabs key={showLiveTvTab ? "tabs-livetv" : "tabs"} {...TAB_BAR_BACKGROUND} tintColor={tabTint} disableTransparentOnScrollEdge screenListeners={{ tabPress: unwindToTabs }}>
+        <NativeTabs.Trigger name="(library)" disablePopToTop={DISABLE_TAB_RESELECT_EFFECTS} disableScrollToTop={DISABLE_TAB_RESELECT_EFFECTS}>
+          <Icon sf="house.fill" />
+          <Label>{t("tab.home")}</Label>
+          {!Platform.isTV && <Badge hidden={!recording} />}
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="livetv" hidden={!showLiveTvTab}>
-        <Icon sf="tv" />
-        <Label>{t("liveTv.title")}</Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="livetv" hidden={!showLiveTvTab}>
+          <Icon sf="tv" />
+          <Label>{t("liveTv.title")}</Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="search">
-        <Icon sf="magnifyingglass" />
-        <Label>{t("tab.search")}</Label>
-      </NativeTabs.Trigger>
+        <NativeTabs.Trigger name="search">
+          <Icon sf="magnifyingglass" />
+          <Label>{t("tab.search")}</Label>
+        </NativeTabs.Trigger>
 
-      {/* Apple gives tvOS apps no persistent local storage, so there is nothing to show there. */}
-      <NativeTabs.Trigger name="downloads" hidden={DOWNLOADS_HIDDEN}>
-        <Icon sf="arrow.down.circle.fill" />
-        <Label>{t("tab.downloads")}</Label>
-      </NativeTabs.Trigger>
+        {/* Apple gives tvOS apps no persistent local storage, so there is nothing to show there. */}
+        <NativeTabs.Trigger name="downloads" hidden={DOWNLOADS_HIDDEN}>
+          <Icon sf="arrow.down.circle.fill" />
+          <Label>{t("tab.downloads")}</Label>
+        </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="settings">
-        <Icon sf="gearshape.fill" />
-        <Label>{t("tab.settings")}</Label>
-        {!Platform.isTV && <Badge hidden={!inGroup} />}
-      </NativeTabs.Trigger>
-    </NativeTabs>
+        <NativeTabs.Trigger name="settings">
+          <Icon sf="gearshape.fill" />
+          <Label>{t("tab.settings")}</Label>
+          {!Platform.isTV && <Badge hidden={!inGroup} />}
+        </NativeTabs.Trigger>
+      </NativeTabs>
+    </MacTabBarHost>
   );
 }

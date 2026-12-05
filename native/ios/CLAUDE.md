@@ -23,6 +23,7 @@ Tomo's own native modules. Each one is a folder here, copied into the generated 
 - `NetworkInfo`: the device's own IPv4 address and netmask.
 - `DeviceEnvironment`: which kind of host the app runs on.
 - `MacKeyCommands`: the Mac's hardware keys and double click; `plugins/withMacKeyCommands.js` also installs its root view controller.
+- `MacTabBar`: records the Catalyst tabs' window toolbar and releases that exact toolbar when the host is torn down.
 - `FileAttributes`: the do-not-back-up flag on downloads.
 - `RemoteTouch`: two touches on the Apple TV remote's surface.
 - `ImagePicker`: the system photo picker for one image (iPhone, iPad, Mac).

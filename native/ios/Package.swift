@@ -14,6 +14,18 @@ let package = Package(
         .package(name: "TomoEngine", path: "../../packages/tomo-engine"),
     ],
     targets: [
+        .target(
+            name: "TomoMacTabBar",
+            path: "MacTabBar",
+            exclude: ["MacTabBar.swift", "MacTabBar.m"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "TomoMacTabBarTests",
+            dependencies: ["TomoMacTabBar"],
+            path: "Tests/TomoMacTabBarTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         // A Jellyfin M3U tuner's groups and channel ids (plugins/withTunerGroups.js copies the
         // same files into the app), over the engine's playlist loader.
         .target(
