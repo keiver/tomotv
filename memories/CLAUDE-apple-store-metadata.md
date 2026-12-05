@@ -108,6 +108,45 @@ Tomo TV ships no media, channels, playlists or guides. It plays what your Jellyf
 Tomo TV is a free, open-source, independent client for Jellyfin and is not affiliated with or endorsed by the Jellyfin project. Jellyfin is a trademark of its respective owner.
 ```
 
+### What's New (2.2.17), macOS (689 / 4000)
+
+```text
+- Use a picture as the background: any poster or photo from your library, or one from Photos, with an optional blur
+- Choose which badges cards show: item counts, episode and track numbers, Live TV marks
+- Offline, Home shows a Continue row from your downloads
+- Downloads show how far you watched, and are marked watched when you finish them
+- A download outside a folder plays on through the downloads below it
+- Appearance and Playback settings are available before you sign in
+- Downloaded videos always play from your device and keep your subtitle choice
+- Some downloaded videos that showed no picture now show it
+- Artwork in the audio player no longer goes missing or loads forever
+```
+
+### What's New (2.2.17), iOS (741 / 4000)
+
+```text
+- Use a picture as the background: any poster or photo from your library, or one from Photos, with an optional blur
+- Choose which badges cards show: item counts, episode and track numbers, Live TV marks
+- Offline, Home shows a Continue row from your downloads
+- Downloads show how far you watched, and are marked watched when you finish them
+- A download outside a folder plays on through the downloads below it
+- Finder file sharing: copy your downloads to a Mac
+- Appearance and Playback settings are available before you sign in
+- Downloaded videos always play from your device and keep your subtitle choice
+- Some downloaded videos that showed no picture now show it
+- Artwork in the audio player no longer goes missing or loads forever
+```
+
+### What's New (2.2.17), tvOS (382 / 4000)
+
+```text
+- Use a picture as the background: any poster or photo from your library, with an optional blur
+- Choose which badges cards show: item counts, episode and track numbers, Live TV marks
+- Appearance: choose the card size from a row of small cards
+- Appearance and Playback settings are available before you sign in
+- Artwork in the audio player no longer goes missing or loads forever
+```
+
 ### What's New (2.2.16), macOS (303 / 4000)
 
 ```text
@@ -662,6 +701,45 @@ Tomo TV enthält keine Medien, Kanäle, Wiedergabelisten oder Fernsehprogramme. 
 Tomo TV ist ein kostenloser, quelloffener und unabhängiger Client für Jellyfin und steht in keiner Verbindung zum Jellyfin-Projekt und wird von ihm nicht unterstützt. Jellyfin ist eine Marke des jeweiligen Inhabers.
 ```
 
+#### What's New (2.2.17), macOS (825 / 4000 chars)
+
+```text
+- Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek oder eines aus Fotos, auf Wunsch mit Unschärfe
+- Wähle, welche Markierungen Karten zeigen: Anzahl im Ordner, Folgen- und Titelnummern, Live-TV-Markierungen
+- Offline zeigt Start die Reihe „Weiterschauen“ mit deinen Downloads
+- Downloads zeigen, wie weit du geschaut hast, und gelten als gesehen, sobald du sie zu Ende geschaut hast
+- Ein Download außerhalb eines Ordners spielt danach die Downloads unter ihm ab
+- Die Einstellungen „Darstellung“ und „Wiedergabe“ stehen schon vor der Anmeldung bereit
+- Heruntergeladene Videos werden immer von deinem Gerät abgespielt und behalten deine Untertitelauswahl
+- Einige heruntergeladene Videos, die kein Bild zeigten, zeigen es jetzt
+- Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos
+```
+
+#### What's New (2.2.17), iOS (887 / 4000 chars)
+
+```text
+- Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek oder eines aus Fotos, auf Wunsch mit Unschärfe
+- Wähle, welche Markierungen Karten zeigen: Anzahl im Ordner, Folgen- und Titelnummern, Live-TV-Markierungen
+- Offline zeigt Start die Reihe „Weiterschauen“ mit deinen Downloads
+- Downloads zeigen, wie weit du geschaut hast, und gelten als gesehen, sobald du sie zu Ende geschaut hast
+- Ein Download außerhalb eines Ordners spielt danach die Downloads unter ihm ab
+- Finder-Dateifreigabe: Kopiere deine Downloads auf einen Mac
+- Die Einstellungen „Darstellung“ und „Wiedergabe“ stehen schon vor der Anmeldung bereit
+- Heruntergeladene Videos werden immer von deinem Gerät abgespielt und behalten deine Untertitelauswahl
+- Einige heruntergeladene Videos, die kein Bild zeigten, zeigen es jetzt
+- Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos
+```
+
+#### What's New (2.2.17), tvOS (439 / 4000 chars)
+
+```text
+- Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek, auf Wunsch mit Unschärfe
+- Wähle, welche Markierungen Karten zeigen: Anzahl im Ordner, Folgen- und Titelnummern, Live-TV-Markierungen
+- Darstellung: Wähle die Kartengröße aus einer Reihe kleiner Karten
+- Die Einstellungen „Darstellung“ und „Wiedergabe“ stehen schon vor der Anmeldung bereit
+- Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos
+```
+
 #### What's New (2.2.16), macOS (387 / 4000)
 
 ```text
@@ -1194,6 +1272,45 @@ Tomo TV ne fournit aucun média, chaîne, liste de lecture ni guide. L'app lit c
 Tomo TV est un client gratuit, open source et indépendant pour Jellyfin; il n'est ni affilié au projet Jellyfin ni approuvé par lui. Jellyfin est une marque de son détenteur respectif.
 ```
 
+#### What's New (2.2.17), macOS (864 / 4000 chars)
+
+```text
+- Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, ou une image de Photos, avec un flou facultatif
+- Choisissez les repères affichés sur les cartes : nombre d'éléments, numéros d'épisode et de piste, repères de la TV en direct
+- Hors ligne, l'accueil affiche une rangée Reprendre avec vos téléchargements
+- Les téléchargements indiquent où vous en êtes et sont marqués comme vus une fois terminés
+- Un téléchargement hors d'un dossier enchaîne sur les téléchargements situés en dessous
+- Les réglages Apparence et Lecture sont disponibles avant la connexion
+- Les vidéos téléchargées sont toujours lues depuis votre appareil et conservent votre choix de sous-titres
+- Certaines vidéos téléchargées qui n'affichaient pas d'image l'affichent désormais
+- Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin
+```
+
+#### What's New (2.2.17), iOS (936 / 4000 chars)
+
+```text
+- Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, ou une image de Photos, avec un flou facultatif
+- Choisissez les repères affichés sur les cartes : nombre d'éléments, numéros d'épisode et de piste, repères de la TV en direct
+- Hors ligne, l'accueil affiche une rangée Reprendre avec vos téléchargements
+- Les téléchargements indiquent où vous en êtes et sont marqués comme vus une fois terminés
+- Un téléchargement hors d'un dossier enchaîne sur les téléchargements situés en dessous
+- Partage de fichiers du Finder : copiez vos téléchargements sur un Mac
+- Les réglages Apparence et Lecture sont disponibles avant la connexion
+- Les vidéos téléchargées sont toujours lues depuis votre appareil et conservent votre choix de sous-titres
+- Certaines vidéos téléchargées qui n'affichaient pas d'image l'affichent désormais
+- Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin
+```
+
+#### What's New (2.2.17), tvOS (470 / 4000 chars)
+
+```text
+- Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, avec un flou facultatif
+- Choisissez les repères affichés sur les cartes : nombre d'éléments, numéros d'épisode et de piste, repères de la TV en direct
+- Apparence : choisissez la taille des cartes parmi une rangée de petites cartes
+- Les réglages Apparence et Lecture sont disponibles avant la connexion
+- Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin
+```
+
 #### What's New (2.2.16), macOS (381 / 4000)
 
 ```text
@@ -1724,6 +1841,45 @@ Sin analítica, sin rastreo, sin anuncios, sin cuenta con nosotros. Tus credenci
 Tomo TV no incluye contenido, canales, listas de reproducción ni guías. Reproduce lo que ofrecen tu servidor Jellyfin y las fuentes que añades. Tú eres responsable de tener derecho a usarlos.
 
 Tomo TV es un cliente gratuito, de código abierto e independiente para Jellyfin, y no está afiliado al proyecto Jellyfin ni respaldado por él. Jellyfin es una marca de su titular correspondiente.
+```
+
+#### What's New (2.2.17), macOS (807 / 4000 chars)
+
+```text
+- Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, o una de Fotos, con desenfoque opcional
+- Elige qué marcas muestran las tarjetas: número de elementos, números de episodio y de pista, marcas de televisión en vivo
+- Sin conexión, Inicio muestra una fila Seguir viendo con tus descargas
+- Las descargas muestran hasta dónde viste y se marcan como vistas cuando las terminas
+- Una descarga fuera de una carpeta sigue con las descargas que tiene debajo
+- Los ajustes de Apariencia y Reproductor están disponibles antes de iniciar sesión
+- Los videos descargados se reproducen siempre desde tu dispositivo y conservan tu elección de subtítulos
+- Algunos videos descargados que no mostraban imagen ahora la muestran
+- Las carátulas del reproductor de audio ya no faltan ni se quedan cargando
+```
+
+#### What's New (2.2.17), iOS (872 / 4000 chars)
+
+```text
+- Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, o una de Fotos, con desenfoque opcional
+- Elige qué marcas muestran las tarjetas: número de elementos, números de episodio y de pista, marcas de televisión en vivo
+- Sin conexión, Inicio muestra una fila Seguir viendo con tus descargas
+- Las descargas muestran hasta dónde viste y se marcan como vistas cuando las terminas
+- Una descarga fuera de una carpeta sigue con las descargas que tiene debajo
+- Compartir archivos con el Finder: copia tus descargas a un Mac
+- Los ajustes de Apariencia y Reproductor están disponibles antes de iniciar sesión
+- Los videos descargados se reproducen siempre desde tu dispositivo y conservan tu elección de subtítulos
+- Algunos videos descargados que no mostraban imagen ahora la muestran
+- Las carátulas del reproductor de audio ya no faltan ni se quedan cargando
+```
+
+#### What's New (2.2.17), tvOS (457 / 4000 chars)
+
+```text
+- Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, con desenfoque opcional
+- Elige qué marcas muestran las tarjetas: número de elementos, números de episodio y de pista, marcas de televisión en vivo
+- Apariencia: elige el tamaño de las tarjetas en una fila de tarjetas pequeñas
+- Los ajustes de Apariencia y Reproductor están disponibles antes de iniciar sesión
+- Las carátulas del reproductor de audio ya no faltan ni se quedan cargando
 ```
 
 #### What's New (2.2.16), macOS (375 / 4000)
