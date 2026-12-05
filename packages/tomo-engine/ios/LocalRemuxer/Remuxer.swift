@@ -200,6 +200,8 @@ final class RemuxSession {
     /// the producer would stay throttled and freshly written segments would be
     /// pruned the instant they landed.
     var lastRequestedSegment = 0
+    /// The segment each track was asked for most recently, by rendition prefix (under stateLock).
+    var newestRequest: [String: Int] = [:]
     /// Set by the first primary, audio or rung request; until then the playhead is the start offset's segment.
     var firstMediaRequestSeen = false
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
@@ -232,6 +234,8 @@ final class RemuxSession {
     /// concurrently). The producer refuses to throttle while one of these sits
     /// inside its production window.
     var activeWaiters: [Int: Int] = [:]
+    /// The same waiting requests, counted by track (rendition prefix) and then by segment (under stateLock).
+    var trackWaiters: [String: [Int: Int]] = [:]
     var cancelled = false
     var failed = false
     /// True while the pipeline is retrying a failed input read. Segment waiters

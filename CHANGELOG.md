@@ -20,6 +20,7 @@ All notable changes to Tomo TV are documented here.
 
 ### Fixed
 
+- A jump in a video the engine re-encodes plays on, where a jump made while the player still waited on an earlier segment left the engine restarting between the two and the picture stopped (`@keiver/tomo-engine@1.8.2`)
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
 - A rewrapped download keeps its source until the manifest naming the new file is saved, and when that save fails
