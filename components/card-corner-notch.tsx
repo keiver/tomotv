@@ -39,7 +39,7 @@ export function notchMetrics(zoom: number, live: boolean) {
     fontSize: (live ? STAND_NAME_TEXT.fontSize - 1 : STAND_NAME_TEXT.fontSize) * zoom,
     letterSpacing: STAND_NAME_TEXT.letterSpacing * zoom,
     iconSize: STAND_NAME_TEXT.fontSize * zoom,
-    // The cap: a drop shadow onto the art. The anchor has no fill, so the shadow follows the notch's drawn shape.
+    // The cap: a drop shadow onto the art, from the unfilled anchor on TV and from the filled body elsewhere.
     shadow: { shadowColor: "#000", shadowOpacity: 0.5, shadowRadius: 4 * zoom, shadowOffset: { width: 1.5 * zoom, height: 2.5 * zoom } },
   };
 }
@@ -62,9 +62,9 @@ export function CardCornerNotch({ segments, tone = "plain", focused = false }: C
     </View>
   );
   return (
-    <View style={[styles.anchor, metrics.shadow]} shouldRasterizeIOS={IS_TV} pointerEvents="none" testID="card-corner-notch">
+    <View style={[styles.anchor, IS_TV && metrics.shadow]} shouldRasterizeIOS={IS_TV} pointerEvents="none" testID="card-corner-notch">
       <View style={styles.row}>
-        <View style={[styles.body, metrics.body, { backgroundColor: fill }]} testID="card-corner-notch-body">
+        <View style={[styles.body, metrics.body, !IS_TV && metrics.shadow, { backgroundColor: fill }]} testID="card-corner-notch-body">
           {segments.map(({ icon, label }, index) => (
             // Index keys: the array is rebuilt whole on every render and never reordered.
             <View key={index} style={[styles.segment, { gap: metrics.segmentGap }]}>

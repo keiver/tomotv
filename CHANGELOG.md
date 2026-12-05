@@ -24,6 +24,7 @@ All notable changes to Tomo TV are documented here.
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
 - A rewrapped download keeps its source until the manifest naming the new file is saved, and when that save fails
+- iPhone, iPad and Mac: a card's corner notch casts its shadow from its filled body, so the shadow is no longer traced from the notch's pixels
 - A position held while offline is dropped once the server takes a newer one, where the next sync sent the held one over it
 - Free space on the downloads screen stays current
 - One offline toast per offline period

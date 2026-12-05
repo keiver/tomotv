@@ -105,10 +105,12 @@ describe("card base and corner notch on TV", () => {
     act(() => live.unmount());
   });
 
-  it("on TV the corner notch is rasterized", () => {
+  it("on TV the corner notch is rasterized and its unfilled outer view casts the shadow", () => {
     const tree = mount(<CardCornerNotch segments={[{ label: "S01E05" }]} />);
     const anchor = tree.root.findAll((n) => n.props.testID === "card-corner-notch" && typeof n.type === "string")[0];
     expect(anchor.props.shouldRasterizeIOS).toBe(true);
+    expect(StyleSheet.flatten(anchor.props.style)).toMatchObject({ shadowOpacity: 0.5 });
+    expect(StyleSheet.flatten(tree.root.findByProps({ testID: "card-corner-notch-body" }).props.style).shadowOpacity).toBeUndefined();
     act(() => tree.unmount());
   });
 
