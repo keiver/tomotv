@@ -9,6 +9,8 @@ const THUMB = 26;
 const TRACK_H = 6;
 const DETENT = 4;
 const LABEL_SLOT = 48;
+/** The room a label takes on its one line, centred on its detent and free to overhang the slot. */
+const LABEL_WIDTH = 96;
 const SNAP_MS = 120;
 /** Covers the label row under the track, so the whole band scrubs. */
 const HIT_BELOW = 34;
@@ -134,7 +136,9 @@ export function DurationSlider<V extends number>({ options, selected, onSelect, 
         <View style={styles.labels} pointerEvents="none">
           {options.map((option, index) => (
             <View key={option.value} style={styles.labelSlot}>
-              <Text style={[styles.label, index === liveIndex && [styles.labelSelected, themed.labelSelected]]}>{option.label}</Text>
+              <Text style={[styles.label, index === liveIndex && [styles.labelSelected, themed.labelSelected]]} numberOfLines={1}>
+                {option.label}
+              </Text>
             </View>
           ))}
         </View>
@@ -197,6 +201,8 @@ const styles = StyleSheet.create({
     alignItems: "center",
   },
   label: {
+    width: LABEL_WIDTH,
+    textAlign: "center",
     fontSize: 13,
     fontWeight: "500",
     color: COLORS.TEXT_TERTIARY,
