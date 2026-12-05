@@ -2,7 +2,7 @@ import { FocusableButton } from "@/components/FocusableButton";
 import { GlassSurface } from "@/components/glass-surface";
 import { INFO_PILL_RADIUS, PageViewer, pageViewerStyles, type PageViewerHandle } from "@/components/page-viewer";
 import { COLORS } from "@/constants/colors";
-import { closeBook, isBookRendererAvailable, openBook, relayoutBook, renderPage, type BookLayout, type OpenedBook } from "@/services/bookRenderer";
+import { closeBook, isBookRendererAvailable, openBook, relayoutBook, renderPage, type BookLayout, type BookPosition, type OpenedBook } from "@/services/bookRenderer";
 import { ensureBookFile } from "@/services/books/file";
 import { bookKind } from "@/services/books/kinds";
 import { ReadingProgress, pageForTicks } from "@/services/books/progress";
@@ -51,8 +51,13 @@ export default function BookReaderScreen() {
   const [fontStep, setFontStep] = useState(DEFAULT_FONT_STEP);
   const [error, setError] = useState<string | null>(null);
   const [relaying, setRelaying] = useState(false);
+  const [position, setPosition] = useState<BookPosition>();
 
   const viewerRef = useRef<PageViewerHandle>(null);
+  const positionRef = useRef<BookPosition | undefined>(undefined);
+  const currentPageRef = useRef(0);
+  const applyingLandingRef = useRef(false);
+  const fontStepRef = useRef(DEFAULT_FONT_STEP);
   const bookRef = useRef<OpenedBook | null>(null);
   const progressRef = useRef<ReadingProgress | null>(null);
   const zoomRef = useRef(1);
@@ -160,6 +165,9 @@ export default function BookReaderScreen() {
         bookRef.current = opened;
         progressRef.current = new ReadingProgress(item.Id, opened.kind);
         const resume = pageForTicks(opened.kind, item.UserData?.PlaybackPositionTicks, opened.pages);
+        currentPageRef.current = resume;
+        positionRef.current = opened.positions?.[resume];
+        setPosition(positionRef.current);
         setPages(opened.pages);
         setStartIndex(resume);
         setIndex(resume);
@@ -191,6 +199,12 @@ export default function BookReaderScreen() {
 
   const handleIndexChange = useCallback(
     (next: number) => {
+      // goTo also announces its page. A repagination landing is the same passage,
+      // so it must not replace its anchor or write a new reading-progress event.
+      if (applyingLandingRef.current) return;
+      currentPageRef.current = next;
+      positionRef.current = bookRef.current?.positions?.[next];
+      setPosition(positionRef.current);
       setIndex(next);
       const total = bookRef.current?.pages ?? 0;
       progressRef.current?.note(next, total);
@@ -208,30 +222,36 @@ export default function BookReaderScreen() {
     [render, index],
   );
 
-  // Text books: a new font size or viewport repaginates, one at a time. Native reads the page index
-  // against its current layout, so a queued relayout starts from the page the previous one landed on.
+  // Text books repaginate one at a time, always around the last real page turn's text anchor.
   const relayoutQueueRef = useRef<Promise<void>>(Promise.resolve());
   const queuedRelayoutsRef = useRef(0);
-  const landedPageRef = useRef<number | null>(null);
   const [landing, setLanding] = useState<{ page: number; id: number } | null>(null);
   const landingIdRef = useRef(0);
   useEffect(() => {
-    if (landing) viewerRef.current?.goTo(landing.page, 1, "fade");
+    if (!landing) return;
+    applyingLandingRef.current = true;
+    try {
+      viewerRef.current?.goTo(landing.page, 1, "fade");
+    } finally {
+      applyingLandingRef.current = false;
+    }
   }, [landing]);
   const relayout = useCallback(
     (next: BookLayout) => {
       queuedRelayoutsRef.current += 1;
+      setRelaying(true);
       const run = async () => {
         try {
           const opened = bookRef.current;
           if (!opened || opened.kind !== "text") return;
-          setRelaying(true);
-          const current = landedPageRef.current ?? viewerRef.current?.index() ?? 0;
-          const result = await relayoutBook(opened.token, current, next);
+          const result = await relayoutBook(opened.token, currentPageRef.current, next, positionRef.current);
           // The screen can close while native repaginates; landing now would resurrect the book.
           if (bookRef.current?.token !== opened.token) return;
-          landedPageRef.current = result.page;
-          bookRef.current = { ...opened, pages: result.pages };
+          currentPageRef.current = result.page;
+          // The returned position is the retained anchor, not the new page's beginning.
+          positionRef.current = result.position ?? positionRef.current;
+          setPosition(positionRef.current);
+          bookRef.current = { ...opened, pages: result.pages, positions: result.positions };
           generationRef.current += 1;
           setBook(bookRef.current);
           setUris({});
@@ -239,14 +259,12 @@ export default function BookReaderScreen() {
           setIndex(result.page);
           // The viewer bounds a step by the page count it last rendered: the landing waits for that render.
           setLanding({ page: result.page, id: landingIdRef.current++ });
-          progressRef.current?.start(result.page, result.pages);
           prerender(result.page, result.pages);
         } catch (err) {
           logger.warn("Book relayout failed", err, { service: "BookReader" });
         } finally {
           queuedRelayoutsRef.current -= 1;
           if (queuedRelayoutsRef.current === 0) {
-            landedPageRef.current = null;
             setRelaying(false);
           }
         }
@@ -259,19 +277,21 @@ export default function BookReaderScreen() {
 
   const stepFont = useCallback(
     (delta: 1 | -1) => {
-      const next = Math.min(Math.max(fontStep + delta, 0), FONT_SIZES.length - 1);
-      if (next === fontStep) return;
+      const next = Math.min(Math.max(fontStepRef.current + delta, 0), FONT_SIZES.length - 1);
+      if (next === fontStepRef.current) return;
+      fontStepRef.current = next;
       setFontStep(next);
       void relayout({ ...layoutRef.current, fontSize: FONT_SIZES[next] });
     },
-    [fontStep, relayout],
+    [relayout],
   );
 
   const cycleFont = useCallback(() => {
-    const next = (fontStep + 1) % FONT_SIZES.length;
+    const next = (fontStepRef.current + 1) % FONT_SIZES.length;
+    fontStepRef.current = next;
     setFontStep(next);
     void relayout({ ...layoutRef.current, fontSize: FONT_SIZES[next] });
-  }, [fontStep, relayout]);
+  }, [relayout]);
 
   // Rotation: a text book keeps its font at the new page size; a fixed book rasterises again.
   const lastViewport = useRef({ width: viewportWidth, height: viewportHeight });
@@ -349,7 +369,11 @@ export default function BookReaderScreen() {
         {title}
       </Text>
       <Text style={pageViewerStyles.infoCounter}>
-        {index + 1} / {pages}
+        {isText && position
+          ? t("reader.chapterProgress")
+              .replace("{chapter}", String(position.chapter + 1))
+              .replace("{percent}", String(Math.round(position.progress * 100)))
+          : `${index + 1} / ${pages}`}
       </Text>
     </GlassSurface>
   );
@@ -373,6 +397,9 @@ export default function BookReaderScreen() {
           : []
       }
       holdChrome={relaying}
+      navigationDisabled={relaying}
+      showActionLabels
+      showPageControls
       edgeTapFraction={EDGE_TAP_FRACTION}
       triggerLabel={t("reader.bookActions")}
       overlay={overlay}
