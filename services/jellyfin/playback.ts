@@ -183,11 +183,11 @@ export async function updateUserItemData(itemId: string, data: { PlaybackPositio
 }
 
 /**
- * Fetch the server-side resume list (items with a saved playback position) for the
- * Continue Watching row. Non-critical display data: never throws. Returns null on
+ * Fetch the server-side resume list (items with a saved playback position) of the given
+ * media types for a home row. Non-critical display data: never throws. Returns null on
  * failure so callers can tell a transient error from a genuinely empty list.
  */
-export async function fetchResumeItems(limit = 20): Promise<JellyfinVideoItem[] | null> {
+export async function fetchResumeItems(limit = 20, mediaTypes = "Video,Audio"): Promise<JellyfinVideoItem[] | null> {
   const config = await getConfig();
 
   if (!config.server || !config.apiKey || !config.userId) {
@@ -196,16 +196,16 @@ export async function fetchResumeItems(limit = 20): Promise<JellyfinVideoItem[] 
 
   const query = new URLSearchParams({
     Limit: String(limit),
-    // ParentId is Fields-gated (like in the browse queries) — the CW binge queue
+    // ParentId is Fields-gated (like in the browse queries): the CW binge queue
     // builds from SeriesId ?? ParentId, so without it no queue ever forms.
     Fields: "Path,MediaStreams,ImageTags,PrimaryImageAspectRatio,ParentId",
     EnableUserData: "true",
-    MediaTypes: "Video,Audio",
+    MediaTypes: mediaTypes,
   });
 
   // Cached (short TTL) and invalidated on playback stop / resume clear. The fetcher THROWS on
   // failure so a transient error is never cached as an empty list; the outer catch returns null.
-  const cacheKey = `resume:${config.userId}:${limit}`;
+  const cacheKey = `resume:${config.userId}:${limit}:${mediaTypes}`;
   try {
     return await cachedRequest(
       cacheKey,

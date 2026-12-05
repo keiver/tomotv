@@ -72,6 +72,16 @@ interface ContinueWatchingRowProps {
    * cards get. It drives the poster backdrop, and that belongs to the screen, not to this row.
    */
   onItemFocus?: (video: JellyfinVideoItem, index: number) => void;
+  /** The resume list's media types. */
+  mediaTypes?: string;
+  /** Next-up cards join the resume cards. */
+  nextUp?: boolean;
+  /** The loaded cards stay undrawn. */
+  hidden?: boolean;
+  /** The first card takes focus as it mounts. */
+  claimsFocus?: boolean;
+  /** Each paint's answer: whether the row holds cards. */
+  onSettled?: (hasCards: boolean) => void;
 }
 
 /**
@@ -84,7 +94,7 @@ interface ContinueWatchingRowProps {
  * it played, so finishing an episode used to take the whole series off the row. Next-up
  * cards (services/nextUp.ts) fill that gap, ranked with the resumable ones by last play.
  */
-export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
+export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", nextUp = true, hidden = false, claimsFocus = false, onSettled }: ContinueWatchingRowProps) {
   const router = useRouter();
   const openItem = useOpenShelfItem();
   const [hasItems, setHasItems] = useState(false);
@@ -143,12 +153,13 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
       itemsRef.current = incoming;
       setItems(incoming);
       setHasItems(incoming.length > 0);
+      onSettled?.(incoming.length > 0);
       const painted = incoming.map((entry) => ({ id: entry.video.Id, container: containerKey(entry.video) }));
       const { claimIndex: target, keepAnchor } = resolveFocusAnchor(anchorRef.current, painted, settled);
       if (!keepAnchor) anchorRef.current = null;
       if (IS_TV && target !== null) claimCard(target);
     },
-    [claimCard],
+    [claimCard, onSettled],
   );
 
   // Reload each time the Library tab regains focus (e.g. after returning from the player),
@@ -173,7 +184,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
 
         // null = transient failure, which must not hide a row that was showing items;
         // only a genuinely empty resume list collapses it.
-        const resumeItems = await fetchResumeItems(20);
+        const resumeItems = await fetchResumeItems(20, mediaTypes);
         if (resumeItems === null) {
           logger.debug("CW row fetch null, keeping previous items", { service: "ContinueWatching" });
         } else {
@@ -186,6 +197,8 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
           if (local) {
             filledByServer.current = false;
             show(local, true);
+          } else {
+            onSettled?.(itemsRef.current.length > 0);
           }
           return;
         }
@@ -199,12 +212,17 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
         // stale next-up card immediately: the resume card supersedes it.
         const resumeContainers = new Set(resumeItems.map(containerKey).filter((key): key is string => !!key));
         nextUpRef.current = nextUpRef.current.filter((entry) => !resumeContainers.has(containerKey(entry.video) ?? ""));
+        if (!nextUp) {
+          nextUpRef.current = [];
+          show(byLastPlayed(merged), true);
+          return;
+        }
         show(byLastPlayed([...merged, ...nextUpRef.current]), false);
 
-        const nextUp = await resolveNextUp(resumeItems);
+        const picks = await resolveNextUp(resumeItems);
         if (superseded()) return;
 
-        nextUpRef.current = nextUp.map<ResumeItem>(({ video, playedAt }) => ({ video, progressPercent: 0, playedAt }));
+        nextUpRef.current = picks.map<ResumeItem>(({ video, playedAt }) => ({ video, progressPercent: 0, playedAt }));
         show(byLastPlayed([...merged, ...nextUpRef.current]), true);
       };
 
@@ -229,7 +247,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
         unsubscribe();
         if (reloadTimer) clearTimeout(reloadTimer);
       };
-    }, [show]),
+    }, [show, mediaTypes, nextUp, onSettled]),
   );
 
   // A press or long-press is the way out, so it marks the card the reload on the way back anchors on.
@@ -270,7 +288,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
         onPress={handlePress}
         onLongPress={handleLongPress}
         onItemFocus={handleItemFocus}
-        hasTVPreferredFocus={index === claimIndex && isScreenFocused}
+        hasTVPreferredFocus={(index === claimIndex || (claimsFocus && claimIndex === null && index === 0)) && isScreenFocused}
         index={index}
         cardHeight={cardHeight}
         fitArtwork
@@ -278,7 +296,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
         slotOrientation="landscape"
       />
     ),
-    [handlePress, handleLongPress, handleItemFocus, claimIndex, isScreenFocused],
+    [handlePress, handleLongPress, handleItemFocus, claimIndex, isScreenFocused, claimsFocus],
   );
 
   const keyExtractor = useCallback((item: ResumeItem) => item.video.Id, []);
@@ -286,7 +304,7 @@ export function ContinueWatchingRow({ onItemFocus }: ContinueWatchingRowProps) {
   // Same mapping the cards render with (square no-art fallback), see itemSlotShape.
   const slotShapeFor = useCallback((item: ResumeItem): ArtworkSlotShape => itemSlotShape(item.video.PrimaryImageAspectRatio), []);
 
-  if (!hasItems) {
+  if (!hasItems || hidden) {
     return null;
   }
 

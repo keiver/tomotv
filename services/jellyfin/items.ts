@@ -918,14 +918,14 @@ export async function fetchRecursivePhotos(parentId: string): Promise<JellyfinIt
 }
 
 /**
- * Latest additions across every library for the home tab's New shelf, via /Items/Latest.
+ * Latest additions for a home shelf, across every library or inside `parentId`, via /Items/Latest.
  * The endpoint answers a BARE BaseItemDto array (no Items/TotalRecordCount wrapper), groups
  * episodes into their Series and songs into their MusicAlbum by default, and excludes
  * Virtual (unaired) entries server-side. Non-critical display data: never throws, null on
  * failure so callers can tell a transient error from a genuinely empty list. Never cached:
  * the shelf reads it on each visit to show what the server just added.
  */
-export async function fetchLatestItems(limit = 20): Promise<JellyfinItem[] | null> {
+export async function fetchLatestItems(limit = 20, parentId?: string): Promise<JellyfinItem[] | null> {
   const config = await getConfig();
 
   if (!config.server || !config.apiKey || !config.userId) {
@@ -934,6 +934,7 @@ export async function fetchLatestItems(limit = 20): Promise<JellyfinItem[] | nul
 
   const query = new URLSearchParams({
     userId: config.userId,
+    ...(parentId ? { ParentId: parentId } : {}),
     Limit: String(limit),
     // ParentId is Fields-gated; the shelf's binge queue builds from SeriesId ?? ParentId.
     Fields: "Path,MediaStreams,Genres,ProductionYear,ParentId,ImageTags,PrimaryImageAspectRatio,RecursiveItemCount",

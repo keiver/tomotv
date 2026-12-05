@@ -49,9 +49,18 @@ export interface UiPreferences {
   cardBadges: CardBadges;
   /** How a photo rests in the viewer: all of it, or scaled to cover the screen. */
   photoFit: PhotoFit;
+  /** Home's rows: Tomo's own, or the sections and order the account set in Jellyfin. */
+  homeLayout: HomeLayout;
+  /** Favorites on Home: one row, a row per kind, or none. */
+  homeFavorites: HomeFavorites;
 }
 
 export type PhotoFit = "whole" | "fill";
+
+export type HomeLayout = "tomo" | "jellyfin";
+export const HOME_LAYOUTS: readonly HomeLayout[] = ["tomo", "jellyfin"];
+export type HomeFavorites = "together" | "byType" | "hidden";
+export const HOME_FAVORITES: readonly HomeFavorites[] = ["together", "byType", "hidden"];
 
 export type BackgroundMode = "clear" | "accent" | "artwork" | "custom";
 export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear", "custom"];
@@ -95,6 +104,8 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   cardSize: 1,
   cardBadges: { count: true, index: true, live: true },
   photoFit: "whole",
+  homeLayout: "tomo",
+  homeFavorites: "together",
 };
 
 /** Before this document carried autoSkip, the commercial switch lived in the live TV preferences. */
@@ -181,6 +192,8 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
         : DEFAULT_UI_PREFERENCES.cardSize,
     cardBadges: parseCardBadges(source.cardBadges),
     photoFit: source.photoFit === "fill" || source.photoFit === "whole" ? source.photoFit : DEFAULT_UI_PREFERENCES.photoFit,
+    homeLayout: HOME_LAYOUTS.includes(source.homeLayout as HomeLayout) ? (source.homeLayout as HomeLayout) : DEFAULT_UI_PREFERENCES.homeLayout,
+    homeFavorites: HOME_FAVORITES.includes(source.homeFavorites as HomeFavorites) ? (source.homeFavorites as HomeFavorites) : DEFAULT_UI_PREFERENCES.homeFavorites,
   };
 }
 

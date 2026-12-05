@@ -4,19 +4,22 @@ import { ContinueWatchingRow } from "@/components/continue-watching-row";
 import { FocusableButton } from "@/components/FocusableButton";
 import { LoadingRow } from "@/components/loading-row";
 import { FolderGridItem } from "@/components/folder-grid-item";
-import { ItemShelf } from "@/components/item-shelf";
+import { HomeItemRow } from "@/components/home-item-row";
 import { MediaShelf } from "@/components/media-shelf";
 import { VideoGridItem } from "@/components/video-grid-item";
 import { sideInsets } from "@/components/settings/styles";
 import { ArtworkSlotShape, GRID, gridEdgePadding, itemSlotShape } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
+import { useHomeSetup } from "@/hooks/useHomeSetup";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
 import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useIsRecording } from "@/hooks/useRecordingStatus";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
-import { fetchFavoriteItems, fetchLatestItems, isFolder, signOut } from "@/services/jellyfinApi";
+import { isFolder, signOut } from "@/services/jellyfinApi";
 import { JellyfinItem } from "@/types/jellyfin";
+import { homeRows, rowGate, rowKey } from "@/utils/homeRows";
 import { cardResumeProgress } from "@/utils/resumeProgress";
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused, useRouter } from "expo-router";
@@ -31,6 +34,8 @@ const CENTER_PAD = 40;
 
 // TV tab bar is at the top and already inside insets.top; phone bar is ~49px at the bottom.
 const TAB_BAR_HEIGHT = IS_TV ? 210 : 49;
+/** How long a row waits on the rows above it before drawing without them. */
+const HOME_ROW_WAIT_MS = 2500;
 
 /** A gliding shelf's scroll events stop here, so the page never takes the touch from the shelf under the finger. */
 export function stopShelfScrollClaim(event: GestureResponderEvent): boolean {
@@ -46,15 +51,13 @@ interface HomeShelvesProps {
   error: string | null;
   /** Re-runs the libraries load from the error state's Retry button. */
   onRetry: () => void;
-  /** Press on a Libraries-row card — navigation belongs to the route screen. */
+  /** Press on a Libraries-row card: navigation belongs to the route screen. */
   onLibraryPress: (item: JellyfinItem) => void;
 }
 
 /**
- * The Home tab body: four horizontal shelves — Libraries, Continue, New, Favorites — over the
- * static ambient canvas. Libraries lead because they load synchronously from cache, so the top
- * of the screen and the launch focus target never jump while the async shelves arrive; empty
- * shelves below collapse to nothing.
+ * The Home tab body: horizontal shelves over the static ambient canvas, Tomo's own rows or the
+ * account's Jellyfin sections. The top row with cards takes the launch focus; empty shelves collapse.
  */
 export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPress }: HomeShelvesProps) {
   const router = useRouter();
@@ -70,7 +73,7 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
   const isScreenFocused = useIsFocused();
 
   // One-shot latch: once focus is inside the screen, the first card's mount-time claim is
-  // retired — a claim left standing is re-requested by UIKit on later layout passes and
+  // retired: a claim left standing is re-requested by UIKit on later layout passes and
   // would yank focus back on every reveal (e.g. returning from the player).
   const [focusClaimed, setFocusClaimed] = useState(false);
 
@@ -81,20 +84,58 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
   useEffect(() => subscribeRecoveryStatus(setRecoveryStatus), []);
 
   // Switching servers from the error state is an explicit choice to leave this server, so no
-  // extra confirmation. dismissTo, not navigate — see hooks/useFinishLogin.ts.
+  // extra confirmation. dismissTo, not navigate (see hooks/useFinishLogin.ts).
   const handleSwitchServer = useCallback(async () => {
     await signOut();
     router.dismissTo("/");
   }, [router]);
 
-  // Retires the first card's mount-time claim the moment focus is inside the screen.
-  // Phone has no focus engine (this same handler is the press-in path there).
-  const handleItemFocus = useCallback(() => {
-    if (!IS_TV) return;
-    setFocusClaimed(true);
-  }, []);
+  const { homeLayout, homeFavorites } = useUiPreferences();
+  const setup = useHomeSetup(homeLayout === "jellyfin");
+  const waitingForSetup = homeLayout === "jellyfin" && !setup;
+  const rows = useMemo(
+    () => homeRows({ layout: homeLayout, favorites: homeFavorites, sections: setup?.sections ?? [], views: libraries, latestExcludes: setup?.latestExcludes ?? [] }),
+    [homeLayout, homeFavorites, setup, libraries],
+  );
+  const keyList = rows.map(rowKey).join("\n");
+  const keys = useMemo(() => keyList.split("\n"), [keyList]);
 
-  // The shared card menu (View Info / Show In Folder / favorite / watched) — every home
+  // Each row's first answer: true with cards, false with none.
+  const [settled, setSettled] = useState<Record<string, boolean>>({});
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
+  const [waitOver, setWaitOver] = useState(false);
+  const rowsShown = libraries.length > 0 && !waitingForSetup;
+  useEffect(() => {
+    if (!rowsShown) return;
+    const timer = setTimeout(() => setWaitOver(true), HOME_ROW_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [rowsShown]);
+
+  // One pair per row, kept while the row list holds: the cards and the shelves compare them by identity.
+  // focus retires the launch claim; phone has no focus engine (the same handler is its press-in path).
+  const rowHandlers = useMemo(
+    () =>
+      new Map(
+        keys.map((key) => [
+          key,
+          {
+            settle: (hasCards: boolean) => setSettled((prev) => (prev[key] === hasCards ? prev : { ...prev, [key]: hasCards })),
+            focus: () => {
+              if (!IS_TV) return;
+              setFocusClaimed(true);
+              setFocusedKey(key);
+            },
+          },
+        ]),
+      ),
+    [keys],
+  );
+  const gates = useMemo(() => rowGate(keys, { ...settled, libraries: true }, waitOver), [keys, settled, waitOver]);
+  const librariesIndex = keys.indexOf("libraries");
+  const librariesClaim = gates[librariesIndex]?.claims ?? false;
+  const handleLibraryFocus = rowHandlers.get("libraries")?.focus;
+
+  // The shared card menu (View Info / Show In Folder / favorite / watched): every home
   // row carries it; on a library root Show In Folder alerts gracefully (no ancestor path).
   const onItemLongPress = useItemLongPress();
 
@@ -104,14 +145,14 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
 
   const renderLibrary = useCallback(
     (item: JellyfinItem, index: number, cardHeight: number) => {
-      const claimsFocusOnMount = index === 0 && isScreenFocused && !focusClaimed;
+      const claimsFocusOnMount = index === 0 && isScreenFocused && !focusClaimed && librariesClaim;
       return isFolder(item) ? (
         <FolderGridItem
           folder={item}
           onPress={onLibraryPress}
           onLongPress={onItemLongPress}
           index={index}
-          onItemFocus={handleItemFocus}
+          onItemFocus={handleLibraryFocus}
           hasTVPreferredFocus={claimsFocusOnMount}
           cardHeight={cardHeight}
           fitArtwork
@@ -124,7 +165,7 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
           onPress={onLibraryPress}
           onLongPress={onItemLongPress}
           index={index}
-          onItemFocus={handleItemFocus}
+          onItemFocus={handleLibraryFocus}
           hasTVPreferredFocus={claimsFocusOnMount}
           cardHeight={cardHeight}
           fitArtwork
@@ -134,17 +175,17 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
         />
       );
     },
-    [onLibraryPress, onItemLongPress, handleItemFocus, isScreenFocused, focusClaimed, recording],
+    [onLibraryPress, onItemLongPress, handleLibraryFocus, isScreenFocused, focusClaimed, librariesClaim, recording],
   );
 
   const keyExtractor = useCallback((item: JellyfinItem) => item.Id, []);
 
-  // Same mapping the cards render with (square no-art fallback) — see itemSlotShape.
+  // Same mapping the cards render with (square no-art fallback), see itemSlotShape.
   const slotShapeFor = useCallback((item: JellyfinItem): ArtworkSlotShape => itemSlotShape(item.PrimaryImageAspectRatio), []);
 
   // Edge padding subsumes the safe-area inset so shelves fill the safe area; the shelves
   // derive their card widths from the same formula, keeping every row on one column grid.
-  // Bottom clearance: the tab bar is at the BOTTOM only on phone — padding the TV scroll
+  // Bottom clearance: the tab bar is at the BOTTOM only on phone: padding the TV scroll
   // by the bar height creates a phantom band of scrollable space below the last shelf.
   const miniPlayerInset = useMiniPlayerInset();
   const scrollContentStyle = useMemo(
@@ -160,7 +201,7 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
   // Centred in the safe area, not the screen: iPhone Duo's side column is a right inset.
   const centered = useMemo(() => [styles.centerContainer, sideInsets(insets, CENTER_PAD)], [insets]);
   const status = useMemo(() => {
-    if (isLoading) {
+    if (isLoading || waitingForSetup) {
       return (
         <View style={centered}>
           <LoadingRow label={t("library.loadingLibraries")} />
@@ -206,29 +247,45 @@ export function HomeShelves({ libraries, isLoading, error, onRetry, onLibraryPre
         <Text style={styles.emptyText}>{t("library.noLibraries")}</Text>
       </View>
     );
-  }, [centered, isLoading, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
+  }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
+
+  // The row in hand keeps its place on screen when a row above it fills, empties or resizes.
+  const heldRow = useMemo(() => ({ minIndexForVisible: Math.max(0, keys.indexOf(focusedKey ?? "")) }), [keys, focusedKey]);
 
   return (
     <View style={styles.container}>
       <AmbientBackground />
-      {libraries.length === 0 ? (
+      {!rowsShown ? (
         <>
-          {!IS_TV && !isLoading ? (
+          {libraries.length === 0 && !IS_TV && !isLoading ? (
             <View style={{ paddingTop: scrollContentStyle.paddingTop, paddingLeft: scrollContentStyle.paddingLeft, paddingRight: scrollContentStyle.paddingRight }}>
-              <ContinueWatchingRow onItemFocus={handleItemFocus} />
+              <ContinueWatchingRow />
             </View>
           ) : null}
           {status}
         </>
       ) : (
         <CardZoomPinch>
-          <ScrollView contentContainerStyle={scrollContentStyle} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false}>
-            <View {...SHELF_SCROLL_CLAIM}>
-              <MediaShelf title={t("library.libraries")} dot={recordingShelf} data={libraries} slotShapeFor={slotShapeFor} renderItem={renderLibrary} keyExtractor={keyExtractor} />
-              <ContinueWatchingRow onItemFocus={handleItemFocus} />
-              <ItemShelf title={t("library.favorites")} fetch={fetchFavoriteItems} refreshOnFavoriteChange onItemFocus={handleItemFocus} />
-              <ItemShelf title={t("library.new")} fetch={fetchLatestItems} onItemFocus={handleItemFocus} />
-            </View>
+          <ScrollView contentContainerStyle={scrollContentStyle} contentInsetAdjustmentBehavior="never" showsVerticalScrollIndicator={false} maintainVisibleContentPosition={heldRow}>
+            {rows.map((row, index) => {
+              const key = keys[index];
+              const handlers = rowHandlers.get(key);
+              const revealed = gates[index].revealed;
+              const claims = gates[index].claims && isScreenFocused && !focusClaimed;
+              return (
+                <View key={key} collapsable={false} {...SHELF_SCROLL_CLAIM}>
+                  {row.kind === "libraries" ? (
+                    revealed ? (
+                      <MediaShelf title={t("library.libraries")} dot={recordingShelf} data={libraries} slotShapeFor={slotShapeFor} renderItem={renderLibrary} keyExtractor={keyExtractor} />
+                    ) : null
+                  ) : row.kind === "continue" ? (
+                    <ContinueWatchingRow onItemFocus={handlers?.focus} mediaTypes={row.mediaTypes} nextUp={row.nextUp} hidden={!revealed} claimsFocus={claims} onSettled={handlers?.settle} />
+                  ) : handlers ? (
+                    <HomeItemRow row={row} hidden={!revealed} claimsFocus={claims} onSettled={handlers.settle} onItemFocus={handlers.focus} />
+                  ) : null}
+                </View>
+              );
+            })}
           </ScrollView>
         </CardZoomPinch>
       )}

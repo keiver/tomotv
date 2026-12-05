@@ -2,6 +2,7 @@ import { AmbientBackground } from "@/components/ambient-background";
 import { CardsSection } from "@/components/settings/CardsSection";
 import { DurationChips } from "@/components/settings/DurationChips";
 import { DurationSlider } from "@/components/settings/DurationSlider";
+import { HomeSection } from "@/components/settings/HomeSection";
 import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { settingsStyles, sideInsets } from "@/components/settings/styles";
@@ -152,6 +153,7 @@ export default function AppearanceScreen() {
           </View>
 
           <CardsSection />
+          <HomeSection />
         </View>
       </ScrollView>
     </View>

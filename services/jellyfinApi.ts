@@ -64,6 +64,7 @@ export {
   fetchChannelsByIds,
   fetchChannelWindow,
   fetchListedChannels,
+  fetchActiveRecordings,
   fetchChannels,
   fetchGuideHorizon,
   fetchGuidePrograms,
@@ -85,6 +86,8 @@ export {
   resolveChannelWithoutOpen,
 } from "./jellyfin/liveTv";
 export { editDisplayPreferences, getDisplayPreferences, removeDisplayPreference, updateDisplayPreferences } from "./jellyfin/displayPreferences";
+export { fetchHomeSetup, fetchNextUpItems } from "./jellyfin/homeSections";
+export type { HomeSetup } from "./jellyfin/homeSections";
 export type { ChannelOrigin } from "./jellyfin/liveTv";
 export { fetchTunerGroups, lastKnownTunerData } from "./jellyfin/tunerGroups";
 export { fetchChannelRing } from "./jellyfin/channelRing";

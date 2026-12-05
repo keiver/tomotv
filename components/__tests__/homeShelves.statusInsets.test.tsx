@@ -10,6 +10,7 @@ jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0, mi
 jest.mock("@/hooks/useCardPalette", () => ({ useCardPalette: () => ({ accent: "#FFC312", onAccent: "#000" }), themedStyles: () => () => ({}) }));
 jest.mock("@/hooks/useItemLongPress", () => ({ useItemLongPress: () => jest.fn() }));
 jest.mock("@/hooks/useRecordingStatus", () => ({ useIsRecording: () => () => false }));
+jest.mock("@/hooks/useHomeSetup", () => ({ useHomeSetup: () => null }));
 jest.mock("@/services/connectionRecovery", () => ({ getRecoveryStatus: () => "idle", subscribeRecoveryStatus: () => () => {} }));
 jest.mock("@/services/jellyfinApi", () => ({ fetchFavoriteItems: jest.fn(async () => []), fetchLatestItems: jest.fn(async () => []), isFolder: () => false, signOut: jest.fn() }));
 jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));

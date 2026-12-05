@@ -12,6 +12,9 @@ All notable changes to Tomo TV are documented here.
   - The picture is kept on the device as a JPEG no larger than the screen. A library picture the system removed is fetched again, one try per launch
   - Two new native modules, `ImagePicker` and `ImageWriter`
 - A switch per card badge kind: item counts, episode and track numbers, Live TV marks
+- Home can draw the account's Jellyfin home sections in the account's order (Appearance, Home, Jellyfin Home Sections): My Media, Continue Watching, Continue Listening, Continue Reading, Next Up, Latest per library, Live TV and Active Recordings. Tomo's own rows stay the default
+- Favorites on Home as one row, a row per kind (movies, shows, episodes, videos, collections, albums, songs, channels), or hidden
+- The launch focus on Apple TV goes to the first card of the top row that has cards
 - Continue on Home from downloads while offline
 - Downloads show watched progress and are marked watched at the end. A folder's row counts its watched items
 - A loose download queues itself and every row below it
@@ -21,10 +24,10 @@ All notable changes to Tomo TV are documented here.
 ### Fixed
 
 - A jump in a video the engine re-encodes plays on, where a jump made while the player still waited on an earlier segment left the engine restarting between the two and the picture stopped (`@keiver/tomo-engine@1.8.2`)
+- iPhone, iPad and Mac: a card's corner notch casts its shadow from its filled body, so the shadow is no longer traced from the notch's pixels
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
 - A rewrapped download keeps its source until the manifest naming the new file is saved, and when that save fails
-- iPhone, iPad and Mac: a card's corner notch casts its shadow from its filled body, so the shadow is no longer traced from the notch's pixels
 - A position held while offline is dropped once the server takes a newer one, where the next sync sent the held one over it
 - Free space on the downloads screen stays current
 - One offline toast per offline period
