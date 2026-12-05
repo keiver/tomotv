@@ -259,7 +259,7 @@ studio.blender.org, under CC BY 4.0. Rights concerns go to
 
 ## A Note on AI
 
-I use Claude and other AI tools for drafting code and documentation.
+I use AI tools for drafting code and documentation.
 Architecture and decisions are mine. Blame me for any shady code.
 
 ## License
