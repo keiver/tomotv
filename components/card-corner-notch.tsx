@@ -27,7 +27,7 @@ export function notchMetrics(zoom: number, live: boolean) {
   return {
     body: {
       height: STAND_HEIGHT * zoom,
-      paddingHorizontal: (live ? (IS_TV ? 12 : 7) : IS_TV ? 18 : 9) * zoom,
+      paddingHorizontal: (live ? (IS_TV ? 22 : 14) : IS_TV ? 18 : 9) * zoom,
       minWidth: (IS_TV ? 56 : 36) * zoom,
       borderBottomRightRadius: radius,
       gap: (IS_TV ? 9 : 5) * zoom,
