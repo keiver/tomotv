@@ -108,9 +108,11 @@ Tomo TV ships no media, channels, playlists or guides. It plays what your Jellyf
 Tomo TV is a free, open-source, independent client for Jellyfin and is not affiliated with or endorsed by the Jellyfin project. Jellyfin is a trademark of its respective owner.
 ```
 
-### What's New (2.2.17), macOS (689 / 4000)
+### What's New (2.2.17), macOS (846 / 4000)
 
 ```text
+- Home can show the sections of your Jellyfin Home, in your order (Settings, Appearance)
+- Favorites on Home: all in one row, a row for each type, or hidden
 - Use a picture as the background: any poster or photo from your library, or one from Photos, with an optional blur
 - Choose which badges cards show: item counts, episode and track numbers, Live TV marks
 - Offline, Home shows a Continue row from your downloads
@@ -122,9 +124,11 @@ Tomo TV is a free, open-source, independent client for Jellyfin and is not affil
 - Artwork in the audio player no longer goes missing or loads forever
 ```
 
-### What's New (2.2.17), iOS (741 / 4000)
+### What's New (2.2.17), iOS (898 / 4000)
 
 ```text
+- Home can show the sections of your Jellyfin Home, in your order (Settings, Appearance)
+- Favorites on Home: all in one row, a row for each type, or hidden
 - Use a picture as the background: any poster or photo from your library, or one from Photos, with an optional blur
 - Choose which badges cards show: item counts, episode and track numbers, Live TV marks
 - Offline, Home shows a Continue row from your downloads
@@ -137,9 +141,11 @@ Tomo TV is a free, open-source, independent client for Jellyfin and is not affil
 - Artwork in the audio player no longer goes missing or loads forever
 ```
 
-### What's New (2.2.17), tvOS (382 / 4000)
+### What's New (2.2.17), tvOS (539 / 4000)
 
 ```text
+- Home can show the sections of your Jellyfin Home, in your order (Settings, Appearance)
+- Favorites on Home: all in one row, a row for each type, or hidden
 - Use a picture as the background: any poster or photo from your library, with an optional blur
 - Choose which badges cards show: item counts, episode and track numbers, Live TV marks
 - Appearance: choose the card size from a row of small cards
@@ -701,9 +707,11 @@ Tomo TV enthält keine Medien, Kanäle, Wiedergabelisten oder Fernsehprogramme. 
 Tomo TV ist ein kostenloser, quelloffener und unabhängiger Client für Jellyfin und steht in keiner Verbindung zum Jellyfin-Projekt und wird von ihm nicht unterstützt. Jellyfin ist eine Marke des jeweiligen Inhabers.
 ```
 
-#### What's New (2.2.17), macOS (825 / 4000 chars)
+#### What's New (2.2.17), macOS (1018 / 4000 chars)
 
 ```text
+- Start kann die Bereiche deiner Jellyfin-Startseite zeigen, in deiner Reihenfolge (Einstellungen, Darstellung)
+- Favoriten auf Start: alle in einer Zeile, eine Zeile pro Art oder ausgeblendet
 - Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek oder eines aus Fotos, auf Wunsch mit Unschärfe
 - Wähle, welche Markierungen Karten zeigen: Anzahl im Ordner, Folgen- und Titelnummern, Live-TV-Markierungen
 - Offline zeigt Start die Reihe „Weiterschauen“ mit deinen Downloads
@@ -715,9 +723,11 @@ Tomo TV ist ein kostenloser, quelloffener und unabhängiger Client für Jellyfin
 - Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos
 ```
 
-#### What's New (2.2.17), iOS (887 / 4000 chars)
+#### What's New (2.2.17), iOS (1080 / 4000 chars)
 
 ```text
+- Start kann die Bereiche deiner Jellyfin-Startseite zeigen, in deiner Reihenfolge (Einstellungen, Darstellung)
+- Favoriten auf Start: alle in einer Zeile, eine Zeile pro Art oder ausgeblendet
 - Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek oder eines aus Fotos, auf Wunsch mit Unschärfe
 - Wähle, welche Markierungen Karten zeigen: Anzahl im Ordner, Folgen- und Titelnummern, Live-TV-Markierungen
 - Offline zeigt Start die Reihe „Weiterschauen“ mit deinen Downloads
@@ -730,9 +740,11 @@ Tomo TV ist ein kostenloser, quelloffener und unabhängiger Client für Jellyfin
 - Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos
 ```
 
-#### What's New (2.2.17), tvOS (439 / 4000 chars)
+#### What's New (2.2.17), tvOS (632 / 4000 chars)
 
 ```text
+- Start kann die Bereiche deiner Jellyfin-Startseite zeigen, in deiner Reihenfolge (Einstellungen, Darstellung)
+- Favoriten auf Start: alle in einer Zeile, eine Zeile pro Art oder ausgeblendet
 - Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek, auf Wunsch mit Unschärfe
 - Wähle, welche Markierungen Karten zeigen: Anzahl im Ordner, Folgen- und Titelnummern, Live-TV-Markierungen
 - Darstellung: Wähle die Kartengröße aus einer Reihe kleiner Karten
@@ -1272,9 +1284,11 @@ Tomo TV ne fournit aucun média, chaîne, liste de lecture ni guide. L'app lit c
 Tomo TV est un client gratuit, open source et indépendant pour Jellyfin; il n'est ni affilié au projet Jellyfin ni approuvé par lui. Jellyfin est une marque de son détenteur respectif.
 ```
 
-#### What's New (2.2.17), macOS (864 / 4000 chars)
+#### What's New (2.2.17), macOS (1049 / 4000 chars)
 
 ```text
+- L'accueil peut afficher les sections de votre accueil Jellyfin, dans votre ordre (Réglages, Apparence)
+- Favoris sur l'accueil : tous dans une rangée, une rangée par type, ou masqués
 - Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, ou une image de Photos, avec un flou facultatif
 - Choisissez les repères affichés sur les cartes : nombre d'éléments, numéros d'épisode et de piste, repères de la TV en direct
 - Hors ligne, l'accueil affiche une rangée Reprendre avec vos téléchargements
@@ -1286,9 +1300,11 @@ Tomo TV est un client gratuit, open source et indépendant pour Jellyfin; il n'e
 - Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin
 ```
 
-#### What's New (2.2.17), iOS (936 / 4000 chars)
+#### What's New (2.2.17), iOS (1121 / 4000 chars)
 
 ```text
+- L'accueil peut afficher les sections de votre accueil Jellyfin, dans votre ordre (Réglages, Apparence)
+- Favoris sur l'accueil : tous dans une rangée, une rangée par type, ou masqués
 - Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, ou une image de Photos, avec un flou facultatif
 - Choisissez les repères affichés sur les cartes : nombre d'éléments, numéros d'épisode et de piste, repères de la TV en direct
 - Hors ligne, l'accueil affiche une rangée Reprendre avec vos téléchargements
@@ -1301,9 +1317,11 @@ Tomo TV est un client gratuit, open source et indépendant pour Jellyfin; il n'e
 - Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin
 ```
 
-#### What's New (2.2.17), tvOS (470 / 4000 chars)
+#### What's New (2.2.17), tvOS (655 / 4000 chars)
 
 ```text
+- L'accueil peut afficher les sections de votre accueil Jellyfin, dans votre ordre (Réglages, Apparence)
+- Favoris sur l'accueil : tous dans une rangée, une rangée par type, ou masqués
 - Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, avec un flou facultatif
 - Choisissez les repères affichés sur les cartes : nombre d'éléments, numéros d'épisode et de piste, repères de la TV en direct
 - Apparence : choisissez la taille des cartes parmi une rangée de petites cartes
@@ -1843,9 +1861,11 @@ Tomo TV no incluye contenido, canales, listas de reproducción ni guías. Reprod
 Tomo TV es un cliente gratuito, de código abierto e independiente para Jellyfin, y no está afiliado al proyecto Jellyfin ni respaldado por él. Jellyfin es una marca de su titular correspondiente.
 ```
 
-#### What's New (2.2.17), macOS (807 / 4000 chars)
+#### What's New (2.2.17), macOS (974 / 4000 chars)
 
 ```text
+- Inicio puede mostrar las secciones de tu inicio de Jellyfin, en tu orden (Ajustes, Apariencia)
+- Favoritos en Inicio: todos en una fila, una fila por tipo u ocultos
 - Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, o una de Fotos, con desenfoque opcional
 - Elige qué marcas muestran las tarjetas: número de elementos, números de episodio y de pista, marcas de televisión en vivo
 - Sin conexión, Inicio muestra una fila Seguir viendo con tus descargas
@@ -1857,9 +1877,11 @@ Tomo TV es un cliente gratuito, de código abierto e independiente para Jellyfin
 - Las carátulas del reproductor de audio ya no faltan ni se quedan cargando
 ```
 
-#### What's New (2.2.17), iOS (872 / 4000 chars)
+#### What's New (2.2.17), iOS (1039 / 4000 chars)
 
 ```text
+- Inicio puede mostrar las secciones de tu inicio de Jellyfin, en tu orden (Ajustes, Apariencia)
+- Favoritos en Inicio: todos en una fila, una fila por tipo u ocultos
 - Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, o una de Fotos, con desenfoque opcional
 - Elige qué marcas muestran las tarjetas: número de elementos, números de episodio y de pista, marcas de televisión en vivo
 - Sin conexión, Inicio muestra una fila Seguir viendo con tus descargas
@@ -1872,9 +1894,11 @@ Tomo TV es un cliente gratuito, de código abierto e independiente para Jellyfin
 - Las carátulas del reproductor de audio ya no faltan ni se quedan cargando
 ```
 
-#### What's New (2.2.17), tvOS (457 / 4000 chars)
+#### What's New (2.2.17), tvOS (624 / 4000 chars)
 
 ```text
+- Inicio puede mostrar las secciones de tu inicio de Jellyfin, en tu orden (Ajustes, Apariencia)
+- Favoritos en Inicio: todos en una fila, una fila por tipo u ocultos
 - Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, con desenfoque opcional
 - Elige qué marcas muestran las tarjetas: número de elementos, números de episodio y de pista, marcas de televisión en vivo
 - Apariencia: elige el tamaño de las tarjetas en una fila de tarjetas pequeñas
