@@ -438,6 +438,7 @@ export const BUNDLED_PACKAGES: BundledPackage[] = [
   { name: "react-native-reanimated", version: "4.7.2", license: "MIT", body: "L3", copyright: ["Copyright (c) 2016 Software Mansion <swmansion.com>"] },
   { name: "react-native-safe-area-context", version: "5.11.1", license: "MIT", body: "L1", copyright: ["Copyright (c) 2019 Th3rd Wave"] },
   { name: "react-native-screens", version: "4.30.1", license: "MIT", body: "L3", copyright: ["Copyright (c) 2018 Software Mansion <swmansion.com>"] },
+  { name: "react-native-video", version: "6.20.0", license: "MIT", body: "L1", copyright: ["Copyright (c) 2016-2026 Project contributors","Copyright (c) 2016 Brent Vatne, Baris Sencan"] },
   { name: "react-native-worklets", version: "0.13.0", license: "MIT", body: "L1", copyright: ["Copyright (c) 2024 nobody"] },
   { name: "react-refresh", version: "0.14.2", license: "MIT", body: "L1", copyright: ["Copyright (c) Facebook, Inc. and its affiliates."] },
   { name: "regenerate", version: "1.4.2", license: "MIT", body: "L20", copyright: [] },
