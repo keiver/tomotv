@@ -1,5 +1,6 @@
 import { ArtworkSlotShape, gridEdgePadding, shelfSpacing, slotCardPadding, slotRowHeights, slotShapeRatio, STAND_HEIGHT, STAND_ROW_ROOM } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useScrollToTop } from "expo-router";
 import React, { ReactElement, useCallback, useMemo, useRef, useState } from "react";
@@ -164,7 +165,7 @@ const styles = StyleSheet.create({
     borderRadius: IS_TV ? 7 : 4,
     backgroundColor: COLORS.DESTRUCTIVE,
   },
-  // A quiet index mark over the ambient canvas, not a display title: the artwork leads.
+  // Small index marks stay legible over the ambient canvas and custom artwork.
   // TV stays at tvOS caption size so it still reads at 10 feet.
   heading: {
     fontWeight: "600",
@@ -172,6 +173,6 @@ const styles = StyleSheet.create({
     letterSpacing: IS_TV ? 1.6 : 1.1,
     width: "auto",
     overflow: "visible",
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
   },
 });

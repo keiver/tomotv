@@ -1,4 +1,5 @@
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { themedStyles } from "@/hooks/useCardPalette";
 import { withAlpha } from "@/utils/color";
 import { Platform, StyleSheet } from "react-native";
@@ -250,7 +251,7 @@ export const settingsStyles = StyleSheet.create({
   sectionHeaderText: {
     fontSize: Platform.isTV ? 28 : 16,
     fontWeight: "600",
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     letterSpacing: -0.08,
   },
   // Section (Grouped List)
