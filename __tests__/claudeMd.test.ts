@@ -60,6 +60,10 @@ const INSTRUCTION_TEXTS: [string, string][] = [
   ["native/ios/CLAUDE.md", read("native/ios/CLAUDE.md")],
   ["memories/CLAUDE-debugging.md", read("memories/CLAUDE-debugging.md")],
   ["memories/CLAUDE-playback-engine.md Package layout", section("memories/CLAUDE-playback-engine.md", "Package layout")],
+  ...fs
+    .readdirSync(path.join(root, ".claude/rules"))
+    .filter((name) => name.endsWith(".md"))
+    .map((name): [string, string] => [`.claude/rules/${name}`, read(`.claude/rules/${name}`)]),
 ];
 
 describe.each(INSTRUCTION_TEXTS)("%s", (_name, text) => {
@@ -98,14 +102,18 @@ describe.each(INSTRUCTION_TEXTS)("%s", (_name, text) => {
 });
 
 describe("CLAUDE.md", () => {
-  it("names every package, native module and memories file in the repo", () => {
-    const unnamed = [
-      ...listedDirs("packages").map((name) => `packages/${name}`),
-      ...listedDirs("native/ios")
-        .filter((name) => name !== "Tests")
-        .map((name) => `native/ios/${name}`),
-      ...fs.readdirSync(path.join(root, "memories")).map((name) => `memories/${name}`),
-    ].filter((name) => !doc.includes(`\`${name}\``));
+  it("names every package and memories file in the repo", () => {
+    const unnamed = [...listedDirs("packages").map((name) => `packages/${name}`), ...fs.readdirSync(path.join(root, "memories")).map((name) => `memories/${name}`)].filter(
+      (name) => !doc.includes(`\`${name}\``),
+    );
+    expect(unnamed).toEqual([]);
+  });
+});
+
+describe("native/ios/CLAUDE.md", () => {
+  it("names every native module folder", () => {
+    const nativeDoc = read("native/ios/CLAUDE.md");
+    const unnamed = listedDirs("native/ios").filter((name) => name !== "Tests" && !nativeDoc.includes(`\`${name}\``));
     expect(unnamed).toEqual([]);
   });
 });

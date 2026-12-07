@@ -14,7 +14,7 @@ Tomo's own native modules. Each one is a folder here, copied into the generated 
 1. Create `native/ios/<Name>/` with its `.swift` and `.m` files.
 2. Create `plugins/with<Name>.js`: a file list and one call to `withNativeModuleFiles` from `plugins/nativeModuleFiles.js`. `plugins/withNetworkInfo.js` is the whole pattern.
 3. Add `./plugins/with<Name>` to `app.json`.
-4. Add `native/ios/<Name>` to the native module list in the root `CLAUDE.md`.
+4. Add `<Name>` under "What each folder is" below.
 5. Run `npx jest __tests__/claudeMd.test.ts scripts/__tests__/nativeModulePlugins.test.js`.
 
 ## What each folder is
