@@ -24,6 +24,14 @@ All notable changes to Tomo TV are documented here.
 ### Fixed
 
 - A jump in a video the engine re-encodes plays on, where a jump made while the player still waited on an earlier segment left the engine restarting between the two and the picture stopped (`@keiver/tomo-engine@1.8.2`)
+- Audio and subtitle tracks are listed in the file's order, with no track moved. The file's default track opens unless a choice is stored, and a stored choice is kept (`@keiver/tomo-engine@1.8.2`)
+- Subtitles on system: a forced track in the playing audio's language is selected when the file has no default subtitle
+- Every segment of a video the engine re-encodes starts on a keyframe, where the keyframe sat a few frames before the segment's start (`@keiver/tomo-engine@1.8.2`)
+- A resumed server transcode starts the server's encoder once, where it started it twice (`@keiver/tomo-engine@1.8.2`)
+- A file read in ranges: a range the server does not answer with 206 is dropped before any of its bytes are read (`@keiver/tomo-engine@1.8.2`)
+- The player plugin no longer logs the stream URL, which carries the server key on direct play
+- Mac: the tab toolbar is taken off the window's title bar when the tabs are removed. A new native module, `MacTabBar`
+- Shelf and settings section headings use the primary text colour, with a shadow over artwork
 - iPhone, iPad and Mac: a card's corner notch casts its shadow from its filled body, so the shadow is no longer traced from the notch's pixels
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
