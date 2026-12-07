@@ -2330,11 +2330,6 @@ extension RemuxSession {
         // Starting mid-GOP would feed the muxer leading B-frames whose DTS runs
         // behind the anchor and can arrive out of order, which it rejects.
         var awaitingKeyframe = true
-        // Transcode path: which segment already had its boundary IDR
-        // requested, so a run of input frames past the boundary doesn't force
-        // one keyframe per frame while the encoder catches up.
-        var keyframeForcedAtSegment = -1
-
         // Timeline anchor, in AV_TIME_BASE units: `outputPts = inputPts - anchor`.
         // Fixed ONCE, by the first keyframe generation 0 muxes, and reused
         // unchanged by every seek-restart, so output time equals source media
@@ -2858,7 +2853,6 @@ extension RemuxSession {
             lastTimingPtsUs = nil
             lastKeyframeUs = nil
             awaitingKeyframe = true
-            keyframeForcedAtSegment = -1
             partialOpenSegment = -1
             segmentsInGeneration = 0
             segmentClock = Date()
@@ -3019,7 +3013,6 @@ extension RemuxSession {
             generationRequestSegment = segment
             partialOpenSegment = -1
             awaitingKeyframe = true
-            keyframeForcedAtSegment = -1
             stateLock.lock()
             producingSegment = segment
             seekRestarts += 1
@@ -3670,23 +3663,14 @@ extension RemuxSession {
             // Video through the transcoder: decode → VideoToolbox H.264.
             // Segment boundaries are cut on ENCODED packets (the encoder
             // runs a few frames behind the input, so cutting on input PTS
-            // would put the wrong frames in the fragment), while the IDR
-            // request rides the INPUT frame that crosses the boundary, so the
-            // keyframe lands on the segment's first frame. Input packets are
-            // never dropped for negative DTS here: the decoder needs them,
-            // and VideoTranscoder drops pre-anchor frames itself.
+            // would put the wrong frames in the fragment), and the transcoder
+            // makes the decoded frame that crosses the boundary the IDR. Input
+            // packets are never dropped for negative DTS here: the decoder needs
+            // them, and VideoTranscoder drops pre-anchor frames itself.
             if isVideo, let videoTranscoder = rendition.videoTranscoder {
-                if pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE, keyframeForcedAtSegment != currentSegment {
-                    let seconds = Double(pkt.pointee.pts) * av_q2d(inStream.pointee.time_base)
-                    if seconds >= nextBoundarySeconds() {
-                        videoTranscoder.forceKeyframeNext()
-                        keyframeForcedAtSegment = currentSegment
-                    }
-                }
-
                 var writeError: Int32 = 0
                 var partFailed = false
-                videoTranscoder.process(packet: pkt) { encoded in
+                videoTranscoder.process(packet: pkt, segmentStartsAt: nextBoundarySeconds()) { encoded in
                     guard writeError == 0, !partFailed else { return }
                     if encoded.pointee.pts != SWIFT_AV_NOPTS_VALUE {
                         let seconds = Double(encoded.pointee.pts) * av_q2d(videoTranscoder.encoderTimeBase)

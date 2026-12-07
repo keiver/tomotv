@@ -80,11 +80,11 @@ final class VideoTranscoder {
     /// Output frame of the filter, reused across frames.
     private var filtered: UnsafeMutablePointer<AVFrame>?
 
-    /// Set when the next frame sent to the encoder must be an IDR. The
-    /// pipeline uses this to open every segment on a keyframe:
-    /// videotoolboxenc honors pict_type == I via
-    /// kVTEncodeFrameOptionKey_ForceKeyFrame.
+    /// Set when the next frame sent to the encoder must be an IDR.
     private var keyframeRequested = false
+    /// Where the next segment starts, and the time of the last frame sent to the encoder.
+    private var segmentStartSeconds: Double?
+    private var lastSentSeconds: Double?
     /// A frame closer than this to the last one encoded is dropped; 0 keeps every frame.
     private var minFrameTicks: Int64 = 0
     private var lastEncodedPts: Int64?
@@ -189,9 +189,8 @@ final class VideoTranscoder {
     private static var decodeSupportLogged = false
 
     /// - Parameter keyframeInterval: seconds between fallback IDRs when the
-    ///   pipeline doesn't force one sooner. Segment boundaries always force
-    ///   one via forceKeyframeNext(), so this only bounds the GOP between
-    ///   boundaries.
+    ///   pipeline doesn't force one sooner. The frame that crosses a segment
+    ///   boundary is always one, so this only bounds the GOP between boundaries.
     /// - Parameter maxHeight/maxFrameRate: 0 keeps the source's; `hardwareDecode` decodes through VideoToolbox when it can;
     ///   `quiet` skips the conversion log line, for callers that make one transcoder per short job.
     /// - Parameter sdr: H.264 High 4.0, 8-bit, BT.709, fitted inside `maxWidth` x `maxHeight`; a PQ or HLG
@@ -364,19 +363,18 @@ final class VideoTranscoder {
         avcodec_parameters_free(&encoderParameters)
     }
 
-    /// The next frame sent to the encoder becomes an IDR. Called by the
-    /// pipeline when the input crosses a segment boundary, so every transcoded
-    /// segment opens on a keyframe.
+    /// The next frame sent to the encoder becomes an IDR.
     func forceKeyframeNext() {
         keyframeRequested = true
     }
 
-    /// Feed one packet; `emit` receives each encoded H.264 packet. Pass nil to
-    /// flush at end of stream. Check `failed` after each call.
-    func process(packet: UnsafeMutablePointer<AVPacket>?, emit: (UnsafeMutablePointer<AVPacket>) -> Void) {
+    /// Feed one packet (nil flushes at end of stream); `emit` receives each encoded H.264 packet. Check `failed` after each call.
+    /// The first frame at or past `segmentStartsAt` seconds is encoded as an IDR.
+    func process(packet: UnsafeMutablePointer<AVPacket>?, segmentStartsAt: Double? = nil, emit: (UnsafeMutablePointer<AVPacket>) -> Void) {
         // encoder is checked but not bound: encode() re-binds it, and the
         // conversion has to happen before anything is sent.
         guard let decoder, encoder != nil, let frame, !failed else { return }
+        segmentStartSeconds = segmentStartsAt
         guard avcodec_send_packet(decoder, packet) >= 0 else { return }
 
         while avcodec_receive_frame(decoder, frame) >= 0 {
@@ -434,7 +432,10 @@ final class VideoTranscoder {
         // NONE lets the encoder pick; the source's own pict_type must not
         // leak through, or every source keyframe would force a spurious
         // IDR here.
-        input.pointee.pict_type = keyframeRequested ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE
+        let seconds = Double(pts) * av_q2d(encoderTimeBase)
+        let opensSegment = segmentStartSeconds.map { seconds >= $0 && (lastSentSeconds ?? -.infinity) < $0 } ?? false
+        lastSentSeconds = seconds
+        input.pointee.pict_type = keyframeRequested || opensSegment ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE
         keyframeRequested = false
         drainEncoder(sending: input, emit: emit)
     }
