@@ -19,22 +19,13 @@ const report = (overrides: Partial<AudioReportInput> = {}): AudioReportInput => 
 const track = (index: number, selected = false) => ({ index, selected });
 
 describe("orderAudioTracks", () => {
-  it("keeps the default-first order the loader handed the native side", () => {
-    // English first because getAudioTracks sorted it there, not because 8 < 1.
-    expect(orderAudioTracks([{ Index: 8 }, { Index: 1 }], null)).toEqual([8, 1]);
-  });
-
-  it("moves the playing track to position 0 for an engine rebuild", () => {
-    expect(orderAudioTracks([{ Index: 1 }, { Index: 8 }, { Index: 9 }], 8)).toEqual([8, 1, 9]);
-  });
-
-  it("leaves the order alone when the preferred stream is not in the list", () => {
-    expect(orderAudioTracks([{ Index: 1 }, { Index: 8 }], 99)).toEqual([1, 8]);
+  it("keeps the order the loader handed the native side", () => {
+    expect(orderAudioTracks([{ Index: 8 }, { Index: 1 }, { Index: 9 }])).toEqual([8, 1, 9]);
   });
 
   it("does not mutate the list it was given", () => {
     const tracks = [{ Index: 1 }, { Index: 8 }];
-    orderAudioTracks(tracks, 8);
+    orderAudioTracks(tracks);
     expect(tracks).toEqual([{ Index: 1 }, { Index: 8 }]);
   });
 });

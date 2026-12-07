@@ -119,6 +119,41 @@ final class MasterPlaylistTests: XCTestCase {
         }
     }
 
+    private func audioDefaults(_ master: String, group: String = "audio") -> [Bool] {
+        master.split(separator: "\n").filter { $0.contains("TYPE=AUDIO,GROUP-ID=\"\(group)\"") }.map { $0.contains("DEFAULT=YES,AUTOSELECT=YES") }
+    }
+
+    func testTheAudioTrackMarkedDefaultCarriesTheFlagWhereItSits() throws {
+        var french = audio(2, language: "fra")
+        french.isDefault = true
+        let out = try playlist(audio: [audio(1), french, audio(3)])
+        XCTAssertEqual(audioDefaults(out), [false, true, false], out)
+        let names = out.split(separator: "\n").filter { $0.contains("TYPE=AUDIO") }.map { $0.contains("NAME=\"Audio 2\"") }
+        XCTAssertEqual(names, [false, true, false], out)
+    }
+
+    func testTheFirstAudioTrackCarriesTheFlagWhenNoneIsMarked() throws {
+        XCTAssertEqual(audioDefaults(try playlist(audio: [audio(1), audio(2), audio(3)])), [true, false, false])
+    }
+
+    func testOnlyTheFirstOfTwoAudioTracksMarkedDefaultCarriesTheFlag() throws {
+        var second = audio(2)
+        second.isDefault = true
+        var third = audio(3)
+        third.isDefault = true
+        XCTAssertEqual(audioDefaults(try playlist(audio: [audio(1), second, third])), [false, true, false])
+    }
+
+    func testTheServerAudioGroupMarksTheSameTrackDefault() throws {
+        var second = serverAudio(4)
+        second.isDefault = true
+        let session = try gateway(audio: [serverAudio(1), second, serverAudio(7)])
+        defer { session.stop() }
+        let master = session.masterPlaylist()
+        XCTAssertEqual(audioDefaults(master), [false, true, false], master)
+        XCTAssertEqual(audioDefaults(master, group: "audio-lo"), [false, true, false], master)
+    }
+
     /// Measured on a device 2026-10-03 (one untagged SUBRIP track, untagged audio): tvOS automatic
     /// subtitles marked the menu On and never selected an AUTOSELECT=NO rendition.
     func testEverySubtitleRenditionIsAutoselectable() throws {

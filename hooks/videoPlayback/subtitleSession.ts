@@ -2,7 +2,7 @@
  * When an item's subtitle choice is applied, and what counts as the viewer making one.
  * The preference vocabulary itself lives in services/subtitlePreference.ts.
  */
-import { canonicalLanguage, reportedSpelling, type ObservedSubtitle, type SubtitlePreference } from "@/services/subtitlePreference";
+import { canonicalLanguage, knownLanguage, reportedSpelling, type ObservedSubtitle, type SubtitlePreference } from "@/services/subtitlePreference";
 
 export function subtitleSelectionForReport(
   streamIndex: number | null,
@@ -24,6 +24,16 @@ export interface ApplyInput {
   languages: string[];
   /** Language of the rendition the file itself flags default, if any. */
   defaultRenditionLanguage: string | undefined;
+  /** Language of the forced rendition to show under "system" when the file flags no default. */
+  forcedLanguage?: string;
+}
+
+/** The forced track in the playing audio's language, when the player has no text track selected. */
+export function forcedSubtitleLanguage(renditions: { language: string; isForced: boolean }[], audioLanguage: string | null | undefined, textTrackSelected: boolean): string | undefined {
+  if (textTrackSelected) return undefined;
+  const audio = knownLanguage(audioLanguage);
+  if (!audio) return undefined;
+  return renditions.find((rendition) => rendition.isForced && knownLanguage(rendition.language) === audio)?.language;
 }
 
 export type ApplyPlan =
@@ -42,7 +52,7 @@ export type ApplyPlan =
  */
 export function planSubtitleApplication(input: ApplyInput): ApplyPlan {
   if (input.stored.kind === "system") {
-    const tag = input.defaultRenditionLanguage ?? "";
+    const tag = input.defaultRenditionLanguage ?? input.forcedLanguage ?? "";
     const reported = tag && tag !== "und" ? reportedSpelling(tag, input.languages) : null;
     if (!reported) return { kind: "leave", reason: "noDefault" };
     return { kind: "autoDefault", preference: { kind: "language", tag: reported }, tag: reported };
@@ -65,7 +75,10 @@ export function renditionForPlan(plan: Exclude<ApplyPlan, { kind: "leave" }>, re
   const wanted = canonicalLanguage(plan.preference.tag);
   const matches = renditions.filter((rendition) => canonicalLanguage(rendition.language) === wanted);
   if (matches.length < 2) return null;
-  const chosen = plan.kind === "autoDefault" ? matches.find((rendition) => rendition.isDefault) : (matches.find((rendition) => !rendition.isForced) ?? matches[0]);
+  const chosen =
+    plan.kind === "autoDefault"
+      ? (matches.find((rendition) => rendition.isDefault) ?? matches.find((rendition) => rendition.isForced))
+      : (matches.find((rendition) => !rendition.isForced) ?? matches[0]);
   return chosen?.index ?? null;
 }
 

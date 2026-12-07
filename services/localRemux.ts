@@ -264,13 +264,13 @@ export function slipstreamInputBandwidth(videoItem: JellyfinVideoItem): number {
  * Ascending. Empty when the file is not gateway-eligible or nothing undercuts
  * (audio-heavy tiny files), where AVPlayer would rightly refuse the rung.
  */
-export function offeredTierRungs(videoItem: JellyfinVideoItem, preferredAudioStreamIndex?: number, options: SlipstreamOptions = {}): TierRung[] {
+export function offeredTierRungs(videoItem: JellyfinVideoItem, options: SlipstreamOptions = {}): TierRung[] {
   if (!serverTranscodeAllowed(videoItem)) return [];
   const serverVideoOnly = options.serverVideoOnly === true && !isLiveSource(videoItem) && !playsFromDisk(videoItem.Id) && playbackMediaStreams(videoItem).some((stream) => stream.Type === "Video");
   // The rungs answer a slow link; a device that asks the server only for what it cannot play offers none.
   if (!serverVideoOnly && !linkRungsAllowed(videoItem)) return [];
   if (!slipstreamEligible(videoItem)) return serverVideoOnly ? [...SLIPSTREAM_LADDER] : [];
-  const tracks = audioCatalogue(videoItem, preferredAudioStreamIndex);
+  const tracks = audioCatalogue(videoItem);
   const audioBandwidth = Math.max(0, ...tracks.map((track) => audioOutput(track.stream).bandwidth));
   const { bandwidth: primaryBandwidth } = primaryBandwidths(videoItem, audioBandwidth);
   const rungs = SLIPSTREAM_LADDER.filter((rung) => primaryBandwidth <= 0 || rung.bitrate + RUNG_AUDIO_BANDWIDTH < primaryBandwidth * 0.85);
@@ -284,8 +284,8 @@ export function offeredTierRungs(videoItem: JellyfinVideoItem, preferredAudioStr
  * gateway controller raises the cap when the link recovers. null = no rung
  * offered. Also the pin-cap reference for the fixed-quality path.
  */
-export function slipstreamTierBandwidth(videoItem: JellyfinVideoItem, preferredAudioStreamIndex?: number, options: SlipstreamOptions = {}): number | null {
-  const rungs = offeredTierRungs(videoItem, preferredAudioStreamIndex, options);
+export function slipstreamTierBandwidth(videoItem: JellyfinVideoItem, options: SlipstreamOptions = {}): number | null {
+  const rungs = offeredTierRungs(videoItem, options);
   if (rungs.length === 0) return null;
   // The cap is the top rung's video plus the audio group it rides.
   const top = rungs[rungs.length - 1];
@@ -297,9 +297,9 @@ export function slipstreamTierBandwidth(videoItem: JellyfinVideoItem, preferredA
  * buffer-driven ladder climbs through. Capping at caps[k] holds AVPlayer on rung k; an empty result
  * means no ladder (uncapped, the engine primary). Each cap matches the master's rung BANDWIDTH.
  */
-export function offeredTierBandwidths(videoItem: JellyfinVideoItem, preferredAudioStreamIndex?: number, options: SlipstreamOptions = {}): number[] {
+export function offeredTierBandwidths(videoItem: JellyfinVideoItem, options: SlipstreamOptions = {}): number[] {
   const audioBandwidth = audioCatalogue(videoItem).length > 0 ? RUNG_AUDIO_BANDWIDTH : 0;
-  return offeredTierRungs(videoItem, preferredAudioStreamIndex, options).map((rung) => rung.bitrate + audioBandwidth);
+  return offeredTierRungs(videoItem, options).map((rung) => rung.bitrate + audioBandwidth);
 }
 
 /** Copy the video where this device's AVPlayer opens it as it stands; re-encode it otherwise. */
@@ -584,24 +584,6 @@ function isRemoteSubtitleUrl(value: string): boolean {
   }
 }
 
-/**
- * HLS authoring spec 9.17: renditions sharing a LANGUAGE go from most general to most specific, so a
- * language's full track leads, then SDH, then forced. Each language keeps the positions it held.
- */
-function generalFirst<T extends { stream: JellyfinMediaStream }>(entries: T[]): T[] {
-  const language = (entry: T) => (entry.stream.Language || "und").toLowerCase();
-  const rank = (entry: T) => (entry.stream.IsForced === true ? 2 : entry.stream.IsHearingImpaired === true ? 1 : 0);
-  const byLanguage = new Map<string, T[]>();
-  for (const entry of entries) byLanguage.set(language(entry), [...(byLanguage.get(language(entry)) ?? []), entry]);
-  for (const group of byLanguage.values()) group.sort((a, b) => rank(a) - rank(b));
-  const taken = new Map<string, number>();
-  return entries.map((entry) => {
-    const position = taken.get(language(entry)) ?? 0;
-    taken.set(language(entry), position + 1);
-    return byLanguage.get(language(entry))![position];
-  });
-}
-
 function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolean): SubtitleRendition[] {
   const streamIndexes = new Set<number>();
   const mediaStreams = playbackMediaStreams(videoItem);
@@ -610,7 +592,7 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
     logger.warn("Subtitle track left out of the session", { service: "LocalRemux", itemId: videoItem.Id, streamIndex: index, reason });
     return [];
   };
-  const candidates = mediaStreams
+  const shipped = mediaStreams
     .filter((stream) => stream.Type === "Subtitle" && (!imageOnly || isImageBasedSubtitleCodec(stream.Codec)))
     .flatMap((stream) => {
       const index = stream.Index;
@@ -643,7 +625,6 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
         },
       ];
     });
-  const shipped = generalFirst(candidates);
 
   const labels = subtitleLabels(shipped.map((entry) => entry.stream));
 
@@ -791,13 +772,14 @@ export async function startLocalRemux(
   const inputUrl = getVideoStreamUrl(videoItem.Id, videoItem);
   const durationSeconds = (videoItem.RunTimeTicks ?? 0) / JELLYFIN_TIME.TICKS_PER_SECOND;
 
-  const orderedAudio = audioCatalogue(videoItem, preferredAudioStreamIndex);
+  const orderedAudio = audioCatalogue(videoItem);
+  const openingAudio = (orderedAudio.find((track) => track.index === preferredAudioStreamIndex) ?? orderedAudio.find((track) => track.stream.IsDefault === true) ?? orderedAudio[0])?.index;
   const audioTracks = orderedAudio.map((track) => ({
     index: track.index,
     identity: track.identity,
     name: track.name,
     language: track.stream.Language || "und",
-    isDefault: track.stream.IsDefault === true,
+    isDefault: track.index === openingAudio,
     ...(track.source ? { source: track.source } : {}),
     ...(serverVideoOnly ? { usesServerAudio: true, codecs: "mp4a.40.2", bandwidth: RUNG_AUDIO_BANDWIDTH } : audioOutput(track.stream)),
   }));
@@ -862,7 +844,7 @@ export async function startLocalRemux(
   // master by the link it measures and AVPlayer's own ABR moves between the variants. A held
   // file reads off disk (no server URL belongs in its playlist).
   // BANDWIDTH covers the variant plus its audio rendition (RFC 8216 4.3.4.2); CODECS names the group.
-  const rungs = !playsFromDisk(videoItem.Id) && (audioTracks.length > 0 || serverVideoOnly) ? offeredTierRungs(videoItem, preferredAudioStreamIndex, { serverVideoOnly }) : [];
+  const rungs = !playsFromDisk(videoItem.Id) && (audioTracks.length > 0 || serverVideoOnly) ? offeredTierRungs(videoItem, { serverVideoOnly }) : [];
   const streamsByIndex = new Map(mediaStreams.map((stream) => [stream.Index, stream]));
   // One server audio group: audio-lo, 96 kb/s stereo AAC, on every rung.
   const tierAudioPlan = { bandwidth: SURVIVAL_AUDIO_BITRATE, tag: "mp4a.40.2" };

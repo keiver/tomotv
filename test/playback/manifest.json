@@ -962,12 +962,12 @@
       "expect": {
         "subtitles": 2,
         "subtitleRenditions": [
-          { "name": "English - Hearing Impaired - PGSSUB", "characteristics": "public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound" },
-          { "name": "English - Forced - PGSSUB", "characteristics": null }
+          { "name": "English - Forced - PGSSUB", "characteristics": null },
+          { "name": "English - Hearing Impaired - PGSSUB", "characteristics": "public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound" }
         ],
         "imageSubtitleSets": 4
       },
-      "comment": "Two English PGS tracks, forced (Index 2, two images) before SDH (Index 3, one every 6s): the SDH rendition leads and carries the accessibility CHARACTERISTICS."
+      "comment": "Two English PGS tracks, forced (Index 2, two images) before SDH (Index 3, one every 6s): listed in the file's order, the SDH rendition carries the accessibility CHARACTERISTICS."
     },
     {
       "id": "T108",

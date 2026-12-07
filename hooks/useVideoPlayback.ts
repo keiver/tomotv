@@ -119,9 +119,10 @@ import { planLaneGates, selectLane } from "./videoPlayback/laneDecision";
 import { resolveResume } from "./videoPlayback/resume";
 import { stopVodPrewarm, takeVodPrewarm } from "@/services/vodPrewarm";
 import { openSkipTarget, segmentSkipTarget } from "./videoPlayback/segmentSkip";
-import { chosenAudioLanguage, isFreshManifestReport, orderAudioTracks, planAudioReport, serverLaneCarriesEveryTrack } from "./videoPlayback/audioTracks";
+import { chosenAudioLanguage, isFreshManifestReport, openingAudioStreamIndex, orderAudioTracks, planAudioReport, serverLaneCarriesEveryTrack } from "./videoPlayback/audioTracks";
 import {
   classifyObservedChoice,
+  forcedSubtitleLanguage,
   keepsCurrentPick,
   pinsCaptionsOn,
   planSubtitleApplication,
@@ -1200,7 +1201,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           const preflight = createPreflightGate();
           // Before the link subscription below: its first report can land in the first seconds,
           // and a cap under the smallest variant leaves AVPlayer nothing to play.
-          capFloorRef.current = offeredTierBandwidths(details, audioStreamIndexForReportingRef.current ?? undefined, { serverVideoOnly })[0] ?? 0;
+          capFloorRef.current = offeredTierBandwidths(details, { serverVideoOnly })[0] ?? 0;
           const stopThroughput = subscribeEngineThroughput(token, (sample) => {
             if (!ownsAttempt() || localRemuxTokenRef.current !== token) return;
             throughputRef.current.samples = [...throughputRef.current.samples.slice(-7), sample];
@@ -1446,7 +1447,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           }
           setVideoMaxBitRate(pinnedCapRef.current);
           // The playing track's Jellyfin index must reach the remux engine:
-          // it orders the HLS renditions so that track is DEFAULT=YES. In-
+          // that track is the rendition marked DEFAULT=YES. In-
           // playback switches are seamless (AVPlayer swaps renditions, no
           // rebuild), this matters for rebuilds (error recovery, seek
           // recovery), which would otherwise revert to Jellyfin's default.
@@ -1464,7 +1465,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           }
           if (!(await runEnginePreflight(url, serverVideoOnly))) return false;
           if (!ownsAttempt()) return false;
-          preparedMapping = orderAudioTracks(getAudioTracks(details), audioStreamIndexForReportingRef.current);
+          preparedMapping = orderAudioTracks(getAudioTracks(details));
           if (engineOffset != null && engineOffset > 0) {
             seekToPositionAfterLoadRef.current = null;
             currentTimeRef.current = engineOffset;
@@ -1529,7 +1530,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             url = await prepareMultiAudioPlayback(videoId, details, baseUrl, cachedConfig.apiKey, iframeLine);
             if (!ownsAttempt()) return;
             preparedMultiAudio = true;
-            preparedMapping = orderAudioTracks(getAudioTracks(details), null);
+            preparedMapping = orderAudioTracks(getAudioTracks(details));
           } else {
             // Regular transcoding. The reporting ref always carries the Jellyfin stream index;
             // selectedAudioTrackIndexRef holds AVPlayer's positional index after an auto-load,
@@ -1541,7 +1542,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             );
 
             if (!ownsAttempt()) return;
-            preparedMapping = audioStreamIndex === undefined ? orderAudioTracks(getAudioTracks(details), null) : [audioStreamIndex];
+            preparedMapping = audioStreamIndex === undefined ? orderAudioTracks(getAudioTracks(details)) : [audioStreamIndex];
 
             if (hasSelectedAudioTrack) {
               logger.info("🎯 Using single-track Jellyfin URL after restart", {
@@ -1578,7 +1579,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           transportRef.current = preparedTransport;
           isUsingMultiAudioRef.current = preparedMultiAudio;
           audioTrackMappingRef.current = preparedMapping;
-          if (audioStreamIndexForReportingRef.current === null) audioStreamIndexForReportingRef.current = preparedMapping[0] ?? null;
+          const flaggedStream = item ? openingAudioStreamIndex(getAudioTracks(item)) : null;
+          const openingStream = flaggedStream !== null && preparedMapping.includes(flaggedStream) ? flaggedStream : (preparedMapping[0] ?? null);
+          if (audioStreamIndexForReportingRef.current === null) audioStreamIndexForReportingRef.current = openingStream;
           // Held for the whole stream: unset means automatic, which drops a pick.
           const pickedPosition = viewerPickedAudioRef.current === null || preparedMapping.length < 2 ? -1 : preparedMapping.indexOf(viewerPickedAudioRef.current);
           setSelectedAudioTrack(pickedPosition < 0 ? undefined : ({ type: "index", value: String(pickedPosition) } as SelectedTrack));
@@ -1623,9 +1626,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
             // The mapping must match the order handed to the native side, or a switch targets the wrong stream.
             if (item.MediaStreams && audioTracks.length > 0) {
-              // First report of a fresh session: the default track at position 0 is what plays.
               if (audioStreamIndexForReportingRef.current === null) {
-                audioStreamIndexForReportingRef.current = audioTrackMappingRef.current[0] ?? null;
+                audioStreamIndexForReportingRef.current = openingStream;
               }
               logger.debug("Built audio track mapping", { service: "useVideoPlayback", mapping: audioTrackMappingRef.current });
             }
@@ -1722,7 +1724,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
               onUrl: (url) => {
                 preparedMode = "localRemux";
                 preparedTransport = "gateway";
-                preparedMapping = orderAudioTracks(getAudioTracks(channel), audioStreamIndexForReportingRef.current);
+                preparedMapping = orderAudioTracks(getAudioTracks(channel));
                 bindStream(url, replaces, channel);
                 replaces = true;
               },
@@ -3144,6 +3146,11 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       stored: getSubtitlePreferenceSync(playingAudio),
       languages: textTrackLanguages,
       defaultRenditionLanguage: subtitleRenditionsRef.current.find((rendition) => rendition.isDefault)?.language,
+      forcedLanguage: forcedSubtitleLanguage(
+        subtitleRenditionsRef.current,
+        playingAudio,
+        reportedTextTracksRef.current.some((track) => track.selected === true),
+      ),
     });
     if (plan.kind === "leave") {
       logger.debug("📝 Subtitles: leaving automatic selection alone", { service: "useVideoPlayback", reason: plan.reason, available: textTrackLanguages.join(", ") });

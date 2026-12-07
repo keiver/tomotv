@@ -2211,7 +2211,7 @@ describe("useVideoPlayback (mounted)", () => {
       const { ref, renderer } = await mount({ videoId: "video-1", startPositionTicks: 420_000_000 });
 
       expect(mockStartLocalRemux).toHaveBeenLastCalledWith(details, undefined, 42, { serverVideoOnly: true, selectedSubtitleIndex: null });
-      expect(offeredTierBandwidths).toHaveBeenLastCalledWith(details, undefined, { serverVideoOnly: true });
+      expect(offeredTierBandwidths).toHaveBeenLastCalledWith(details, { serverVideoOnly: true });
       expect(ref.current!.get().state).toMatchObject({ type: "INITIALIZING_PLAYER", mode: "transcode" });
       expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(ref.current!.get().imageSubtitleSessionUrl).toBe(ref.current!.get().sourceUri);
@@ -2370,7 +2370,7 @@ describe("useVideoPlayback (mounted)", () => {
           ref.current!.get().videoCallbacks.onTextTracks({ textTracks: textTracks(false, true) } as never);
           jest.advanceTimersByTime(101);
         });
-        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: "0" });
+        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: "1" });
         expect(ref.current!.get().selectedTextTrack).toEqual(subtitleChoice === "image" ? { type: "index", value: "0" } : { type: "disabled" });
         await act(async () => {
           ref.current!.get().videoCallbacks.onTextTracks({ textTracks: textTracks(subtitleChoice === "image") } as never);
@@ -2676,36 +2676,31 @@ describe("useVideoPlayback (mounted)", () => {
         (getAudioTracks as jest.Mock).mockImplementation(jest.requireActual("@/services/multiAudioLoader").getAudioTracks);
         const { ref, renderer } = await mount({ videoId: "video-1" });
         expect(mockStartLocalRemux.mock.calls[0][1]).toBe(expectedStream);
+        // Spanish sits at position 1 in the file's order; the remembered language opens there.
+        const opens = remembered === "es" ? 1 : 0;
+        const next = 1 - opens;
+        const report = (selected: number) => ({ audioTracks: [0, 1].map((index) => ({ index, selected: index === selected })) }) as never;
         await act(async () => {
           ref.current!.get().videoCallbacks.onLoad({ duration: 120 } as never);
           jest.advanceTimersByTime(101);
         });
+        expect(ref.current!.get().selectedAudioTrack).toEqual(remembered === "es" ? { type: "index", value: "1" } : undefined);
         await act(async () => {
           ref.current!.get().play();
         });
         await act(async () => {
           ref.current!.get().videoCallbacks.onProgress({ currentTime: 41.75, playableDuration: 60, seekableDuration: 120 } as never);
           ref.current!.get().videoCallbacks.onProgress({ currentTime: 42, playableDuration: 60, seekableDuration: 120 } as never);
-          ref.current!.get().videoCallbacks.onAudioTracks({
-            audioTracks: [
-              { index: 0, selected: true },
-              { index: 1, selected: false },
-            ],
-          } as never);
+          ref.current!.get().videoCallbacks.onAudioTracks(report(opens));
           jest.advanceTimersByTime(501);
         });
         expect(saveAudioPreference).not.toHaveBeenCalled();
         await act(async () => {
-          ref.current!.get().videoCallbacks.onAudioTracks({
-            audioTracks: [
-              { index: 0, selected: false },
-              { index: 1, selected: true },
-            ],
-          } as never);
+          ref.current!.get().videoCallbacks.onAudioTracks(report(next));
         });
-        // Position 1 is English when Spanish opened first, Spanish when the default did; stored in Jellyfin's spelling.
+        // Stored in Jellyfin's spelling.
         expect(saveAudioPreference).toHaveBeenCalledWith(remembered === "es" ? "eng" : "spa");
-        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: "1" });
+        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: String(next) });
         await act(async () => renderer.unmount());
       } finally {
         (getAudioPreferenceSync as jest.Mock).mockReturnValue(null);

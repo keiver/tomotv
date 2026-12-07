@@ -343,6 +343,7 @@ extension RemuxSession {
         let audioNames = Self.renditionNames(tracks.map { (name: $0.name, index: $0.index) })
         let subtitleNames = Self.renditionNames(subtitles.map { (name: $0.name, index: $0.index) })
         let useServerAudioGroup = audioLoActive && ladder
+        let defaultAudio = RemuxAudioTrack.openingPosition(tracks)
         if useAudioGroup {
             for (position, track) in tracks.enumerated() {
                 let name = audioNames[position]
@@ -351,7 +352,7 @@ extension RemuxSession {
                 // RFC 8216: when DEFAULT is YES, AUTOSELECT must also be YES if
                 // present. Emitting DEFAULT=YES,AUTOSELECT=NO makes
                 // AVFoundation reject the whole master playlist (-12642).
-                line += position == 0 ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
+                line += position == defaultAudio ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
                 let prefix = track.usesServerAudio ? serverAudioPrefix(position) : audioPrefix(position)
                 let channels = track.usesServerAudio ? track.serverAudioChannels : audioChannels[prefix] ?? 0
                 if channels > 0 { line += ",CHANNELS=\"\(channels)\"" }
@@ -368,7 +369,7 @@ extension RemuxSession {
                 let name = audioNames[position]
                 var line = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio-lo\",NAME=\"\(name)\""
                 line += ",LANGUAGE=\"\(Self.playlistQuotedValue(track.language.isEmpty ? "und" : track.language))\""
-                line += position == 0 ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
+                line += position == defaultAudio ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
                 if track.serverAudioChannels > 0 { line += ",CHANNELS=\"\(track.serverAudioChannels)\"" }
                 line += ",URI=\"a\(position)s.m3u8\""
                 out += line + "\n"

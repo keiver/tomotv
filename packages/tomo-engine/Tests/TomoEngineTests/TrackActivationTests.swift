@@ -86,15 +86,17 @@ final class TrackActivationTests: XCTestCase {
 
     /// The playing track converts (mp2), the second copies (aac), the third converts (mp2): streams 1, 2, 3.
     private func threeAudioSession(seconds: Int = 15, subtitles: [RemuxSubtitle] = [], pgs: Bool = false, name: String = "three-audio",
-                                   startOffsetSeconds: Double = 0, readAheadSegments: Int = 8) throws -> RemuxSession {
+                                   startOffsetSeconds: Double = 0, readAheadSegments: Int = 8, opening: Int? = nil) throws -> RemuxSession {
         guard FileManager.default.isExecutableFile(atPath: Self.ffmpeg),
               let source = fixture(name: name, seconds: seconds, audioEncoders: ["mp2", "aac", "mp2"],
                                    subtitleTexts: subtitles.filter { $0.isEngineText }.map { "TEXT \($0.index)" }, pgs: pgs) else {
             throw XCTSkip("could not generate the three-audio fixture")
         }
+        var tracks = [track(1, "Converted one"), track(2, "Copied"), track(3, "Converted two")]
+        for position in tracks.indices { tracks[position].isDefault = tracks[position].index == opening }
         let session = try RemuxSession(config: makeConfig(
             durationSeconds: Double(seconds), inputUrl: source.path,
-            audioTracks: [track(1, "Converted one"), track(2, "Copied"), track(3, "Converted two")],
+            audioTracks: tracks,
             subtitles: subtitles,
             width: 320, height: 240, frameRate: 25, bandwidth: 4_000_000, readAheadSegments: readAheadSegments,
             startOffsetSeconds: startOffsetSeconds))
@@ -144,6 +146,21 @@ final class TrackActivationTests: XCTestCase {
         XCTAssertTrue(exists(session, "a2-init.mp4"), "its header exists for the master's CODECS and a later pick")
         XCTAssertEqual(isActive(session, "a2"), false)
         XCTAssertEqual(isActive(session, "a1"), true)
+    }
+
+    func testATrackMarkedDefaultAtALaterSlotIsFedFromTheStartAndTheFirstSlotIsNot() throws {
+        let session = try threeAudioSession(opening: 3)
+        defer { session.stop() }
+        XCTAssertNotNil(session.segmentURL(0))
+        XCTAssertNotNil(session.segmentURL(0, prefix: "a2"))
+        settle { session.reachedEnd }
+        XCTAssertTrue(exists(session, "a2-seg0.m4s"), "the track that opens converts from the start where it sits")
+        XCTAssertTrue(exists(session, "a1-seg0.m4s"), "a copied track is fed from the start")
+        XCTAssertFalse(exists(session, "a0-seg0.m4s"), "a converted track nobody picked writes nothing")
+        XCTAssertEqual(isActive(session, "a0"), false)
+        XCTAssertEqual(isActive(session, "a2"), true)
+        let audio = session.masterPlaylist().split(separator: "\n").filter { $0.contains("TYPE=AUDIO") }
+        XCTAssertEqual(audio.map { $0.contains("DEFAULT=YES") }, [false, false, true])
     }
 
     func testAPickOfAnUnfedTrackBringsItUpAtTheSegmentAsked() throws {

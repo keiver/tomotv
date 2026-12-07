@@ -75,9 +75,7 @@ struct SourcePosition {
 
 /// One selectable audio track. With several tracks, every one becomes its own
 /// audio-only rendition and the variant is video-only; a lone track is muxed
-/// with the video as before. Ordering is the contract: the JS caller
-/// sorts the preferred track first (user selection,
-/// else Jellyfin's default) and masterPlaylist() marks position 0 DEFAULT=YES.
+/// with the video as before. The order is the source's; `isDefault` names the track that opens.
 struct RemuxAudioTrack {
     /// Jellyfin's stream Index: the track's identity in URLs, routes and reports. `source` is its file position.
     let index: Int
@@ -95,6 +93,12 @@ struct RemuxAudioTrack {
     var bandwidth = 0
     var identity = ""
     var source: SourcePosition? = nil
+    var isDefault = false
+
+    /// The slot of the track that opens: the one marked default, else the first.
+    static func openingPosition(_ tracks: [RemuxAudioTrack]) -> Int {
+        tracks.firstIndex(where: \.isDefault) ?? 0
+    }
 }
 
 struct RemuxConfig {

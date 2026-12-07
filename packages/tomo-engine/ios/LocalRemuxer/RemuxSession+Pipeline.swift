@@ -885,26 +885,6 @@ extension RemuxSession {
         }
     }
 
-    /// HLS authoring spec 9.17: renditions sharing a LANGUAGE go from most general to most specific,
-    /// so a language's full track leads, then SDH, then forced. Each language keeps the positions it held.
-    static func generalFirst(_ subtitles: [RemuxSubtitle]) -> [RemuxSubtitle] {
-        let language = { (track: RemuxSubtitle) in (track.language.isEmpty ? "und" : track.language).lowercased() }
-        let rank = { (track: RemuxSubtitle) in track.isForced ? 2 : track.isHearingImpaired ? 1 : 0 }
-        var byLanguage: [String: [RemuxSubtitle]] = [:]
-        for track in subtitles { byLanguage[language(track), default: []].append(track) }
-        // Stable: tracks of one rank keep their file order.
-        for key in byLanguage.keys {
-            byLanguage[key] = byLanguage[key]!.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
-        }
-        var taken: [String: Int] = [:]
-        return subtitles.map { track in
-            let key = language(track)
-            let position = taken[key, default: 0]
-            taken[key] = position + 1
-            return byLanguage[key]![position]
-        }
-    }
-
     /// What the pipeline has pulled so far: alive, bytes, seconds blocked on the input, wall seconds.
     func progress() -> [String: Any] {
         stateLock.lock()
@@ -1755,6 +1735,7 @@ extension RemuxSession {
         // Live: carry every audio stream the demuxer sees. The server's probe of a channel can
         // list fewer tracks than the stream carries (measured: one of two AAC tracks). A file left
         // to describe itself with no track list carries them the same way.
+        var discoveredOpeningAudio: Int32? = nil
         if hasVideo, config.isLive || (config.describesInput && config.audioTracks.isEmpty) {
             audioIndices = audioIndices.filter { candidates.contains($0) }
             for i in candidates where !audioIndices.contains(i) {
@@ -1771,12 +1752,10 @@ extension RemuxSession {
                 let best = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, videoIn, nil, 0)
                 if best >= 0 { audioIndices = [best] }
             }
-            // The first track is the master's default: the rendition a trimmed master marked DEFAULT=YES.
+            // The master's default: the rendition a trimmed master marked DEFAULT=YES.
             let defaults = audioIndices.filter { (input.pointee.streams[Int($0)]?.pointee.disposition ?? 0) & AV_DISPOSITION_DEFAULT != 0 }
-            if config.isLive, defaults.count == 1, let first = defaults.first {
-                audioIndices = [first] + audioIndices.filter { $0 != first }
-            }
-            // An input opened with no trimmed master (raw TS) puts the asked language first itself, never a described track.
+            var opening: Int32? = config.isLive && defaults.count == 1 ? defaults.first : audioIndices.first
+            // An input opened with no trimmed master (raw TS) makes the asked language the default itself, never a described track.
             let wanted = LiveVariantPicker.baseLanguage(config.liveAudioLanguage)
             if config.isLive, !wanted.isEmpty, heldTrimmedSource() == nil, let asked = audioIndices.first(where: { index in
                 guard let stream = input.pointee.streams[Int(index)],
@@ -1784,15 +1763,22 @@ extension RemuxSession {
                 let tag = av_dict_get(stream.pointee.metadata, "language", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 return LiveVariantPicker.baseLanguage(tag) == wanted
             }) {
-                audioIndices = [asked] + audioIndices.filter { $0 != asked }
+                opening = asked
             }
+            if config.isLive { audioIndices = candidates.filter { audioIndices.contains($0) } + audioIndices.filter { !candidates.contains($0) } }
+            discoveredOpeningAudio = opening
             let tracks: [RemuxAudioTrack] = audioIndices.enumerated().map { position, index in
-                if let known = config.audioTracks.first(where: { $0.index == Int(index) }) { return known }
+                if var known = config.audioTracks.first(where: { $0.index == Int(index) }) {
+                    known.isDefault = index == opening
+                    return known
+                }
                 let metadata = input.pointee.streams[Int(index)]?.pointee.metadata
                 let language = av_dict_get(metadata, "language", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 let title = av_dict_get(metadata, "title", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 let name = !title.isEmpty ? title : !language.isEmpty ? language : "Audio \(position + 1)"
-                return RemuxAudioTrack(index: Int(index), name: name, language: language, serverAudioUrl: "")
+                var track = RemuxAudioTrack(index: Int(index), name: name, language: language, serverAudioUrl: "")
+                track.isDefault = index == opening
+                return track
             }
             stateLock.lock()
             inputAudioTracks = tracks
@@ -1829,7 +1815,6 @@ extension RemuxSession {
                 renamed.isHearingImpaired = track.isHearingImpaired
                 found[position] = renamed
             }
-            if discoversFileSubtitles { found = Self.generalFirst(found) }
             subtitleTracks = found
             stateLock.lock()
             inputSubtitles = found
@@ -1839,7 +1824,8 @@ extension RemuxSession {
         // With no video there is no variant for alternates to hang off, so an
         // audio-only session carries one track. Multi-track audio-only files
         // are a theoretical shape, not one a music library produces.
-        if !hasVideo && audioIndices.count > 1 { audioIndices = [audioIndices[0]] }
+        let openingAudioStream = discoveredOpeningAudio ?? config.audioTracks.first(where: \.isDefault).flatMap { track in audioIndices.first { audioIdentity[$0] == track.index } } ?? audioIndices.first
+        if !hasVideo && audioIndices.count > 1, let openingAudioStream { audioIndices = [openingAudioStream] }
         // The video track decides where the item ends, whichever stream runs longer. Off the
         // container's per-track lengths: the grid ends at the last frame, audio past it is not
         // written, and a track that stops before it is carried on with silence (padSilence).
@@ -1864,7 +1850,7 @@ extension RemuxSession {
             }
             stateLock.unlock()
         }
-        let speechReader: SpeechLevelReader? = config.isLive || !hasVideo ? nil : audioIndices.first.flatMap { index in
+        let speechReader: SpeechLevelReader? = config.isLive || !hasVideo ? nil : openingAudioStream.flatMap { index in
             input.pointee.streams[Int(index)].flatMap { SpeechLevelReader(stream: $0, index: index, into: speechLevels) }
         }
         // Every stream but the video, the audio and the image subtitles is discarded; the engine reads live text tracks itself.
@@ -2242,6 +2228,9 @@ extension RemuxSession {
             builtRenditions.append(Rendition(prefix: "", inputStreams: [videoIn], transcoder: nil, videoTranscoder: primaryVideoTranscoder,
                                              dolbyVision: primaryDolbyVision))
         }
+        stateLock.lock()
+        let openingAudioPosition = RemuxAudioTrack.openingPosition(inputAudioTracks ?? config.audioTracks)
+        stateLock.unlock()
         for (discoveredPosition, audioIndex) in audioIndices.enumerated() {
             let position = config.isLive ? discoveredPosition : config.audioTracks.firstIndex(where: { $0.index == audioIdentity[audioIndex] }) ?? discoveredPosition
             guard let transcoder = makeTranscoder(for: audioIndex) else {
@@ -2252,7 +2241,7 @@ extension RemuxSession {
                 // The playing track and every copied one are fed from the start: a copy costs a mux
                 // only, and a Dolby copy's header exists only once it has a packet. A converted
                 // track other than the playing one waits for a pick or the ramp.
-                rendition.active = !picksSubtitles || position == 0 || transcoder == nil
+                rendition.active = !picksSubtitles || position == openingAudioPosition || transcoder == nil
                 builtRenditions.append(rendition)
             } else {
                 // The audio-only case lands here too, with the video index left
