@@ -1,6 +1,8 @@
 import { FocusableButton } from "@/components/FocusableButton";
 import { GlassSurface } from "@/components/glass-surface";
 import { INFO_PILL_RADIUS, PageViewer, pageViewerStyles, type PageViewerHandle } from "@/components/page-viewer";
+import { RemoteHintPill } from "@/components/remote-hint-pill";
+import { TextSizePill } from "@/components/text-size-pill";
 import { COLORS } from "@/constants/colors";
 import { closeBook, isBookRendererAvailable, openBook, relayoutBook, renderPage, type BookLayout, type BookPosition, type OpenedBook } from "@/services/bookRenderer";
 import { ensureBookFile } from "@/services/books/file";
@@ -51,7 +53,6 @@ export default function BookReaderScreen() {
   const [fontStep, setFontStep] = useState(DEFAULT_FONT_STEP);
   const [error, setError] = useState<string | null>(null);
   const [relaying, setRelaying] = useState(false);
-  const [position, setPosition] = useState<BookPosition>();
 
   const viewerRef = useRef<PageViewerHandle>(null);
   const positionRef = useRef<BookPosition | undefined>(undefined);
@@ -167,7 +168,6 @@ export default function BookReaderScreen() {
         const resume = pageForTicks(opened.kind, item.UserData?.PlaybackPositionTicks, opened.pages);
         currentPageRef.current = resume;
         positionRef.current = opened.positions?.[resume];
-        setPosition(positionRef.current);
         setPages(opened.pages);
         setStartIndex(resume);
         setIndex(resume);
@@ -204,7 +204,6 @@ export default function BookReaderScreen() {
       if (applyingLandingRef.current) return;
       currentPageRef.current = next;
       positionRef.current = bookRef.current?.positions?.[next];
-      setPosition(positionRef.current);
       setIndex(next);
       const total = bookRef.current?.pages ?? 0;
       progressRef.current?.note(next, total);
@@ -250,7 +249,6 @@ export default function BookReaderScreen() {
           currentPageRef.current = result.page;
           // The returned position is the retained anchor, not the new page's beginning.
           positionRef.current = result.position ?? positionRef.current;
-          setPosition(positionRef.current);
           bookRef.current = { ...opened, pages: result.pages, positions: result.positions };
           generationRef.current += 1;
           setBook(bookRef.current);
@@ -363,18 +361,12 @@ export default function BookReaderScreen() {
 
   const isText = book.kind === "text";
   const overlay = (
-    <GlassSurface style={pageViewerStyles.infoPill} radius={INFO_PILL_RADIUS} tintColor={READER_CHROME_TINT} pointerEvents="none">
+    <GlassSurface style={[pageViewerStyles.infoPill, Platform.isTV && styles.tvPill]} radius={INFO_PILL_RADIUS} tintColor={READER_CHROME_TINT} pointerEvents="none">
       {relaying && <ActivityIndicator size="small" color={COLORS.TEXT_SECONDARY} />}
       <Text style={pageViewerStyles.infoName} numberOfLines={1}>
         {title}
       </Text>
-      <Text style={pageViewerStyles.infoCounter}>
-        {isText && position
-          ? t("reader.chapterProgress")
-              .replace("{chapter}", String(position.chapter + 1))
-              .replace("{percent}", String(Math.round(position.progress * 100)))
-          : `${index + 1} / ${pages}`}
-      </Text>
+      <Text style={pageViewerStyles.infoCounter}>{`${index + 1} / ${pages}`}</Text>
     </GlassSurface>
   );
 
@@ -388,21 +380,27 @@ export default function BookReaderScreen() {
       onLeave={leave}
       onSelect={nextPage}
       onPlayPause={isText ? cycleFont : undefined}
-      actions={
-        isText
-          ? [
-              { key: "smaller", icon: "remove", label: t("reader.smallerText"), onPress: () => stepFont(-1), keepOpen: true },
-              { key: "bigger", icon: "add", label: t("reader.biggerText"), onPress: () => stepFont(1), keepOpen: true },
-            ]
-          : []
+      topRight={
+        isText ? (
+          <TextSizePill
+            smallerLabel={t("reader.smallerText")}
+            biggerLabel={t("reader.biggerText")}
+            canSmaller={fontStep > 0}
+            canBigger={fontStep < FONT_SIZES.length - 1}
+            onSmaller={() => stepFont(-1)}
+            onBigger={() => stepFont(1)}
+          />
+        ) : undefined
       }
       holdChrome={relaying}
       navigationDisabled={relaying}
-      showActionLabels
       showPageControls
       edgeTapFraction={EDGE_TAP_FRACTION}
       triggerLabel={t("reader.bookActions")}
       overlay={overlay}
+      tvHint={
+        Platform.isTV && isText ? <RemoteHintPill symbol="playpause.fill" label={t("reader.textSize")} value={`${fontStep + 1} / ${FONT_SIZES.length}`} tintColor={READER_CHROME_TINT} /> : undefined
+      }
       zoomMode="image"
       onZoomSettled={handleZoomSettled}
       accessibilityLabel={t("reader.bookName").replace("{title}", title)}
@@ -415,6 +413,10 @@ export default function BookReaderScreen() {
 }
 
 const styles = StyleSheet.create({
+  // Inside a text page's 7% bottom margin.
+  tvPill: {
+    bottom: 16,
+  },
   loading: {
     flex: 1,
     backgroundColor: COLORS.MEDIA_BACKGROUND,

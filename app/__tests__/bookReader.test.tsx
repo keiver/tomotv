@@ -4,7 +4,7 @@
  * the last page played.
  */
 import React from "react";
-import { Text } from "react-native";
+import { Platform, Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
 const mockOpenBook = jest.fn();
@@ -104,7 +104,8 @@ describe("book reader", () => {
     await settle();
     expect(mockViewerProps.edgeTapFraction).toBe(0.1);
     expect(mockViewerProps.showPageControls).toBe(true);
-    expect(mockViewerProps.showActionLabels).toBe(true);
+    expect(mockViewerProps.actions).toBeUndefined();
+    expect(mockViewerProps.topRight).toBeUndefined();
   });
 
   it("writes the page it lands on and marks the last page played", async () => {
@@ -142,7 +143,7 @@ describe("book reader", () => {
     expect(mockViewerProps.pages).toBe(3);
 
     await act(async () => {
-      mockViewerProps.actions.find((action: { key: string }) => action.key === "bigger").onPress();
+      mockViewerProps.topRight.props.onBigger();
     });
     await settle();
     expect(mockRelayout).toHaveBeenCalledWith("t1", expect.any(Number), expect.objectContaining({ fontSize: expect.any(Number) }), undefined);
@@ -170,7 +171,7 @@ describe("book reader", () => {
   const later = { chapter: 1, offset: 900, progress: 0.6 };
   const resizedPositions = [beginning, earlier, later];
   const readout = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAllByType(Text).at(-1)!.props.children;
-  const changeFont = (key: string) => mockViewerProps.actions.find((action: { key: string }) => action.key === key).onPress();
+  const changeFont = (key: string) => mockViewerProps.topRight.props[key === "bigger" ? "onBigger" : "onSmaller"]();
 
   async function openText() {
     mockPlaybackTicks = 4_200_000;
@@ -183,21 +184,21 @@ describe("book reader", () => {
     return tree;
   }
 
-  it("keeps the same chapter, text offset and percentage through repeated resizing and rotation", async () => {
+  it("keeps the same chapter and text offset through repeated resizing and rotation", async () => {
     const tree = await openText();
-    expect(readout(tree)).toBe("Chapter 2 · 42%");
+    expect(readout(tree)).toBe("2 / 3");
     mockRelayout.mockResolvedValue({ page: 1, pages: 3, position: passage, positions: resizedPositions });
     for (const key of ["bigger", "smaller", "bigger"]) {
       await act(async () => changeFont(key));
       await settle();
       expect(mockRelayout).toHaveBeenLastCalledWith("t1", 1, expect.any(Object), passage);
-      expect(readout(tree)).toBe("Chapter 2 · 42%");
+      expect(readout(tree)).toBe("2 / 3");
     }
     mockWindow = { width: 800, height: 1000, scale: 2, fontScale: 1 };
     await act(async () => tree.update(<BookReaderScreen />));
     await settle();
     expect(mockRelayout).toHaveBeenLastCalledWith("t1", 1, expect.objectContaining({ pageWidth: 800, pageHeight: 1000 }), passage);
-    expect(readout(tree)).toBe("Chapter 2 · 42%");
+    expect(readout(tree)).toBe("2 / 3");
     await act(async () => jest.advanceTimersByTimeAsync(2000));
     expect(mockUpdateUserItemData).not.toHaveBeenCalled();
     act(() => tree.unmount());
@@ -209,13 +210,14 @@ describe("book reader", () => {
     await act(async () => changeFont("bigger"));
     await settle();
     await act(async () => mockViewerProps.onIndexChange(2));
-    expect(readout(tree)).toBe("Chapter 2 · 60%");
+    expect(readout(tree)).toBe("3 / 3");
     await act(async () => mockViewerProps.onIndexChange(1));
-    expect(readout(tree)).toBe("Chapter 2 · 40%");
+    expect(readout(tree)).toBe("2 / 3");
     mockRelayout.mockResolvedValue({ page: 2, pages: 4, position: earlier, positions: [beginning, beginning, earlier, later] });
     await act(async () => changeFont("smaller"));
+    await settle();
     expect(mockRelayout).toHaveBeenLastCalledWith("t1", 1, expect.any(Object), earlier);
-    expect(readout(tree)).toBe("Chapter 2 · 40%");
+    expect(readout(tree)).toBe("3 / 4");
     act(() => tree.unmount());
   });
 
@@ -236,7 +238,7 @@ describe("book reader", () => {
     expect(mockRelayout.mock.calls.map((call) => call[3])).toEqual([passage, passage]);
     expect(mockRelayout.mock.calls[1][1]).toBe(2);
     expect(mockViewerProps.navigationDisabled).toBe(false);
-    expect(readout(tree)).toBe("Chapter 2 · 42%");
+    expect(readout(tree)).toBe("4 / 5");
     act(() => tree.unmount());
   });
 
@@ -249,7 +251,57 @@ describe("book reader", () => {
     await act(async () => jest.advanceTimersByTimeAsync(2000));
     expect(mockUpdateUserItemData).toHaveBeenCalledTimes(1);
     expect(mockUpdateUserItemData).toHaveBeenCalledWith("book-1", { PlaybackPositionTicks: 0, Played: false });
-    expect(readout(tree)).toBe("Chapter 1 · 0%");
+    expect(readout(tree)).toBe("1 / 1");
+    act(() => tree.unmount());
+  });
+
+  it("shows a text book's page and page count, and the new page and count after a font change", async () => {
+    const tree = await openText();
+    expect(readout(tree)).toBe("2 / 3");
+    mockRelayout.mockResolvedValue({ page: 4, pages: 9, position: passage, positions: Array.from({ length: 9 }, () => passage) });
+    await act(async () => changeFont("bigger"));
+    await settle();
+    expect(readout(tree)).toBe("5 / 9");
+    act(() => tree.unmount());
+  });
+
+  it("gives the viewer a play/pause text size hint on TV for a text book only", async () => {
+    const wasTV = Platform.isTV;
+    Object.defineProperty(Platform, "isTV", { value: true, configurable: true });
+    try {
+      const text = await openText();
+      expect(mockViewerProps.tvHint.props).toEqual(expect.objectContaining({ symbol: "playpause.fill", label: "Text size", value: "2 / 4" }));
+      mockRelayout.mockResolvedValue({ page: 1, pages: 3, position: passage, positions: resizedPositions });
+      await act(async () => mockViewerProps.onPlayPause());
+      await settle();
+      expect(mockViewerProps.tvHint.props.value).toBe("3 / 4");
+      act(() => text.unmount());
+      mockOpenBook.mockResolvedValue({ token: "t1", kind: "fixed", pages: 3, title: "Comic" });
+      let fixed!: TestRenderer.ReactTestRenderer;
+      await act(async () => {
+        fixed = TestRenderer.create(<BookReaderScreen />);
+      });
+      await settle();
+      expect(mockViewerProps.tvHint).toBeUndefined();
+      act(() => fixed.unmount());
+    } finally {
+      Object.defineProperty(Platform, "isTV", { value: wasTV, configurable: true });
+    }
+  });
+
+  it("gives a text book a text size control that stops at the smallest and largest size, and no hint off TV", async () => {
+    const tree = await openText();
+    expect(mockViewerProps.tvHint).toBeUndefined();
+    expect(mockViewerProps.topRight.props).toEqual(expect.objectContaining({ smallerLabel: "Smaller text", biggerLabel: "Bigger text", canSmaller: true, canBigger: true }));
+    mockRelayout.mockResolvedValue({ page: 1, pages: 3, position: passage, positions: resizedPositions });
+    await act(async () => changeFont("smaller"));
+    await settle();
+    expect(mockViewerProps.topRight.props.canSmaller).toBe(false);
+    for (let step = 0; step < 3; step++) {
+      await act(async () => changeFont("bigger"));
+      await settle();
+    }
+    expect(mockViewerProps.topRight.props).toEqual(expect.objectContaining({ canSmaller: true, canBigger: false }));
     act(() => tree.unmount());
   });
 
@@ -316,7 +368,7 @@ describe("book reader", () => {
     });
     await settle();
     await act(async () => {
-      mockViewerProps.actions.find((action: { key: string }) => action.key === "bigger").onPress();
+      mockViewerProps.topRight.props.onBigger();
     });
 
     tree.unmount();

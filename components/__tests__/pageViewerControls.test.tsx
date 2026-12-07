@@ -33,25 +33,19 @@ import { GlassActionCluster } from "@/components/glass-action-cluster";
 let tree: TestRenderer.ReactTestRenderer;
 const platformIsTV = Platform.isTV;
 const onIndexChange = jest.fn();
-const smaller = jest.fn();
-const bigger = jest.fn();
+const onLeave = jest.fn();
 const defaults: PageViewerProps = {
   pages: 3,
   uriAt: (index) => `file:///page-${index}.jpg`,
   onIndexChange,
-  onLeave: jest.fn(),
+  onLeave,
   zoomMode: "none",
   triggerLabel: "Book actions",
   accessibilityLabel: "Book",
   previousLabel: "Previous page",
   nextLabel: "Next page",
   keyOwner: "book-reader",
-  showActionLabels: true,
   showPageControls: true,
-  actions: [
-    { key: "smaller", icon: "remove", label: "Smaller text", onPress: smaller, keepOpen: true },
-    { key: "bigger", icon: "add", label: "Bigger text", onPress: bigger, keepOpen: true },
-  ],
 };
 
 function mount(props: Partial<PageViewerProps> = {}) {
@@ -86,15 +80,24 @@ afterEach(() => {
   jest.useRealTimers();
 });
 
-test("the font actions have visible names, adjust text, and keep the menu open", () => {
-  mount();
+test("with no actions there is no menu: Close is its own button and the top right control is drawn in the chrome", () => {
+  mount({ topRight: <Text>text size</Text> });
+  expect(tree.root.findAllByType(GlassActionCluster)).toHaveLength(0);
+  expect(button("Book actions")).toBeUndefined();
+  act(() => button("Close").props.onPress());
+  expect(onLeave).toHaveBeenCalledTimes(1);
+  expect(
+    chrome()
+      .findAllByType(Text)
+      .map((node) => node.props.children),
+  ).toContain("text size");
+  act(() => jest.advanceTimersByTime(3000));
+  expect(chrome().props.pointerEvents).toBe("none");
+});
+
+test("an open menu holds the controls up until it closes", () => {
+  mount({ actions: [{ key: "slideshow", icon: "play", label: "Play slideshow", onPress: jest.fn() }] });
   act(() => button("Book actions").props.onPress());
-  const labels = tree.root.findAllByType(Text).map((node) => node.props.children);
-  expect(labels).toEqual(expect.arrayContaining(["Smaller text", "Bigger text"]));
-  act(() => button("Smaller text").props.onPress());
-  act(() => button("Bigger text").props.onPress());
-  expect(smaller).toHaveBeenCalledTimes(1);
-  expect(bigger).toHaveBeenCalledTimes(1);
   expect(tree.root.findByType(GlassActionCluster).props.expanded).toBe(true);
   act(() => jest.advanceTimersByTime(4000));
   expect(chrome().props.pointerEvents).toBe("box-none");
@@ -165,10 +168,21 @@ test("TV arrows are visual hints; the focus holder and remote still control read
   expect(StyleSheet.flatten(chrome().props.style).opacity).toBe(1);
 });
 
+test("on TV the overlay stays outside the layer that fades, and the hint fades with the arrows", () => {
+  Object.defineProperty(Platform, "isTV", { value: true, configurable: true });
+  mount({ overlay: <Text>2 / 3</Text>, tvHint: <Text>Text size</Text> });
+  const texts = (node: TestRenderer.ReactTestInstance) => node.findAllByType(Text).map((text) => text.props.children);
+  act(() => jest.advanceTimersByTime(3000));
+  expect(StyleSheet.flatten(chrome().props.style).opacity).toBe(0);
+  expect(texts(chrome())).toContain("Text size");
+  expect(texts(chrome())).not.toContain("2 / 3");
+  expect(texts(tree.root)).toContain("2 / 3");
+});
+
 test("other page viewers retain the icon menu without side arrows", () => {
-  mount({ showPageControls: false, showActionLabels: false });
+  mount({ showPageControls: false, actions: [{ key: "slideshow", icon: "play", label: "Play slideshow", onPress: jest.fn() }] });
   expect(tree.root.findAllByType(PageTurnControls)).toHaveLength(0);
-  expect(tree.root.findByType(GlassActionCluster).props.showLabels).toBe(false);
+  expect(tree.root.findByType(GlassActionCluster).props.actions.map((action: { key: string }) => action.key)).toEqual(["close", "slideshow"]);
 });
 
 test("repagination blocks remote and imperative page steps while allowing the new layout to land", () => {

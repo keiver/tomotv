@@ -575,7 +575,7 @@
   "reader.continueReading": "Continue Reading",
   "reader.smallerText": "Smaller text",
   "reader.biggerText": "Bigger text",
-  "reader.chapterProgress": "Chapter {chapter} · {percent}%",
+  "reader.textSize": "Text size",
   "reader.unableToLoad": "Unable to Load Book",
   "reader.locked": "This book is password protected.",
   "reader.next": "Next page",

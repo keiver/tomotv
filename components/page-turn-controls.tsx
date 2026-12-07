@@ -1,6 +1,7 @@
 import { GlassSurface } from "@/components/glass-surface";
 import { CONTROL_TINT } from "@/components/glass-icon-button";
 import { COLORS } from "@/constants/colors";
+import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
 import { Platform, Pressable, StyleSheet, View } from "react-native";
@@ -18,11 +19,12 @@ interface PageTurnControlsProps {
 
 /** Touch buttons and non-focusable TV hints share the viewer's fading chrome layer. */
 export function PageTurnControls({ previousLabel, nextLabel, canGoBack, canGoForward, onPrevious, onNext, left, right }: PageTurnControlsProps) {
+  const { accent } = useCardPalette();
   const size = Platform.isTV ? 64 : 44;
   const control = (direction: "back" | "forward", label: string, enabled: boolean, onPress: () => void) => {
     const surface = (
       <GlassSurface style={[styles.circle, { width: size, height: size }]} radius={size / 2} tintColor={CONTROL_TINT} interactive={!Platform.isTV && enabled}>
-        <Ionicons name={direction === "back" ? "chevron-back" : "chevron-forward"} size={Platform.isTV ? 32 : 24} color={enabled ? COLORS.TEXT_PRIMARY : COLORS.TEXT_SECONDARY} />
+        <Ionicons name={direction === "back" ? "chevron-back" : "chevron-forward"} size={Platform.isTV ? 32 : 24} color={enabled ? accent : COLORS.TEXT_SECONDARY} />
       </GlassSurface>
     );
     return Platform.isTV ? (
