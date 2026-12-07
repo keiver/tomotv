@@ -269,6 +269,12 @@ final class ParallelRangeReader: NSObject {
 }
 
 extension ParallelRangeReader: URLSessionDataDelegate {
+    /// Only a 206 carries the bytes of the range asked for: any other answer ends before its body is taken.
+    func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse,
+                    completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+        completionHandler((response as? HTTPURLResponse)?.statusCode == 206 ? .allow : .cancel)
+    }
+
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         lock.lock()
         if let index = taskChunk[dataTask.taskIdentifier], !closed {
