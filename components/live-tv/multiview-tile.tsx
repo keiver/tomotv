@@ -90,7 +90,7 @@ function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible,
       hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
       accessibilityLabel={[cleanLabel(channel.Name ?? ""), airing].filter(Boolean).join(", ")}
-      style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }, ringed && [styles.focused, { shadowColor: accent }]]}>
+      style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]}>
       {overlay ? null : frame ? null : logo ? (
         <Image source={logo} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
       ) : (
@@ -197,11 +197,6 @@ const styles = StyleSheet.create({
   focusRing: {
     ...StyleSheet.absoluteFill,
     borderWidth: CARD_FOCUS.BORDER_WIDTH_FOCUSED,
-  },
-  focused: {
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: CARD_FOCUS.GLOW_OPACITY,
-    shadowRadius: IS_TV ? CARD_FOCUS.GLOW_RADIUS.tv : CARD_FOCUS.GLOW_RADIUS.phone,
   },
   logo: {
     position: "absolute",

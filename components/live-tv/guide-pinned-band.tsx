@@ -228,13 +228,15 @@ export function GuidePinnedBand({
       ) : null}
     </View>
   );
+  const glow = pinnedButtonGlow(accent, SIDE_BUTTON);
   const buttons = (
-    <View style={[styles.buttons, pinnedButtonGlow(accent)]}>
+    <View style={styles.buttons}>
       <GlassIconButton
         icon={muted ? "volume-mute-outline" : "volume-high-outline"}
         iconSize={SIDE_ICON}
         size={SIDE_BUTTON}
         color={accent}
+        style={glow}
         onPress={toggleMute}
         accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
       />
@@ -246,6 +248,7 @@ export function GuidePinnedBand({
             size={SIDE_BUTTON}
             color={COLORS.DESTRUCTIVE}
             label={ON_PICTURE ? undefined : recordButton.text}
+            style={glow}
             onPress={recordButton.onPress}
             accessibilityLabel={recordButton.label}
           />
@@ -256,11 +259,12 @@ export function GuidePinnedBand({
         iconSize={SIDE_ICON}
         size={SIDE_BUTTON}
         color={accent}
+        style={glow}
         onPress={toggleSize}
         accessibilityLabel={t(extended ? "liveTv.smallerPicture" : "liveTv.largerPicture")}
       />
       <View testID="guide-pinned-close">
-        <CloseOverlayButton onPress={onClose} size={SIDE_BUTTON} color={accent} />
+        <CloseOverlayButton onPress={onClose} size={SIDE_BUTTON} color={accent} style={glow} />
       </View>
     </View>
   );
