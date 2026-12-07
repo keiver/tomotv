@@ -202,7 +202,7 @@ For iOS/Android:
 - **react-native-video** 6.20.0 - Native video playback with full codec support
 - **React Native Reanimated** 4.7.1 - GPU-accelerated animations
 - **TypeScript** 5.9.x - Full type safety
-- **Jest** 29.7.x - Testing framework
+- **Jest** 30.5.x - Testing framework
 - **expo-tvos-search** 2.4.x - Native tvOS search UI (separate repo)
 
 ### Folder Structure
