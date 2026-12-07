@@ -80,6 +80,7 @@ import { cardResumeProgress } from "@/utils/resumeProgress";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
 import { sharePhoto } from "@/services/sharePhoto";
 import { subscribe as subscribeSyncPlay } from "@/services/syncPlayManager";
+import { itemGlyph } from "@/utils/itemGlyph";
 import { Ionicons } from "@expo/vector-icons";
 import { Image, type ImageRef } from "expo-image";
 
@@ -100,8 +101,9 @@ const IS_PAD = !IS_TV && Platform.OS === "ios" && Platform.isPad;
 const HERO_GROW = 35;
 // TV: the title and CTA row rise this far onto the art, so the CTAs land on its foot.
 const TV_CONTENT_RISE = 120;
-// The brand face's box, shared by boxed art: clear of the hero's sides, the fade and on TV the risen title.
+// The kind glyph's box, shared by boxed art: clear of the hero's sides, the fade and on TV the risen title.
 const HERO_BOX = { side: IS_TV ? 80 : 44, top: IS_TV ? 40 : 12, bottom: IS_TV ? 48 + TV_CONTENT_RISE : 20 };
+const HERO_GLYPH_INK = "rgba(255, 255, 255, 0.45)";
 // The fade's one colour, the surface under the hero (TV card SURFACE, touch card BACKGROUND), so it never dips darker than the card.
 const HERO_FADE_RGB = IS_TV ? "rgba(44, 44, 46, " : "rgba(20, 20, 20, ";
 
@@ -154,7 +156,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   // Seeded, not zero: the hero spans the card, so the first paint already has the final height
   // and onLayout only refines it.
   const [heroWidth, setHeroWidth] = useState(IS_TV ? Math.min(1100, windowWidth * 0.86) : padFitWidth(windowWidth, insets.left + insets.right, IS_PAD ? "center" : "bottom"));
-  // The last hero load's answer: its image, or null when it failed and the brand face stands in.
+  // The last hero load's answer: its image, or null when it failed and the kind glyph stands in.
   const [heroLoad, setHeroLoad] = useState<{ uri: string; ref: ImageRef | null }>({ uri: "", ref: null });
   // Seeded heroWidth paints frame one; this says the measured one has landed, and the fade
   // must not start on a guess.
@@ -162,7 +164,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   const heroFade = useSharedValue(0);
   const reducedMotion = useReducedMotion();
   // One art area for every item and state, set by the hero's width alone: 16:9, and on a phone
-  // never past 42% of the window. Art, collage or brand face, nothing that loads late resizes it.
+  // never past 42% of the window. Art, collage or kind glyph, nothing that loads late resizes it.
   const heroArtArea = heroWidth > 0 ? (IS_TV ? (heroWidth * 9) / 16 : Math.min((heroWidth * 9) / 16, windowHeight * 0.42)) : 0;
   const heroHeight = heroArtArea > 0 ? heroArtArea + HERO_GROW : 0;
   const heroRise = IS_TV ? TV_CONTENT_RISE : 0;
@@ -201,6 +203,8 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   const { state: downloadState, toggle: toggleDownload } = useItemDownload(details);
   const pendingClearRef = useRef<{ id: string; container?: string } | null>(null);
   const clearInFlightRef = useRef<Promise<boolean> | null>(null);
+  // The played toggle's unsent change; null while the circle matches what the server holds.
+  const pendingPlayedRef = useRef<{ id: string; played: boolean; resumeTicks?: number } | null>(null);
   // The folder the item actually lives in. A library root lists items whose ParentId is the
   // PHYSICAL folder, never the CollectionFolder id the screen holds, so ParentId alone can't
   // tell "already here" from "lives elsewhere".
@@ -241,6 +245,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
         setDetailsAtMs(Date.now());
         setIsFavorite(!!fetched.UserData?.IsFavorite);
         setIsPlayed(!!fetched.UserData?.Played);
+        pendingPlayedRef.current = null;
       } catch (error) {
         logger.warn("Video info failed to load", error, { service: "VideoInfo", videoId: params.videoId });
         if (!cancelled) setFailed(true);
@@ -266,39 +271,64 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
     };
   }, [params.videoId, guideProgram, attempt, subtitleRev]);
 
+  // The played toggle's write, sent after any clear: a clear unmarks the item and zeroes its position.
+  const commitPlayed = useCallback(async (cleared: boolean): Promise<void> => {
+    const pending = pendingPlayedRef.current;
+    if (!pending) return;
+    pendingPlayedRef.current = null;
+    if (cleared && !pending.played) return;
+    try {
+      await setVideoPlayed(pending.id, pending.played, pending.resumeTicks === undefined ? undefined : cleared ? 0 : pending.resumeTicks);
+      setDetails((current) => (current?.Id === pending.id ? { ...current, UserData: { ...current.UserData, Played: pending.played } } : current));
+      setIsPlayed(pending.played);
+    } catch (error) {
+      setIsPlayed(!pending.played);
+      logger.warn("Failed to toggle played", error, { service: "VideoInfo", videoId: pending.id });
+    }
+  }, []);
+
   // Leaving the panel performs it. Ref-only and idempotent so the play paths can commit before
   // pushing (tvOS keeps this screen mounted under the player), with unmount as the backstop for
   // every other exit. Resolves true once the resume point is gone, so a play press can wait on it.
   const commitClearProgress = useCallback(async (): Promise<boolean> => {
     const pending = pendingClearRef.current;
-    // A drag away started the DELETE; a play press after the drag back waits on that one.
-    if (!pending) return clearInFlightRef.current ?? false;
+    if (!pending) {
+      await commitPlayed(false);
+      // A drag away started the DELETE; a play press after the drag back waits on that one.
+      return clearInFlightRef.current ?? false;
+    }
     pendingClearRef.current = null;
     setClearArmed(false);
     if (pending.container) {
       dismissNextUpContainer(pending.container);
       notifyResumeChange();
+      await commitPlayed(false);
       return true;
     }
-    const clearing = clearResumePosition(pending.id).then(
-      () => {
-        // The pager keeps this panel mounted, so a drag back plays from what the server holds.
-        setDetails((current) => (current?.Id === pending.id ? { ...current, UserData: { ...current.UserData, PlaybackPositionTicks: 0, Played: false } } : current));
-        // DELETE /UserPlayedItems unmarks the item too, so the watched toggle follows.
-        setIsPlayed(false);
-        return true;
-      },
-      (error: unknown) => {
-        logger.warn("Failed to clear progress", error, { service: "VideoInfo", videoId: pending.id });
-        return false;
-      },
-    );
+    const clearing = clearResumePosition(pending.id)
+      .then(
+        () => {
+          // The pager keeps this panel mounted, so a drag back plays from what the server holds.
+          setDetails((current) => (current?.Id === pending.id ? { ...current, UserData: { ...current.UserData, PlaybackPositionTicks: 0, Played: false } } : current));
+          // DELETE /UserPlayedItems unmarks the item too, so the watched toggle follows.
+          setIsPlayed(false);
+          return true;
+        },
+        (error: unknown) => {
+          logger.warn("Failed to clear progress", error, { service: "VideoInfo", videoId: pending.id });
+          return false;
+        },
+      )
+      .then(async (cleared) => {
+        await commitPlayed(cleared);
+        return cleared;
+      });
     clearInFlightRef.current = clearing;
     void clearing.then(() => {
       if (clearInFlightRef.current === clearing) clearInFlightRef.current = null;
     });
     return clearing;
-  }, []);
+  }, [commitPlayed]);
 
   useEffect(() => () => void commitClearProgress(), [commitClearProgress]);
   // Swiping to a sibling leaves this panel as surely as closing it.
@@ -390,18 +420,16 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
     }
   }, [isFavorite, params.videoId]);
 
+  // Marks the change, it does not write one: leaving the panel does, as with Clear Progress.
   const toggleWatched = useCallback(async (): Promise<boolean> => {
+    if (!details) return false;
     const next = !isPlayed;
     setIsPlayed(next);
-    try {
-      await setVideoPlayed(params.videoId, next);
-      return true;
-    } catch (error) {
-      setIsPlayed(!next);
-      logger.warn("Failed to toggle played", error, { service: "VideoInfo", videoId: params.videoId });
-      return false;
-    }
-  }, [isPlayed, params.videoId]);
+    // An item keeps its resume point through the write; a folder's write covers what it holds.
+    pendingPlayedRef.current =
+      next === !!details.UserData?.Played ? null : { id: details.Id, played: next, resumeTicks: isFolder(details) ? undefined : (details.UserData?.PlaybackPositionTicks ?? 0) };
+    return true;
+  }, [isPlayed, details]);
 
   // The panel stays open: the confirmation states the total and the space left, and backing
   // out from under it would take the numbers away before they could be read.
@@ -1039,6 +1067,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
           <InfoActionRow
             isFavorite={isFavorite}
             isPlayed={isPlayed}
+            read={book}
             cleared={clearArmed}
             onToggleFavorite={toggleFavorite}
             onToggleWatched={toggleWatched}
@@ -1170,7 +1199,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   ) : (
     <View style={IS_TV ? styles.flex : styles.padBody}>
       {/* The artwork holds still behind the scroll; the scrim and the content's fill ride up over it.
-          Artless items keep the same hero with the brand face (layer-front) centered in it, the cards' no-poster mark. */}
+          Artless items keep the same hero with their kind's glyph centered in it, the cards' no-poster mark. */}
       <View pointerEvents="none" style={[styles.heroArt, heroHeight > 0 && { height: heroHeight }, !shown && styles.unseen]}>
         {liveFrame ? (
           <View pointerEvents="none" style={[styles.liveArt, { height: heroArtArea }]}>
@@ -1196,14 +1225,9 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
             <PosterCollage items={preview} height={IS_TV ? 600 : 300} />
           </View>
         ) : (
-          <Image
-            source={require("@/assets/brand/layer-front.png")}
-            style={styles.heroFace}
-            contentFit="contain"
-            transition={0}
-            accessible
-            accessibilityLabel={t("a11y.artwork").replace("{title}", title)}
-          />
+          <View style={styles.heroGlyph} accessible accessibilityLabel={t("a11y.artwork").replace("{title}", title)}>
+            <Ionicons name={live ? "tv-outline" : isContainer ? "folder-outline" : itemGlyph(details)} size={IS_TV ? 140 : 88} color={HERO_GLYPH_INK} />
+          </View>
         )}
       </View>
       <CardDragScroll
@@ -1390,14 +1414,14 @@ const styles = StyleSheet.create({
     bottom: 0,
     boxShadow: `${RECESS_EDGE.LIP_TOP}, ${RECESS_EDGE.RIM}`,
   },
-  // Transparent brand face, contained and inset so it reads as a small centered
-  // mark over the hero's dark fill rather than full-bleed art.
-  heroFace: {
+  heroGlyph: {
     position: "absolute",
     top: 0,
     left: 0,
     right: 0,
     bottom: 0,
+    justifyContent: "center",
+    alignItems: "center",
     marginHorizontal: HERO_BOX.side,
     marginTop: HERO_BOX.top,
     marginBottom: HERO_BOX.bottom,

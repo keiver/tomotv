@@ -111,7 +111,7 @@ describe("Video info panel on Apple TV: a channel's live picture", () => {
     expect(tree.root.findAllByType(LiveClip)).toHaveLength(0);
   });
 
-  it("keeps the brand face when no picture was grabbed", async () => {
+  it("shows no picture when none was grabbed", async () => {
     mockFrame = undefined;
     mockClip = undefined;
     const tree = await mount();

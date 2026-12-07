@@ -17,11 +17,11 @@ import { useNowPlayingProgress } from "@/hooks/useNowPlayingProgress";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
 import { showsChannelLogo } from "@/services/itemArtwork";
-import { isAudioItem, isBook } from "@/services/jellyfinApi";
 import { LIVE_FRAME_TRANSITION_MS, type LiveFrame } from "@/services/liveFrames";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatClock, formatDayLabel } from "@/utils/guide";
+import { itemGlyph } from "@/utils/itemGlyph";
 import { namedAction } from "@/utils/namedAction";
 import { formatIndexBadge } from "@/utils/seasonEpisode";
 import { Ionicons } from "@expo/vector-icons";
@@ -363,11 +363,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
             // No artwork: a glyph for the item's kind on the dark card fill. The title
             // lives in the line under the card, same as postered cards.
             <View style={styles.placeholderPoster}>
-              <Ionicons
-                name={isChannel ? "tv-outline" : (titleIcon ?? (isAudioItem(video) ? "musical-note-outline" : isBook(video) ? "book-outline" : "tv-outline"))}
-                size={IS_TV ? 90 : 56}
-                color="rgba(255, 255, 255, 0.45)"
-              />
+              <Ionicons name={isChannel ? "tv-outline" : (titleIcon ?? itemGlyph(video))} size={IS_TV ? 90 : 56} color="rgba(255, 255, 255, 0.45)" />
             </View>
           )}
 

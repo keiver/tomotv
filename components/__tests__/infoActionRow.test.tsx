@@ -38,6 +38,38 @@ describe("InfoActionRow stop circle", () => {
   });
 });
 
+describe("InfoActionRow played toggle wording", () => {
+  const labels = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType(FocusableButton).map((node) => (node.props as CircleProps).accessibilityLabel);
+  const words = (renderer: TestRenderer.ReactTestRenderer) => {
+    const { Text } = jest.requireActual("react-native");
+    return renderer.root.findAllByType(Text).map((node: TestRenderer.ReactTestInstance) => node.props.children);
+  };
+
+  it("says read for a book and watched for everything else", async () => {
+    const toggle = jest.fn(async () => true);
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<InfoActionRow read onToggleWatched={toggle} />);
+    });
+    expect(labels(renderer)).toEqual(["info.markRead"]);
+    expect(words(renderer)).toContain("info.word.read");
+    await act(async () => renderer.update(<InfoActionRow read isPlayed onToggleWatched={toggle} />));
+    expect(labels(renderer)).toEqual(["info.markUnread"]);
+    await act(async () => renderer.update(<InfoActionRow onToggleWatched={toggle} />));
+    expect(labels(renderer)).toEqual(["info.markWatched"]);
+    expect(words(renderer)).toContain("info.word.watched");
+  });
+
+  it("reports a book marked as read after the write lands", async () => {
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<InfoActionRow read onToggleWatched={jest.fn(async () => true)} />);
+    });
+    await act(async () => (renderer.root.findByType(FocusableButton).props as CircleProps).onPress!());
+    expect(words(renderer)).toContain("info.markedRead");
+  });
+});
+
 describe("InfoActionRow layout", () => {
   it("wraps its circles inside the panel's width instead of overflowing it", async () => {
     const { StyleSheet, View } = jest.requireActual("react-native");

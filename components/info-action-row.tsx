@@ -24,6 +24,8 @@ const MESSAGE_MS = 2200;
 interface InfoActionRowProps {
   isFavorite?: boolean;
   isPlayed?: boolean;
+  /** A book: the played toggle says read where it says watched. */
+  read?: boolean;
   /** Progress was cleared while this panel has been open, so the snapshot is still restorable. */
   cleared?: boolean;
   /** Resolve false when the write did not land, so the caption reports what happened. Omit where no favorite is readable. */
@@ -102,6 +104,7 @@ type ActionKey = "favorite" | "watched" | "progress" | "download" | "stop" | `ex
 export function InfoActionRow({
   isFavorite = false,
   isPlayed = false,
+  read = false,
   cleared = false,
   onToggleFavorite,
   onToggleWatched,
@@ -137,7 +140,8 @@ export function InfoActionRow({
 
   // Labels state the press, not the noun, so the caption reads the same way the row acts.
   const favoriteLabel = isFavorite ? t("info.removeFavorite") : t("info.addFavorite");
-  const watchedLabel = isPlayed ? t("info.markUnwatched") : t("info.markWatched");
+  const watchedLabel = read ? (isPlayed ? t("info.markUnread") : t("info.markRead")) : isPlayed ? t("info.markUnwatched") : t("info.markWatched");
+  const watchedDone = read ? (isPlayed ? t("info.markedUnread") : t("info.markedRead")) : isPlayed ? t("info.markedUnwatched") : t("info.markedWatched");
   const progressLabel = cleared ? t("info.restoreProgress") : t("info.clearProgress");
   const download = downloadCopy()[downloadState ?? "none"];
   const focusLabel =
@@ -201,10 +205,10 @@ export function InfoActionRow({
             icon: "eye.fill",
             offIcon: "eye.slash",
             selected: isPlayed,
-            word: t("info.word.watched"),
+            word: read ? t("info.word.read") : t("info.word.watched"),
             accessibilityLabel: watchedLabel,
             run: onToggleWatched,
-            done: isPlayed ? t("info.markedUnwatched") : t("info.markedWatched"),
+            done: watchedDone,
           },
         ]
       : []),

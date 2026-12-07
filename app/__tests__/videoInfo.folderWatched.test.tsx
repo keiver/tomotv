@@ -80,13 +80,27 @@ const mockDetails = fetchItemDetails as jest.Mock;
 
 type RowProps = { isPlayed?: boolean; onToggleWatched?: () => Promise<boolean> };
 
+let tree: TestRenderer.ReactTestRenderer;
+
 async function lastRowProps(item: Partial<JellyfinItem>): Promise<RowProps | undefined> {
   mockDetails.mockResolvedValue({ Id: "folder-1", Name: "Folder", DateCreated: "2026-08-27T00:00:00Z", ...item });
   mockParams.mockReturnValue({ videoId: "folder-1" });
   await act(async () => {
-    TestRenderer.create(<VideoInfoScreen />);
+    tree = TestRenderer.create(<VideoInfoScreen />);
   });
   return mockActionRow.mock.calls.at(-1)?.[0];
+}
+
+/** The toggle's write is sent when the panel closes. */
+async function toggleAndClose(props: RowProps | undefined) {
+  await act(async () => {
+    await props?.onToggleWatched?.();
+  });
+  expect(setVideoPlayed).not.toHaveBeenCalled();
+  await act(async () => {
+    tree.unmount();
+    await Promise.resolve();
+  });
 }
 
 describe("Video info: watched circle on a container", () => {
@@ -96,20 +110,16 @@ describe("Video info: watched circle on a container", () => {
     const props = await lastRowProps({ Type: "Season", UserData: { Played: false, PlayedPercentage: 37.5 } } as Partial<JellyfinItem>);
 
     expect(props?.isPlayed).toBe(false);
-    await act(async () => {
-      await props?.onToggleWatched?.();
-    });
-    expect(setVideoPlayed).toHaveBeenCalledWith("folder-1", true);
+    await toggleAndClose(props);
+    expect(setVideoPlayed).toHaveBeenCalledWith("folder-1", true, undefined);
   });
 
   it("marks a watched series unwatched", async () => {
     const props = await lastRowProps({ Type: "Series", UserData: { Played: true } } as Partial<JellyfinItem>);
 
     expect(props?.isPlayed).toBe(true);
-    await act(async () => {
-      await props?.onToggleWatched?.();
-    });
-    expect(setVideoPlayed).toHaveBeenCalledWith("folder-1", false);
+    await toggleAndClose(props);
+    expect(setVideoPlayed).toHaveBeenCalledWith("folder-1", false, undefined);
   });
 
   it("offers no watched circle on a collection or a plain folder", async () => {

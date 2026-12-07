@@ -72,6 +72,28 @@ describe("played state", () => {
       expect(init.method).toBe("DELETE");
     });
 
+    it("writes the flag with the resume point as user data when given one, never a DELETE", async () => {
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, status: 200 });
+      const listener = jest.fn();
+      const unsubscribe = subscribePlayedChange(listener);
+
+      await setVideoPlayed("item-1", false, 4_200_000);
+
+      const [url, init] = lastRequest();
+      expect(url).toBe("http://192.168.1.100:8096/UserItems/item-1/UserData?userId=test-user-id");
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body as string)).toEqual({ Played: false, PlaybackPositionTicks: 4_200_000 });
+      expect(listener).toHaveBeenCalledWith("item-1", false);
+      unsubscribe();
+    });
+
+    it("throws when the user data write is refused, so nothing is recorded", async () => {
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 500 });
+
+      await expect(setVideoPlayed("item-1", true, 0)).rejects.toThrow();
+      expect(getPlayedOverrides().has("item-1")).toBe(false);
+    });
+
     it("records the override and notifies subscribers on success", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, status: 200 });
       const listener = jest.fn();
