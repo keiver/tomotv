@@ -3,6 +3,7 @@ import { CardCornerNotch } from "@/components/card-corner-notch";
 import { CardNavProgress } from "@/components/card-nav-progress";
 import { CardStand, STAND_NAME_TEXT } from "@/components/card-stand";
 import { LevelBars } from "@/components/level-bars";
+import { GRID_LINE } from "@/components/live-tv/guide-cell";
 import { LiveClip } from "@/components/live-tv/live-clip";
 import { LiveFreshnessBadge } from "@/components/live-tv/live-freshness-badge";
 import { CARD_CHROME, CARD_DEPTH, CARD_FOCUS, cardPosterHeight, cardSlotRatio, DESIGN, GRID, RAISED_EDGE, slotColumns, STAND_HEIGHT, STAND_ROW_ROOM, type SlotOrientation } from "@/constants/app";
@@ -389,8 +390,8 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
             </View>
           ) : null}
           {notchShown && artBadge && !offlinePill ? <CardCornerNotch segments={artBadge} tone={video.Type === "Program" || channelNow ? "live" : "plain"} focused={focused} /> : null}
-          {/* The lit edge, on top so the art sits under it */}
-          <View style={[styles.borderOverlay, focused && styles.borderOverlayFocused, square && styles.square, (standed || !liveCard) && styles.squareBottom]} pointerEvents="none" />
+          {/* The lit edge, on top so the art sits under it; a square guide card takes the program grid's line instead. */}
+          <View style={[styles.borderOverlay, focused && styles.borderOverlayFocused, square && styles.gridEdge, (standed || !liveCard) && styles.squareBottom]} pointerEvents="none" />
         </View>
         {/* Inside the card, under the picture's slot: the glow wraps both and the picture keeps its size. */}
         {standed ? (
@@ -574,6 +575,12 @@ const styles = StyleSheet.create({
   },
   square: {
     borderRadius: 0,
+  },
+  gridEdge: {
+    borderRadius: 0,
+    boxShadow: "none",
+    borderLeftWidth: 1,
+    borderColor: GRID_LINE,
   },
   squareBottom: {
     borderBottomLeftRadius: 0,
