@@ -38,7 +38,6 @@ class MultiAudioVideoPlugin: RNVAVPlayerPlugin {
         }
 
         let url = urlAsset.url.absoluteString
-        NSLog("[MultiAudioVideoPlugin] Checking URL: \(url)")
 
         // Check for our custom protocol (jellyfin-multi://)
         guard url.starts(with: "jellyfin-multi://") else {
