@@ -68,7 +68,7 @@ final class SpeechLevels {
 final class SpeechLevelReader {
     let streamIndex: Int32
     private let levels: SpeechLevels
-    private let queue = DispatchQueue(label: "tomo.speech-levels", qos: .utility)
+    private let queue = DispatchQueue(label: "tomo.speech-levels", qos: .userInitiated)
     private let timeBase: Double
     private var decoder: UnsafeMutablePointer<AVCodecContext>?
     private var resampler: OpaquePointer?

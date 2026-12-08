@@ -7,6 +7,7 @@
 - A re-encoded segment opens on its keyframe. The keyframe was requested when the packet crossing the segment start entered the decoder, so it fell on an older frame: measured on 24 fps sources with a keyframe every 10 s, 10 frames early on VP9 and MPEG-4 and 3 on MPEG-2 with B-frames, leaving 10 and 3 of a segment's 144 frames decodable on their own, also on the segment a seek opens. The decoded frame that crosses the segment start is the keyframe, chosen as it enters the encoder (`process(packet:segmentStartsAt:emit:)`). `ReencodedSegmentKeyframeTests`.
 - `PlaylistShim`: with a resume point, the segment holding it is asked for (headers only) before the init file. Measured on Jellyfin with a resume at 120 s: 2 encoder starts before, 1 after. `PlaylistShimTests`.
 - `ParallelRangeReader` cancels a chunk request at its response headers unless the status is 206, so no byte of another answer reaches a read. `ParallelRangeReaderTests`.
+- The loudness decoder's queue (`SpeechLevels.swift`) runs at user-initiated priority, the read thread's own, where it ran at utility: the read thread waits for it while 400 packets are queued, and a Mac log carried a Thread Performance Checker priority inversion warning at that wait.
 - Engine verdicts are saved with `File.writeSync()`: `File.write()` returns a promise in expo-file-system 58.
 - `engineEmitter()` returns a `NativeEventEmitter` typed with the engine's events, as React Native 0.88's types require.
 
