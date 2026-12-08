@@ -181,7 +181,8 @@ export function usePlaybackReporter({
       PositionTicks: session.live ? 0 : Math.round(positionSeconds * JELLYFIN_TIME.TICKS_PER_SECOND),
       IsPaused: isPaused,
       PlayMethod: currentModeRef.current === "transcode" ? "Transcode" : "DirectStream",
-      AudioStreamIndex: audioStreamIndexRef.current ?? undefined,
+      // A live channel's audio tracks come off its stream; the server's stream indexes do not name them.
+      AudioStreamIndex: session.live ? undefined : (audioStreamIndexRef.current ?? undefined),
       CanSeek: !session.live,
       // No LiveStreamId: a Stopped carrying it closes the open too, and the player's own close would then end another viewer's share.
     }),

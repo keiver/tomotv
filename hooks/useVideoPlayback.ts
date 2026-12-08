@@ -3140,7 +3140,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     if (textTrackLanguages.length === 0) return;
     subtitlesAppliedForItemRef.current = true;
 
-    const mappedAudio = (videoDetails?.MediaStreams ?? []).find((stream) => stream.Type === "Audio" && stream.Index === audioStreamIndexForReportingRef.current);
+    // A live channel's audio tracks come off its stream, so the player's selected track names the language.
+    const mappedAudio = isLiveRef.current ? undefined : (videoDetails?.MediaStreams ?? []).find((stream) => stream.Type === "Audio" && stream.Index === audioStreamIndexForReportingRef.current);
     const playingAudio = mappedAudio?.Language ?? reportedAudioLanguageRef.current;
     const plan = planSubtitleApplication({
       stored: getSubtitlePreferenceSync(playingAudio),

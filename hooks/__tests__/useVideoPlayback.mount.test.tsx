@@ -1514,6 +1514,55 @@ describe("useVideoPlayback (mounted)", () => {
       expect(mockReporterArgs.current?.isLiveRef?.current).toBe(true);
     });
 
+    it("reads a channel's playing audio language from the player's selected track, not from the server's track list", async () => {
+      jest.useFakeTimers();
+      try {
+        // The server lists English first and default; the stream plays Spanish.
+        (getAudioTracks as jest.Mock).mockReturnValue([
+          { Index: 1, Language: "eng", IsDefault: true },
+          { Index: 2, Language: "spa", IsDefault: false },
+        ]);
+        mockDetails.mockResolvedValue(
+          liveChannel({
+            LiveStreamId: undefined,
+            MediaStreams: [
+              { Type: "Audio", Index: 1, Codec: "aac", Language: "eng", IsDefault: true },
+              { Type: "Audio", Index: 2, Codec: "aac", Language: "spa" },
+            ],
+          }),
+        );
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        await act(async () => {
+          ref.current!.get().videoCallbacks.onLoad({ duration: 0 } as never);
+          jest.advanceTimersByTime(101);
+        });
+        await act(async () => {
+          ref.current!.get().play();
+        });
+        await act(async () => {
+          ref.current!.get().videoCallbacks.onProgress({ currentTime: 41.75, playableDuration: 60, seekableDuration: 120 } as never);
+          ref.current!.get().videoCallbacks.onProgress({ currentTime: 42, playableDuration: 60, seekableDuration: 120 } as never);
+          jest.advanceTimersByTime(501);
+        });
+        (getSubtitlePreferenceSync as jest.Mock).mockClear();
+        await act(async () =>
+          ref.current!.get().videoCallbacks.onAudioTracks({
+            audioTracks: [
+              { index: 0, language: "es", selected: true },
+              { index: 1, language: "en", selected: false },
+            ],
+          } as never),
+        );
+        await act(async () => ref.current!.get().videoCallbacks.onTextTracks({ textTracks: [{ index: 0, language: "es", selected: false }] } as never));
+        expect(getSubtitlePreferenceSync).toHaveBeenCalledWith("es");
+        expect(getSubtitlePreferenceSync).not.toHaveBeenCalledWith("eng");
+        await act(async () => renderer.unmount());
+      } finally {
+        (getAudioTracks as jest.Mock).mockReturnValue([]);
+        jest.useRealTimers();
+      }
+    });
+
     it("reopens a channel frozen past the stall deadline, keeping its report session", async () => {
       mockDetails.mockResolvedValue(originChannel());
       const { ref } = await mount({ videoId: "video-1" });

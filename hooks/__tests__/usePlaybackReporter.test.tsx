@@ -53,6 +53,7 @@ interface HarnessProps {
   wasPlayedAtStartRef: React.RefObject<boolean | null>;
   positionSecondsRef: React.RefObject<number>;
   pendingSeekTargetRef: React.RefObject<number | null>;
+  isLiveRef?: React.RefObject<boolean>;
   standInRef?: React.RefObject<boolean>;
 }
 
@@ -139,6 +140,16 @@ describe("usePlaybackReporter", () => {
         CanSeek: true,
       }),
     );
+  });
+
+  it("sends no audio stream index for a live channel", () => {
+    const { hook } = renderReporter(makeProps({ isLiveRef: { current: true } }));
+
+    act(() => hook().markStarted(0));
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStart.mock.calls[0][0]).toMatchObject({ ItemId: "video-1", CanSeek: false, PositionTicks: 0 });
+    expect(mockStart.mock.calls[0][0].AudioStreamIndex).toBeUndefined();
   });
 
   it("reports nothing for a channel the server has no item for", async () => {
