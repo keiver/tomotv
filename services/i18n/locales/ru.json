@@ -325,7 +325,7 @@
   "lyrics.listenElsewhere": "Расшифровка речи недоступна. Более новые устройства могут получить текст для этого устройства.",
   "lyrics.save": "Сохранять тексты песен на моём сервере",
   "subtitles.title": "Найти субтитры",
-  "subtitles.credit": "Субтитры предоставлены OpenSubtitles.com",
+  "subtitles.credit": "от OpenSubtitles.com",
   "subtitles.downloadsLeft": "Сегодня осталось примерно {count} бесплатных загрузок",
   "subtitles.confirmDownload": "Загрузить эти субтитры?",
   "subtitles.download": "Загрузить",

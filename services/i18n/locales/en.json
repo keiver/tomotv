@@ -325,7 +325,7 @@
   "lyrics.listenElsewhere": "Speech transcription unavailable. Newer devices can get lyrics for this device.",
   "lyrics.save": "Save lyrics to my server",
   "subtitles.title": "Find Subtitles",
-  "subtitles.credit": "Subtitles provided by OpenSubtitles.com",
+  "subtitles.credit": "provided by OpenSubtitles.com",
   "subtitles.downloadsLeft": "About {count} free downloads left today",
   "subtitles.confirmDownload": "Download this subtitle?",
   "subtitles.download": "Download",
