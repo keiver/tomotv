@@ -92,7 +92,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Info panel: cast, ratings, plot, technical details                      | Yes      | Yes          | Yes | Hold a card to open it                                    |
 | Info panel shows how the file will play                                 | Yes      | Yes          | Yes | On the device, re-encoded on the device, or by the server |
 | Play All, Play Videos, Play Music, Play Audio or Slideshow for a folder | Yes      | Yes          | Yes |                                                           |
-| Show in Folder                                                          | Yes      | Yes          | Yes |                                                           |
+| Show in folder                                                          | Yes      | Yes          | Yes |                                                           |
 | Favorite, mark watched, clear progress                                  | Yes      | Yes          | Yes |                                                           |
 | Delete an item from the server                                          | Yes      | Yes          | Yes | Admin accounts, where the server allows it                |
 | Swipe an info panel to the next item                                    | No       | Yes          | Yes |                                                           |

@@ -185,7 +185,7 @@ All notable changes to Tomo TV are documented here.
 
 - An external .ass or .ssa subtitle file showed its styling codes as text, `{\fad(120,120)}Some line` instead of `Some line`, on Jellyfin 10.11, which writes the dialogue into its WebVTT as it is (issue 111). The on-device engine now renders that markup in every sidecar and downloaded subtitle it serves: bold, italic and underline become tags, positioning, fades, drawings and the rest are dropped, line breaks and hard spaces are kept. Subtitles found by the app's own search drop the same codes from an SRT (`@keiver/tomo-engine@1.6.0`)
 - On Mac the left and right arrow keys turn pages in the book reader and step through photos; the focus system took them before
-- Show in Folder no longer shows on an episode opened from its own season screen. Jellyfin leaves a virtual season out of an episode's ancestors, so the panel also checks the folder it was opened from against the episode's parent
+- Show in folder no longer shows on an episode opened from its own season screen. Jellyfin leaves a virtual season out of an episode's ancestors, so the panel also checks the folder it was opened from against the episode's parent
 - On Apple TV the info panel's title logo sits inside the card's 48 pt padding instead of running to its edges
 - On Apple TV the shadow layer behind a card darkened the art's top corners along its rounded edge and, at rest, stopped above the name base so the shadow fell under the base; it sits one point inside the art and covers the whole card now
 - A downloaded episode's row on the Downloads screen names its season and episode, S08E05, before its size
@@ -500,7 +500,7 @@ All notable changes to Tomo TV are documented here.
 - 4K on a fast connection starts on the device's copy instead of on the server's lower-quality versions first
 - One speed reading that caught a Wi-Fi stall no longer lowers the playback ceiling; the speed moves only when the next reading agrees
 - A server disk waking from sleep no longer makes a fast connection read as slow at the start of playback
-- Show in Folder opens the folder already holding the item, instead of drawing the folder's top first
+- Show in folder opens the folder already holding the item, instead of drawing the folder's top first
 - A play queue still being built no longer replaces a newer one started from another folder
 - High-bitrate files no longer run the Apple TV out of memory: the player's forward buffer is held to about 200 MB, and the engine writes each segment without a second full copy
 - A resumed recording no longer waits forever while getting the video ready: a segment that opens past its start restarts a segment earlier at once and is served short after three tries, and an MPEG-TS resume seeks once instead of twice
@@ -546,7 +546,7 @@ All notable changes to Tomo TV are documented here.
 - Live TV favorites: press and hold a channel on the wall or in the guide's column for a sheet that favorites or unfavorites it. Favorites wear a heart and are kept on the device by channel number and name, so they outlive the server; with Favorites only on, the wall and the guide hold to them and the Channels button shows the filter symbol
 - Live previews: every channel card in view wears a fresh frame of its channel, refreshed while it stays in view and kept across a reload, with the channel logo as a mark in the corner. A master playlist is read at one of its own variants
 - The guide's channel column is made of the same video cards as the wall, and programme cells carry a slot line and their artwork
-- Recordings: Filters and the folder header on the Recordings screen, and Show in Folder on a recording opens it there
+- Recordings: Filters and the folder header on the Recordings screen, and Show in folder on a recording opens it there
 - The playing track's card wears the level bars on iPhone and iPad too
 - Recordings with nothing to show say the account may not have access to the Recordings library, and where a server admin grants it
 
@@ -578,7 +578,7 @@ All notable changes to Tomo TV are documented here.
 - A book that renders no pages is turned away with an error instead of hanging the reader
 - A file the server no longer has shows its error at once instead of being retried through the server first
 - The loading stage line under the spinner shows in every build
-- On iPhone and iPad a folder stays put when the Show in Folder target already sits in view
+- On iPhone and iPad a folder stays put when the Show in folder target already sits in view
 - A video that keeps failing stops retrying after two minutes and shows its error, and a file every lane reports as corrupt shows it at once instead of being retried through the server forever
 - With Favorites only on, a channel wall page that fails to load waits before it is asked for again instead of being requested back to back
 - Recordings filters search every recordings library on the server, not only the first
@@ -725,7 +725,7 @@ All notable changes to Tomo TV are documented here.
 
 - Opening a photo from its info panel showed the folder's first photo instead of the one that was pressed
 - A photo opened from the New, Favorites or Search shelves went to the video player, which said it could not be played
-- Show in Folder landed on the folder with nothing selected, then scrolled to the item once you had already started browsing
+- Show in folder landed on the folder with nothing selected, then scrolled to the item once you had already started browsing
 - The mini player's previous and next did nothing at the ends of the queue instead of showing they could not move, and a press on the right of Pause landed on Next
 - The music player's poster could disappear in a landscape window
 
@@ -755,7 +755,7 @@ All notable changes to Tomo TV are documented here.
 - Songs were labelled with a season and episode tag (S01E01) instead of their track number (#68)
 - Music stopped when you left the player on Apple TV to browse. The queue keeps playing, and opening the track again brings the player back (#68)
 - The Apple TV player's Up Next panel called a queued song "Episode 5"
-- Show in Folder was offered on an item you were already viewing inside its own folder
+- Show in folder was offered on an item you were already viewing inside its own folder
 - Playlists longer than 500 items played only their first 500
 - A folder that failed to load said it was empty instead of saying the server did not answer
 - A long plot cut at its limit could leave a fragment of a tag or a broken character on screen
@@ -779,7 +779,7 @@ All notable changes to Tomo TV are documented here.
 - Continue Watching shows an item inside the folder it belongs to
 - Your subtitle choice carries between items: a language you pick, or switching subtitles off, is remembered and applied to whatever you play next. With nothing remembered, the file's own default track is used
 - Saved sign-ins: each server card remembers who signed in and offers Continue as that user, reconnecting with the saved session instead of asking for a password. Several accounts on one server each get their own entry, Switch Server is its own screen, and signing out keeps saved sign-ins so coming back is one tap
-- Long-press any card for an info panel: artwork, plot and detail rows for every item kind, with Resume and its progress, Favorite, mark watched, Show in Folder, and Clear Progress
+- Long-press any card for an info panel: artwork, plot and detail rows for every item kind, with Resume and its progress, Favorite, mark watched, Show in folder, and Clear Progress
 - Resume progress shows on every card, not just the Continue Watching row
 - Library tiles show item counts, and cards carry a badge for their media kind
 

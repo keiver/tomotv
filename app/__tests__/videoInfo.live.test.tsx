@@ -231,7 +231,7 @@ describe("Video info: live items", () => {
     expect(buttons(tree)).toEqual(["Watch", "Record"]);
   });
 
-  it("offers only Watch when the account may not manage recordings, and never Delete or Show in Folder", async () => {
+  it("offers only Watch when the account may not manage recordings, and never Delete or Show in folder", async () => {
     (fetchLiveTvManagement as jest.Mock).mockResolvedValue(false);
     (fetchTimers as jest.Mock).mockResolvedValue([]);
     const tree = await mount(airing);

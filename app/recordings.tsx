@@ -34,7 +34,7 @@ export default function RecordingsScreen() {
   const { accent } = useCardPalette();
   const isScreenFocused = useIsFocused();
   const insets = useSafeAreaInsets();
-  // "Show in Folder" on a recording lands here with the card to mark.
+  // "Show in folder" on a recording lands here with the card to mark.
   const { focusId } = useLocalSearchParams<{ focusId?: string }>();
   const openItem = useOpenShelfItem();
   const onItemLongPress = useItemLongPress();
