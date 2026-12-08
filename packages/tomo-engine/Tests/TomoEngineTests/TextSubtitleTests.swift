@@ -630,6 +630,34 @@ final class TextSubtitleTests: XCTestCase {
         XCTAssertFalse(body.contains(" --> "), "the picked track's decoder never read this window:\n\(body)")
     }
 
+    func testAWindowAtThePlayheadThatAPickedTrackNeverReadIsReadAgainAndAnsweredWithCues() throws {
+        let session = try pickedSession()
+        defer { session.stop() }
+        session.readSpanUpTo = 30
+        session.lastRequestedSegment = 0
+        var queued: Int?
+        DispatchQueue.global().asyncAfter(deadline: .now() + 1.2) {
+            session.stateLock.lock()
+            queued = session.activationSeekSegment
+            session.activationSeekSegment = nil
+            session.archiveReadSpanLocked()
+            session.readSpanFrom = 0
+            session.readSpanUpTo = 6
+            session.stateLock.unlock()
+        }
+        let body = try XCTUnwrap(session.subtitleSegment(streamIndex: 2, segment: 0))
+        XCTAssertEqual(queued, 0, "no restart was queued at the window")
+        XCTAssertTrue(body.contains(" --> "), "the window was answered without the picked track's cues:\n\(body)")
+    }
+
+    func testAWindowBehindThePlayheadQueuesNoRestartForAPickedTrack() throws {
+        let session = try pickedSession()
+        defer { session.stop() }
+        session.readSpanUpTo = 30
+        _ = session.subtitleSegment(streamIndex: 2, segment: 0)
+        XCTAssertNil(session.activationSeekSegment)
+    }
+
     /// The first request of a pick arrives before its decoder exists, and the restart lands past the window.
     func testAWindowAskedBeforeThePickedDecoderOpensIsAnsweredWithoutCuesOnceTheRestartPassesIt() throws {
         let session = try resumedSession()

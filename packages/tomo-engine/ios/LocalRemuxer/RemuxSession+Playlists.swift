@@ -1032,14 +1032,19 @@ extension RemuxSession {
         return covered ? reached : nil
     }
 
-    /// Nothing will bring the read to this window: no span reaches its start, the running read began
-    /// past it, and no seek or waiting media request is headed back there. Caller holds stateLock.
-    func subtitleWindowUnreachableLocked(segment: Int, from start: Double, streamIndex: Int) -> Bool {
+    /// No span reaches this window's start, the running read began past it, and no seek or waiting
+    /// media request is headed back there. Caller holds stateLock.
+    func subtitleWindowUnreadLocked(segment: Int, from start: Double, streamIndex: Int) -> Bool {
         guard !sourceReleased, let anchor = sessionAnchorSeconds, let readFrom = readSpanFrom, readFrom > start + anchor else { return false }
         if readCoverageEndLocked(from: start + anchor, streamIndex: streamIndex) != nil { return false }
         if let seek = pendingSeekSegment, seek <= segment { return false }
         if let seek = activationSeekSegment, seek <= segment { return false }
-        return lastRequestedSegmentLocked() > segment && !activeWaiters.keys.contains { $0 <= segment }
+        return !activeWaiters.keys.contains { $0 <= segment }
+    }
+
+    /// Nothing will bring the read to this window: it is unread and the player's media requests are past it. Caller holds stateLock.
+    func subtitleWindowUnreachableLocked(segment: Int, from start: Double, streamIndex: Int) -> Bool {
+        lastRequestedSegmentLocked() > segment && subtitleWindowUnreadLocked(segment: segment, from: start, streamIndex: streamIndex)
     }
 
     /// The last media segment asked for, or the start offset's before any request: a real request for
@@ -1057,9 +1062,9 @@ extension RemuxSession {
         return max(0, min(last, segmentIndex(atSeconds: max(0, end - ahead))))
     }
 
-    /// A track picked while it has no decoder: the pipeline opens one on a restart at the playhead
-    /// (a window asked for ahead of it names its own segment), from which its cues flow.
-    func requestSubtitleActivation(_ sub: RemuxSubtitle, at segment: Int? = nil) {
+    /// A track with no decoder gets one on a restart at the playhead, or at a window asked for ahead of it.
+    /// A track with a decoder that never read a window at or past the playhead restarts the read there.
+    func requestSubtitleActivation(_ sub: RemuxSubtitle, at segment: Int? = nil, from start: Double? = nil) {
         guard !config.isLive, !config.describesInput, !sub.isExternal, sub.isImage || sub.isEngineText else { return }
         stateLock.lock()
         let index = Int32(sub.index)
@@ -1071,6 +1076,11 @@ extension RemuxSession {
             pendingSubtitleActivations.insert(sub.index)
             activationSeekSegment = min(activationSeekSegment ?? target, target)
             if first { NSLog("[LocalRemuxer] subtitle track %d picked, decoder opens on a restart at segment %d", sub.index, target) }
+        } else if hasDecoder, !sourceUnusable, !cancelled, !failed, let segment, let start, playheadSegmentLocked() <= segment,
+                  subtitleWindowUnreadLocked(segment: segment, from: start, streamIndex: sub.index) {
+            let target = min(segment, segmentIndex(atSeconds: start))
+            activationSeekSegment = min(activationSeekSegment ?? target, target)
+            NSLog("[LocalRemuxer] subtitle track %d never read segment %d, the read restarts at segment %d", sub.index, segment, target)
         }
         stateLock.unlock()
     }
@@ -1101,12 +1111,12 @@ extension RemuxSession {
         guard segment >= 0, segment < segmentCount else { return nil }
         guard let sub = sessionSubtitles().first(where: { $0.index == streamIndex && $0.isEngineText }) else { return nil }
 
-        requestSubtitleActivation(sub, at: segment)
         // The cues this window shows come from the source `shift` seconds away from it: a delayed
         // track draws earlier cues, a track brought forward draws later ones.
         let shift = Double(timeOffsetMs(for: streamIndex)) / 1000
         let start = max(0, segmentStartSeconds(segment) - shift)
         let end = max(start, segmentStartSeconds(segment) + segmentDurationSeconds(segment) - shift)
+        requestSubtitleActivation(sub, at: segment, from: start)
         var window = textSubtitleWindow(streamIndex: streamIndex, from: start, to: end)
         // The source is let go or held under a rung: nothing reads toward this window until the
         // copy returns, and a window unanswered past AVPlayer's 6 s loses the whole item.
