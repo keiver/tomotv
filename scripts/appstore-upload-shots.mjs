@@ -35,7 +35,7 @@ const CONFIG = path.join(ROOT, "applestore", "shots.config.json");
 const BUNDLE_ID = "dev.keiver.tomotv";
 
 /** ASC locale codes for the languages the listing is written in. */
-const STORE_LOCALES = { en: "en-US", de: "de-DE", fr: "fr-FR", es: "es-ES" };
+const STORE_LOCALES = { en: "en-US", de: "de-DE", fr: "fr-FR", es: "es-ES", ru: "ru" };
 
 const args = process.argv.slice(2);
 const flag = (name) => args.includes(name);

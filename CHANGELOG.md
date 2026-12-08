@@ -20,6 +20,7 @@ All notable changes to Tomo TV are documented here.
 - A loose download queues itself and every row below it
 - Appearance and Playback settings when signed out
 - Finder file sharing on iPhone and iPad
+- Russian, the fourth translation after German, French and Spanish. The app follows the device language or a pick in Settings
 
 ### Fixed
 

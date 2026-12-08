@@ -220,7 +220,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Background: a picture from the Photos library           | No       | Yes          | Yes |                                          |
 | Background picture blur: Off, Light, Medium, Strong     | Yes      | Yes          | Yes |                                          |
 | Card size, saved on the device                          | Yes      | Yes          | Yes | Appearance; a pinch sets it off Apple TV |
-| English, German, French, Spanish                        | Yes      | Yes          | Yes | Follows the device or picked in Settings |
+| English, German, French, Spanish, Russian               | Yes      | Yes          | Yes | Follows the device or picked in Settings |
 | Reduce Motion is honored                                | Yes      | Yes          | Yes |                                          |
 
 ## Platform extras

@@ -57,7 +57,7 @@ const fail = (m) => {
 };
 if (REDO && !REDO_NOTES && !REDO_PROMO) fail(`--redo takes notes, promo or all. Got "${REDO}".`);
 
-const NAMES = { de: "German", fr: "French", es: "Spanish" };
+const NAMES = { de: "German", fr: "French", es: "Spanish", ru: "Russian" };
 
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
 const locales = opt("--locale") ? [opt("--locale")] : Object.keys(GLOSSARY.terms);

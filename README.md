@@ -183,7 +183,7 @@ services/
   downloads/            offline store
   books/                book formats and reading position
   lyrics/               lrclib.net lookup, timing lyrics to what the device heard, saving them to the server
-  i18n/                 strings: en, de, fr, es
+  i18n/                 strings: en, de, fr, es, ru
 packages/
   tomo-engine/          @keiver/tomo-engine
     ios/LocalRemuxer/   the engine: remux, transcode, loopback server, subtitles, Dolby Vision, live

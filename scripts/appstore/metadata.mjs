@@ -11,7 +11,7 @@ import { PLATFORM_LABELS } from "./platforms.mjs";
 export const DOC = path.join("memories", "CLAUDE-apple-store-metadata.md");
 
 /** ASC locale per language key, matching the screenshot pipeline's keys. */
-export const STORE_LOCALES = { en: "en-US", de: "de-DE", fr: "fr-FR", es: "es-ES" };
+export const STORE_LOCALES = { en: "en-US", de: "de-DE", fr: "fr-FR", es: "es-ES", ru: "ru" };
 
 /** Apple's field limits. Keywords are counted in bytes, the rest in characters. */
 export const LIMITS = { name: 30, subtitle: 30, promotionalText: 170, keywords: 100, description: 4000, whatsNew: 4000 };
@@ -79,7 +79,8 @@ function region(lines, start) {
 
 /**
  * Every language's copy for one app version. A language section is keyed by the
- * first locale in its heading, so "### Spanish (es-ES, es-MX)" is es-ES.
+ * first locale in its heading, so "### Spanish (es-ES, es-MX)" is es-ES. The
+ * region is optional, so a bare code like "### Russian (ru)" keys to ru.
  */
 export function readMetadata(root, version) {
   const lines = fs.readFileSync(path.join(root, DOC), "utf8").split("\n");
@@ -93,7 +94,7 @@ export function readMetadata(root, version) {
     if (current) byLocale[current] = collect(buffer, version);
   };
   for (const line of localized) {
-    const head = line.match(/^### .*?\(([a-z]{2}-[A-Z]{2})/);
+    const head = line.match(/^### .*?\(([a-z]{2}(?:-[A-Z]{2})?)/);
     if (head) {
       flush();
       current = head[1];
