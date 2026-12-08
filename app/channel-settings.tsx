@@ -87,7 +87,7 @@ export default function ChannelSettingsScreen() {
             <ListRow
               icon="git-network-outline"
               title={t("liveTv.connectionLimits")}
-              subtitle={connectionLimitsSubtitle(preferences.connectionLimits, t)}
+              subtitle={connectionLimitsSubtitle(preferences.connectionLimits, lastKnownTunerData()?.tunerUrls ?? [], t)}
               trailingIcon="chevron-forward"
               onPress={openConnectionLimits}
               isLast
