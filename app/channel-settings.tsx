@@ -94,6 +94,19 @@ export default function ChannelSettingsScreen() {
             />
           </View>
           <View style={settingsStyles.sectionHeader}>
+            <Text style={settingsStyles.sectionHeaderText}>{t("liveTv.recordingLengthHeader")}</Text>
+          </View>
+          <View style={settingsStyles.section}>
+            {IS_TV ? (
+              <DurationChips options={recordingOptions} selected={preferences.recordingMinutes} onSelect={pickRecordingMinutes} />
+            ) : (
+              <DurationSlider options={recordingOptions} selected={preferences.recordingMinutes} onSelect={pickRecordingMinutes} />
+            )}
+            <SectionFooter>
+              <Text style={settingsStyles.sectionNote}>{t("liveTv.recordingLengthHint")}</Text>
+            </SectionFooter>
+          </View>
+          <View style={settingsStyles.sectionHeader}>
             <Text style={settingsStyles.sectionHeaderText}>{t("liveTv.groupsHeader")}</Text>
           </View>
           <View style={settingsStyles.section}>
@@ -108,19 +121,6 @@ export default function ChannelSettingsScreen() {
           <View style={settingsStyles.section}>
             <ListRow icon="list" title={t("liveTv.sortNumber")} trailingIcon={preferences.sort === "number" ? tick : undefined} onPress={() => pickSort("number")} isFirst />
             <ListRow icon="text" title={t("liveTv.sortName")} trailingIcon={preferences.sort === "name" ? tick : undefined} onPress={() => pickSort("name")} isLast />
-          </View>
-          <View style={settingsStyles.sectionHeader}>
-            <Text style={settingsStyles.sectionHeaderText}>{t("liveTv.recordingLengthHeader")}</Text>
-          </View>
-          <View style={settingsStyles.section}>
-            {IS_TV ? (
-              <DurationChips options={recordingOptions} selected={preferences.recordingMinutes} onSelect={pickRecordingMinutes} />
-            ) : (
-              <DurationSlider options={recordingOptions} selected={preferences.recordingMinutes} onSelect={pickRecordingMinutes} />
-            )}
-            <SectionFooter>
-              <Text style={settingsStyles.sectionNote}>{t("liveTv.recordingLengthHint")}</Text>
-            </SectionFooter>
           </View>
         </View>
       </ScrollView>
