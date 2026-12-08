@@ -35,8 +35,12 @@ All notable changes to Tomo TV are documented here.
 - A file read in ranges: a range the server does not answer with 206 is dropped before any of its bytes are read (`@keiver/tomo-engine@1.8.2`)
 - The player plugin no longer logs the stream URL, which carries the server key on direct play
 - Mac: the tab toolbar is taken off the window's title bar when the tabs are removed. A new native module, `MacTabBar`
+- Info panel: Watched is sent when the panel closes and keeps the resume point, where unmarking cleared the progress as soon as it was pressed. Toggled on and back off, nothing is sent. A book's toggle reads Read and Mark as read, and an item with no artwork shows the glyph its card shows
+- Books: changing the text size keeps your place in the text. The pill shows page and page count for every book. On Apple TV the title and page pill stays on screen, a pill names the text size in use, and the arrows and pills sit inside the page margins. On iPhone, iPad and Mac, Close is its own glass button and a glass pill steps the text size. Control glyphs use the theme accent
 - Shelf and settings section headings use the primary text colour, with a shadow over artwork
-- iPhone, iPad and Mac: a card's corner notch casts its shadow from its filled body, so the shadow is no longer traced from the notch's pixels
+- A card's corner notch casts its shadow from its filled body on every platform, so the shadow is no longer traced from the notch's pixels. Buttons and Live TV glows are box shadows, and the multiview tile drops a glow its clipping never drew
+- A channel card's corner badge is a TV mark and the channel number, where it read CHANNEL
+- Live TV guide: channel cards drop the lit edge and take the program grid's left line
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
 - A rewrapped download keeps its source until the manifest naming the new file is saved, and when that save fails
@@ -47,6 +51,7 @@ All notable changes to Tomo TV are documented here.
 - Screens leave room for the mini player
 - Settings: NOT MEASURED hides offline, and the duplicate device language row is gone
 - Settings: one account name on two servers draws two generated faces
+- Settings: a stepped slider's labels each stay on one line under their stop
 
 ### Changed
 
