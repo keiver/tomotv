@@ -13,10 +13,9 @@
  *   npm run meta:upload -- --check-online   also check editable versions and first-release rules
  *   npm run meta:upload -- --create-version open the draft version first, if there is none
  *
- * The copy comes from the paste blocks in memories/CLAUDE-apple-store-metadata.md,
- * which that file declares canonical. What's New is taken for the version in
- * app.json and a missing one stops the run, so a release never ships the
- * previous release's notes.
+ * The copy comes from applestore/listing.json and applestore/whats-new/<version>.json.
+ * What's New is taken for the version in app.json and a missing one stops the run,
+ * so a release never ships the previous release's notes.
  *
  * Name and subtitle live on the app info, description, keywords, promotional
  * text and What's New on the version. Only a version in PREPARE_FOR_SUBMISSION
@@ -31,7 +30,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
-import { DOC, INFO_FIELDS, PLATFORM_LABELS, VERSION_FIELDS, measure, overLimit, readMetadata, whatsNewVersions } from "./appstore/metadata.mjs";
+import { INFO_FIELDS, LISTING, PLATFORM_LABELS, VERSION_FIELDS, measure, overLimit, readListing, whatsNewPath, whatsNewVersions } from "./appstore/listing.mjs";
 import { createDraftVersion, editableAppInfo, isFirstVersion, listingPlatforms, platformVersions, selectedPlatforms } from "./appstore/platforms.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -60,7 +59,7 @@ function wanted(copy, field, platform) {
 
 async function main() {
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
-  const meta = readMetadata(ROOT, version);
+  const meta = readListing(ROOT, version);
   const locales = opt("--locale") ? opt("--locale").split(",") : Object.keys(meta);
   const platforms = selectedPlatforms(opt("--platform"));
   const versions = {};
@@ -95,7 +94,7 @@ async function main() {
   const missingNotes = [];
   for (const locale of locales) {
     const copy = meta[locale];
-    if (!copy) fail(`No "${locale}" section in ${DOC}. Have: ${Object.keys(meta).join(", ")}`);
+    if (!copy) fail(`No "${locale}" in ${LISTING}. Have: ${Object.keys(meta).join(", ")}`);
     for (const field of [...INFO_FIELDS, ...VERSION_FIELDS]) {
       for (const platform of field === "whatsNew" ? platforms : [null]) {
         if (field === "whatsNew" && firstVersions.has(platform)) continue;
@@ -114,25 +113,22 @@ async function main() {
   // and print the exact headings to add, rather than one cryptic line per slot.
   if (missingNotes.length) {
     const have = whatsNewVersions(ROOT);
-    const rows = missingNotes.map(({ locale, platform }) => {
-      const depth = locale === "en-US" ? "###" : "####";
-      return `    ${depth} What's New (${version}), ${PLATFORM_LABELS[platform]}`.padEnd(42) + locale;
-    });
+    const rows = missingNotes.map(({ locale, platform }) => `    ${locale.padEnd(6)} ${PLATFORM_LABELS[platform]}`);
     fail(
       [
         CHECK ? `RELEASE NOTES MISSING for ${version}. Nothing was built or uploaded.` : `RELEASE NOTES MISSING for ${version}. Nothing was uploaded.`,
         ``,
-        `  app.json is on ${version}, but ${DOC}`,
-        `  has no "What's New" for it. Notes exist for: ${have.join(", ") || "no versions"}.`,
+        `  app.json is on ${version}, but ${whatsNewPath(version)}`,
+        `  has no What's New for it. Notes exist for: ${have.join(", ") || "no versions"}.`,
         ``,
-        `  Add a block for each (heading, then a \`\`\`text ... \`\`\` fence), then re-run`,
-        CHECK ? `  npm run archive (with --notes, only the en-US blocks are needed):` : `  npm run meta:upload:`,
+        `  Add the English notes (a line array per platform) to that file, then`,
+        CHECK ? `  npm run notes -- --write to translate the rest, and re-run npm run archive.` : `  npm run notes -- --write to translate the rest, and re-run npm run meta:upload.`,
         ``,
         ...rows,
       ].join("\n"),
     );
   }
-  if (problems.length) fail(`${DOC}\n  ${problems.join("\n  ")}`);
+  if (problems.length) fail(`${LISTING}\n  ${problems.join("\n  ")}`);
   if (CHECK || CHECK_ONLINE) {
     console.log(`Listing text for ${version} is complete: ${locales.join(", ")}`);
     return;

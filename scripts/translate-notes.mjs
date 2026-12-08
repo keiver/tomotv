@@ -4,7 +4,7 @@
  *
  * Usage:
  *   npm run notes                    translate what is missing, then print every block
- *   npm run notes -- --write         and write the blocks into the metadata document
+ *   npm run notes -- --write         and write the notes into the JSON files
  *   npm run notes -- --show          print them and translate nothing
  *   npm run notes -- --redo          draft the notes again over the ones already there
  *   npm run notes -- --redo promo    the same for the promotional text, after editing the English
@@ -13,12 +13,12 @@
  *   npm run notes -- --file x.txt    translate a bullet list from a file instead
  *   npm run notes -- --model X       another ollama model
  *
- * The English comes from the canonical paste blocks, so the loop for a release is
- * write the English notes there, run this, then `npm run meta:upload`.
+ * The English comes from applestore/whats-new/<version>.json, so the loop for a
+ * release is write the English notes there, run this, then `npm run meta:upload`.
  *
- * A block the document already holds is never rewritten. Translating once and
- * keeping the result is the point: a second sample of the same model is a
- * different text, not a better one, and the first was read by someone.
+ * A block already in the file is never rewritten. Translating once and keeping the
+ * result is the point: a second sample of the same model is a different text, not a
+ * better one, and the first was read by someone.
  *
  * The model drafts; this script decides. Every output is checked against the
  * glossary and the store limit; a failing draft goes back to the model with what
@@ -28,7 +28,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { DOC, LIMITS, PLATFORM_LABELS, STORE_LOCALES, measure, readMetadata, whatsNewVersions, writePromotionalText, writeWhatsNew } from "./appstore/metadata.mjs";
+import { LIMITS, LISTING, PLATFORM_LABELS, STORE_LOCALES, measure, readListing, whatsNewPath, whatsNewVersions, writePromotionalText, writeWhatsNew } from "./appstore/listing.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const GLOSSARY = JSON.parse(fs.readFileSync(path.join(ROOT, "applestore", "l10n-glossary.json"), "utf8"));
@@ -76,11 +76,11 @@ const FIELD_LABELS = {
 
 /** Everything the document holds for this version, without calling the model. */
 function show() {
-  const doc = readMetadata(ROOT, VERSION);
+  const doc = readListing(ROOT, VERSION);
   const wanted = opt("--locale") ? [STORE_LOCALES[opt("--locale")] ?? opt("--locale")] : Object.keys(doc);
   for (const locale of wanted) {
     const copy = doc[locale];
-    if (!copy) fail(`No "${locale}" section in ${DOC}. Have: ${Object.keys(doc).join(", ")}`);
+    if (!copy) fail(`No "${locale}" in ${LISTING}. Have: ${Object.keys(doc).join(", ")}`);
     console.log(`\n${"=".repeat(64)}\n${locale}  (version ${VERSION})\n${"=".repeat(64)}`);
     for (const [key, label] of Object.entries(FIELD_LABELS)) {
       const text = copy[key];
@@ -102,14 +102,14 @@ function jobs() {
   if (file) {
     return locales.map((locale) => ({ locale, field: "whatsNew", platform: null, write: false, english: fs.readFileSync(file, "utf8").trim() }));
   }
-  const doc = readMetadata(ROOT, VERSION);
+  const doc = readListing(ROOT, VERSION);
   const english = doc["en-US"];
   const previous = priorRelease();
   const out = [];
   for (const platform of Object.keys(PLATFORM_LABELS)) {
     const key = `whatsNew.${platform}`;
     const text = english[key];
-    if (!text) fail(`No English What's New for ${VERSION} ${PLATFORM_LABELS[platform]} in ${DOC}`);
+    if (!text) fail(`No English What's New for ${VERSION} ${PLATFORM_LABELS[platform]} in ${whatsNewPath(VERSION)}`);
     for (const locale of locales) {
       const current = doc[STORE_LOCALES[locale]]?.[key];
       if (!REDO_NOTES && current) continue;
@@ -137,7 +137,7 @@ function jobs() {
 /** The newest version whose notes are not the ones being written. */
 function priorRelease() {
   const version = whatsNewVersions(ROOT).find((v) => v !== VERSION);
-  return version ? readMetadata(ROOT, version) : null;
+  return version ? readListing(ROOT, version) : null;
 }
 
 /**
@@ -371,14 +371,11 @@ for (const job of queue) {
 console.error(`\n  ? a native reader still has to pass over this before it ships`);
 
 if (WRITE) {
-  if (rejected) fail(`${rejected} draft(s) rejected; nothing written to ${DOC}`);
-  if (!accepted.length) fail("Nothing to write. --write needs the document's own English notes, not --file.");
-  const file = path.join(ROOT, DOC);
-  let lines = fs.readFileSync(file, "utf8").split("\n");
-  const platformOrder = Object.keys(PLATFORM_LABELS);
-  for (const { locale, field, platform, out } of [...accepted].sort((a, b) => platformOrder.indexOf(b.platform) - platformOrder.indexOf(a.platform))) {
-    lines = field === "promotionalText" ? writePromotionalText(lines, STORE_LOCALES[locale], out) : writeWhatsNew(lines, STORE_LOCALES[locale], VERSION, platform, out);
+  if (rejected) fail(`${rejected} draft(s) rejected; nothing written`);
+  if (!accepted.length) fail("Nothing to write. --write needs the version's own English notes, not --file.");
+  for (const { locale, field, platform, out } of accepted) {
+    if (field === "promotionalText") writePromotionalText(ROOT, STORE_LOCALES[locale], out);
+    else writeWhatsNew(ROOT, VERSION, platform, STORE_LOCALES[locale], out);
   }
-  fs.writeFileSync(file, lines.join("\n"));
-  console.error(`  ✓ ${accepted.length} block(s) written into ${DOC}`);
+  console.error(`  ✓ ${accepted.length} block(s) written`);
 }

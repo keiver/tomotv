@@ -445,15 +445,15 @@ if [[ $UPLOAD -eq 1 ]]; then
     RESULTS+=("screenshots | NOT uploaded (--no-shots), run npm run shots -- --render and npm run shots:upload")
   fi
 
-  # Opt-in via --notes, never fatal: it needs ollama, and the blocks already in the
-  # document go up either way.
+  # Opt-in via --notes, never fatal: it needs ollama, and the notes already in the
+  # whats-new files go up either way.
   if [[ $NOTES -eq 1 ]]; then
     echo "      Release notes in the other languages"
     if npm run notes -- --write; then
-      RESULTS+=("release notes | translated, the metadata document is up to date")
+      RESULTS+=("release notes | translated, the whats-new files are up to date")
     else
-      echo "Translation skipped; the document keeps the notes it already has. See the output above." >&2
-      RESULTS+=("release notes | SKIPPED, the metadata document keeps the blocks it had")
+      echo "Translation skipped; the whats-new files keep the notes they already have. See the output above." >&2
+      RESULTS+=("release notes | SKIPPED, the whats-new files keep the notes they had")
     fi
   fi
 

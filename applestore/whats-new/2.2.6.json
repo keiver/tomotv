@@ -1,0 +1,86 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.6",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- Live TV: a guide by time and channel, recordings and the schedule, with channels playing through the device rather than the server",
+        "- Books and comics from your library open in a reader: PDF, EPUB, MOBI, AZW, CBZ and CBR",
+        "- German, French and Spanish, following your device's language",
+        "- Saved sign-ins sit under the server list as avatars, and one tap reconnects",
+        "- Scan Network lists every Jellyfin server on a host and sweeps the common second-instance ports",
+        "- Films with subtitles start sooner: your device reads the subtitles itself, where the server used to spend several seconds preparing them before anything played",
+        "- ASS and SSA subtitle tracks are read on the device too and arrive with the picture"
+      ],
+      "tvOS": [
+        "- Live TV: a guide by time and channel, recordings and the schedule, with channels playing through the Apple TV rather than the server, and the remote's channel-skip gesture to flip between them",
+        "- Books and comics from your library open in a reader: PDF, EPUB, MOBI, AZW, CBZ and CBR",
+        "- German, French and Spanish, following your Apple TV's language",
+        "- Saved sign-ins stand beside the server list as avatars, and one click reconnects",
+        "- Scan Network lists every Jellyfin server on a host and sweeps the common second-instance ports",
+        "- Films with subtitles start sooner: your Apple TV reads the subtitles itself, where the server used to spend several seconds preparing them before anything played",
+        "- ASS and SSA subtitle tracks are read on the Apple TV too and arrive with the picture"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- Live-TV: Fernsehprogramm nach Zeit und Kanal, Aufnahmen und geplante Aufnahmen, mit Kanälen, die über das Gerät statt über den Server laufen",
+        "- Bücher und Comics aus deiner Bibliothek öffnen sich in einem Reader: PDF, EPUB, MOBI, AZW, CBZ und CBR",
+        "- Deutsch, Französisch und Spanisch, entsprechend der Sprache deines Geräts",
+        "- Gespeicherte Anmeldungen stehen unter der Serverliste als Avatare, und ein Tippen stellt die Verbindung wieder her",
+        "- Netzwerk scannen listet jeden Jellyfin-Server auf einem Host auf und durchsucht die gängigen Ports für die zweite Instanz",
+        "- Filme mit Untertiteln starten schneller: dein Gerät liest die Untertitel selbst, während der Server früher mehrere Sekunden damit verbrachte, sie vorab vorzubereiten, bevor das Abspielen begann",
+        "- ASS- und SSA-Untertitelspuren werden ebenfalls auf dem Gerät gelesen und sind synchron mit dem Bild verfügbar"
+      ],
+      "tvOS": [
+        "- Live-TV: Fernsehprogramm nach Zeit und Kanal, Aufnahmen und geplante Aufnahmen, mit Kanälen, die über das Apple TV statt über den Server laufen, und der Kanalwechsel-Geste der Fernbedienung zum Umschalten zwischen ihnen",
+        "- Bücher und Comics aus deiner Bibliothek öffnen sich in einem Reader: PDF, EPUB, MOBI, AZW, CBZ und CBR",
+        "- Deutsch, Französisch und Spanisch, entsprechend der Sprache deines Apple TV",
+        "- Gespeicherte Anmeldungen stehen neben der Serverliste als Avatare, und ein Klick stellt die Verbindung wieder her",
+        "- Netzwerk scannen listet jeden Jellyfin-Server auf einem Host auf und durchsucht die gängigen Ports für die zweite Instanz",
+        "- Filme mit Untertiteln starten schneller: dein Apple TV liest die Untertitel selbst, während der Server früher mehrere Sekunden damit verbrachte, sie vorab vorzubereiten, bevor das Abspielen begann",
+        "- ASS- und SSA-Untertitelspuren werden ebenfalls auf dem Apple TV gelesen und sind synchron mit dem Bild verfügbar"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- TV en direct : un guide par heure et chaîne, les enregistrements et la programmation, avec les chaînes lues sur l'appareil plutôt que par le serveur",
+        "- Les livres et bandes dessinées de votre médiathèque s'ouvrent dans un lecteur : PDF, EPUB, MOBI, AZW, CBZ et CBR",
+        "- Allemand, français et espagnol, suivant la langue de votre appareil",
+        "- Les connexions enregistrées se trouvent sous la liste des serveurs sous forme d'avatars, et un seul tap permet de se reconnecter",
+        "- Analyser le réseau répertorie tous les serveurs Jellyfin sur un hôte et balaye les ports courants de la deuxième instance",
+        "- Les films avec sous-titres démarrent plus rapidement : votre appareil lit les sous-titres lui-même, là où le serveur passait auparavant plusieurs secondes à les préparer avant la lecture.",
+        "- Les pistes de sous-titres ASS et SSA sont également lues sur l'appareil et s'affichent en même temps que l'image."
+      ],
+      "tvOS": [
+        "- TV en direct : un guide par heure et chaîne, les enregistrements et la programmation, avec les chaînes lues sur l'Apple TV plutôt que par le serveur, et le geste de saut de chaîne de la télécommande pour passer de l'une à l'autre",
+        "- Les livres et bandes dessinées de votre médiathèque s'ouvrent dans un lecteur : PDF, EPUB, MOBI, AZW, CBZ et CBR",
+        "- Allemand, français et espagnol, suivant la langue de votre Apple TV",
+        "- Les connexions enregistrées se trouvent à côté de la liste des serveurs sous forme d'avatars, et un seul clic permet de se reconnecter",
+        "- Analyser le réseau répertorie tous les serveurs Jellyfin sur un hôte et balaye les ports courants de la deuxième instance",
+        "- Les films avec sous-titres démarrent plus rapidement : votre Apple TV lit les sous-titres lui-même, là où le serveur passait auparavant plusieurs secondes à les préparer avant la lecture.",
+        "- Les pistes de sous-titres ASS et SSA sont également lues sur l'Apple TV et s'affichent en même temps que l'image."
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- Televisión en vivo: una guía por hora y canal, grabaciones y programación, con canales que se reproducen en el dispositivo en lugar del servidor",
+        "- Libros y cómics de tu biblioteca se abren en un lector: PDF, EPUB, MOBI, AZW, CBZ y CBR",
+        "- Alemán, francés y español, siguiendo el idioma de tu dispositivo",
+        "- Los inicios de sesión guardados aparecen debajo de la lista de servidores como avatares, y un toque reconecta",
+        "- Escanear red enumera todos los servidores Jellyfin en un host y explora los puertos comunes de segunda instancia",
+        "- Las películas con subtítulos comienzan antes: tu dispositivo lee los subtítulos por sí mismo, donde el servidor solía tardar varios segundos en prepararlos antes de que comenzara la reproducción",
+        "- Las pistas de subtítulos ASS y SSA también se leen en el dispositivo y llegan junto con la imagen"
+      ],
+      "tvOS": [
+        "- Televisión en vivo: una guía por hora y canal, grabaciones y programación, con canales que se reproducen en el Apple TV en lugar del servidor, y el gesto de salto de canal del mando para cambiar entre ellos",
+        "- Los libros y cómics de tu biblioteca se abren en un lector: PDF, EPUB, MOBI, AZW, CBZ y CBR",
+        "- Alemán, francés y español, siguiendo el idioma de tu Apple TV",
+        "- Los inicios de sesión guardados aparecen junto a la lista de servidores como avatares, y un clic reconecta",
+        "- Escanear red enumera cada servidor Jellyfin en un host y escanea los puertos comunes de segunda instancia",
+        "- Las películas con subtítulos comienzan antes: tu Apple TV lee los subtítulos por sí mismo, donde el servidor solía tardar varios segundos en prepararlos antes de que comenzara la reproducción",
+        "- Las pistas de subtítulos ASS y SSA también se leen en el Apple TV y llegan junto con la imagen"
+      ]
+    }
+  }
+}

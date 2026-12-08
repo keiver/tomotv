@@ -1,0 +1,88 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.5",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- SyncPlay: watch together with everyone on your Jellyfin server, in sync",
+        "- 10-bit HEVC films play again on devices without an HEVC decoder, converted on the device or by the server instead of failing to start",
+        "- A film taller than your device's decoder can handle is converted rather than left to stutter",
+        "- Opening a large file no longer holds the app until its playlists arrive",
+        "- Posters taken from a file skip fades and black frames and keep the right colours",
+        "- HDR films now play when the server converts them",
+        "- Large films on a slow connection no longer fall back to server conversion",
+        "- Diagnostics is a structured document with the device, the OS and what it decodes, ready to paste into a bug report"
+      ],
+      "tvOS": [
+        "- SyncPlay: watch together with everyone on your Jellyfin server, in sync",
+        "- Apple TV HD plays 10-bit HEVC films again, converted on the device or by the server instead of failing to start",
+        "- A film taller than the Apple TV's decoder can handle is converted rather than left to stutter",
+        "- Opening a large file no longer holds the app until its playlists arrive",
+        "- Posters taken from a file skip fades and black frames and keep the right colours",
+        "- HDR films now play when the server converts them",
+        "- Large films on a slow connection no longer fall back to server conversion",
+        "- Diagnostics is a structured document with the device, the OS and what it decodes, ready to send to your iPhone"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- SyncPlay: gemeinsam schauen mit allen auf deinem Jellyfin-Server, synchron",
+        "- 10-Bit-HEVC-Filme laufen wieder auf Geräten ohne HEVC-Dekoder, umgewandelt auf dem Gerät oder vom Server, statt gar nicht zu starten",
+        "- Ein Film, der höher ist als der Dekoder deines Geräts verkraftet, wird umgewandelt statt zu ruckeln",
+        "- Eine große Datei zu öffnen hält die App nicht mehr auf, bis ihre Wiedergabelisten da sind",
+        "- Aus einer Datei entnommene Poster überspringen Blenden und schwarze Bilder und behalten die richtigen Farben",
+        "- HDR-Filme laufen jetzt auch, wenn der Server sie umwandelt",
+        "- Große Filme bei langsamer Verbindung fallen nicht mehr auf die Server-Umwandlung zurück",
+        "- Die Diagnose ist ein strukturiertes Dokument mit Gerät, System und dekodierbaren Formaten, fertig für den Fehlerbericht"
+      ],
+      "tvOS": [
+        "- SyncPlay: gemeinsam schauen mit allen auf deinem Jellyfin-Server, synchron",
+        "- Apple TV HD spielt wieder 10-Bit-HEVC-Filme, umgewandelt auf dem Gerät oder vom Server, statt gar nicht zu starten",
+        "- Ein Film, der höher ist als der Dekoder des Apple TV verkraftet, wird umgewandelt statt zu ruckeln",
+        "- Eine große Datei zu öffnen hält die App nicht mehr auf, bis ihre Wiedergabelisten da sind",
+        "- Aus einer Datei entnommene Poster überspringen Blenden und schwarze Bilder und behalten die richtigen Farben",
+        "- HDR-Filme laufen jetzt auch, wenn der Server sie umwandelt"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- SyncPlay: regardez ensemble avec tout votre serveur Jellyfin, en synchronisation",
+        "- Les films HEVC 10 bits se lisent à nouveau sur les appareils sans décodeur HEVC, convertis sur l'appareil ou par le serveur au lieu de ne pas démarrer",
+        "- Un film plus haut que ce que le décodeur de votre appareil accepte est converti plutôt que laissé à saccader",
+        "- Ouvrir un gros fichier ne bloque plus l'app jusqu'à l'arrivée de ses listes de lecture",
+        "- Les affiches tirées d'un fichier évitent les fondus et les images noires et gardent les bonnes couleurs",
+        "- Les films HDR se lisent maintenant quand le serveur les convertit",
+        "- Les gros films sur connexion lente ne retombent plus sur la conversion par le serveur",
+        "- Diagnostics est un document structuré avec l'appareil, le système et ce qu'il décode, prêt à coller dans un rapport de bogue"
+      ],
+      "tvOS": [
+        "- SyncPlay: regardez ensemble avec tout votre serveur Jellyfin, en synchronisation",
+        "- L'Apple TV HD lit à nouveau les films HEVC 10 bits, convertis sur l'appareil ou par le serveur au lieu de ne pas démarrer",
+        "- Un film plus haut que ce que le décodeur de l'Apple TV accepte est converti plutôt que laissé à saccader",
+        "- Ouvrir un gros fichier ne bloque plus l'app jusqu'à l'arrivée de ses listes de lecture",
+        "- Les affiches tirées d'un fichier évitent les fondus et les images noires et gardent les bonnes couleurs",
+        "- Les films HDR se lisent maintenant quand le serveur les convertit"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- SyncPlay: mira junto con todos en tu servidor Jellyfin, en sincronía",
+        "- Las películas HEVC de 10 bits vuelven a reproducirse en dispositivos sin decodificador HEVC, convertidas en el dispositivo o por el servidor en vez de no arrancar",
+        "- Una película más alta de lo que admite el decodificador de tu dispositivo se convierte en vez de quedarse a trompicones",
+        "- Abrir un archivo grande ya no retiene la app hasta que llegan sus listas de reproducción",
+        "- Los pósteres tomados de un archivo evitan fundidos y fotogramas negros y mantienen los colores correctos",
+        "- Las películas HDR ya se reproducen cuando el servidor las convierte",
+        "- Las películas grandes con conexión lenta ya no recaen en la conversión del servidor",
+        "- Diagnóstico es un documento estructurado con el dispositivo, el sistema y lo que decodifica, listo para pegar en un informe de error"
+      ],
+      "tvOS": [
+        "- SyncPlay: mira junto con todos en tu servidor Jellyfin, en sincronía",
+        "- El Apple TV HD vuelve a reproducir películas HEVC de 10 bits, convertidas en el dispositivo o por el servidor en vez de no arrancar",
+        "- Una película más alta de lo que admite el decodificador del Apple TV se convierte en vez de quedarse a trompicones",
+        "- Abrir un archivo grande ya no retiene la app hasta que llegan sus listas de reproducción",
+        "- Los pósteres tomados de un archivo evitan fundidos y fotogramas negros y mantienen los colores correctos",
+        "- Las películas HDR ya se reproducen cuando el servidor las convierte"
+      ]
+    }
+  }
+}
