@@ -4,6 +4,7 @@
   "notes": {
     "en-US": {
       "iOS": [
+        "- Tomo TV is now available in Russian",
         "- Home can show the sections of your Jellyfin Home, in your order (Settings, Appearance)",
         "- Favorites on Home: all in one row, a row for each type, or hidden",
         "- Use a picture as the background: any poster or photo from your library, or one from Photos, with an optional blur",
@@ -18,6 +19,7 @@
         "- Artwork in the audio player no longer goes missing or loads forever"
       ],
       "macOS": [
+        "- Tomo TV is now available in Russian",
         "- Home can show the sections of your Jellyfin Home, in your order (Settings, Appearance)",
         "- Favorites on Home: all in one row, a row for each type, or hidden",
         "- Use a picture as the background: any poster or photo from your library, or one from Photos, with an optional blur",
@@ -31,6 +33,7 @@
         "- Artwork in the audio player no longer goes missing or loads forever"
       ],
       "tvOS": [
+        "- Tomo TV is now available in Russian",
         "- Home can show the sections of your Jellyfin Home, in your order (Settings, Appearance)",
         "- Favorites on Home: all in one row, a row for each type, or hidden",
         "- Use a picture as the background: any poster or photo from your library, with an optional blur",
@@ -42,6 +45,7 @@
     },
     "de-DE": {
       "iOS": [
+        "- Tomo TV gibt es jetzt auch auf Russisch",
         "- Start kann die Bereiche deiner Jellyfin-Startseite zeigen, in deiner Reihenfolge (Einstellungen, Darstellung)",
         "- Favoriten auf Start: alle in einer Zeile, eine Zeile pro Art oder ausgeblendet",
         "- Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek oder eines aus Fotos, auf Wunsch mit Unschärfe",
@@ -56,6 +60,7 @@
         "- Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos"
       ],
       "macOS": [
+        "- Tomo TV gibt es jetzt auch auf Russisch",
         "- Start kann die Bereiche deiner Jellyfin-Startseite zeigen, in deiner Reihenfolge (Einstellungen, Darstellung)",
         "- Favoriten auf Start: alle in einer Zeile, eine Zeile pro Art oder ausgeblendet",
         "- Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek oder eines aus Fotos, auf Wunsch mit Unschärfe",
@@ -69,6 +74,7 @@
         "- Cover im Audioplayer fehlen nicht mehr und laden nicht mehr endlos"
       ],
       "tvOS": [
+        "- Tomo TV gibt es jetzt auch auf Russisch",
         "- Start kann die Bereiche deiner Jellyfin-Startseite zeigen, in deiner Reihenfolge (Einstellungen, Darstellung)",
         "- Favoriten auf Start: alle in einer Zeile, eine Zeile pro Art oder ausgeblendet",
         "- Nutze ein Bild als Hintergrund: jedes Poster oder Foto aus deiner Bibliothek, auf Wunsch mit Unschärfe",
@@ -80,6 +86,7 @@
     },
     "fr-FR": {
       "iOS": [
+        "- Tomo TV est maintenant disponible en russe",
         "- L'accueil peut afficher les sections de votre accueil Jellyfin, dans votre ordre (Réglages, Apparence)",
         "- Favoris sur l'accueil : tous dans une rangée, une rangée par type, ou masqués",
         "- Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, ou une image de Photos, avec un flou facultatif",
@@ -94,6 +101,7 @@
         "- Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin"
       ],
       "macOS": [
+        "- Tomo TV est maintenant disponible en russe",
         "- L'accueil peut afficher les sections de votre accueil Jellyfin, dans votre ordre (Réglages, Apparence)",
         "- Favoris sur l'accueil : tous dans une rangée, une rangée par type, ou masqués",
         "- Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, ou une image de Photos, avec un flou facultatif",
@@ -107,6 +115,7 @@
         "- Les pochettes du lecteur audio ne manquent plus et ne chargent plus sans fin"
       ],
       "tvOS": [
+        "- Tomo TV est maintenant disponible en russe",
         "- L'accueil peut afficher les sections de votre accueil Jellyfin, dans votre ordre (Réglages, Apparence)",
         "- Favoris sur l'accueil : tous dans une rangée, une rangée par type, ou masqués",
         "- Utilisez une image de fond : n'importe quelle affiche ou photo de votre médiathèque, avec un flou facultatif",
@@ -118,6 +127,7 @@
     },
     "es-ES": {
       "iOS": [
+        "- Tomo TV ya está disponible en ruso",
         "- Inicio puede mostrar las secciones de tu inicio de Jellyfin, en tu orden (Ajustes, Apariencia)",
         "- Favoritos en Inicio: todos en una fila, una fila por tipo u ocultos",
         "- Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, o una de Fotos, con desenfoque opcional",
@@ -132,6 +142,7 @@
         "- Las carátulas del reproductor de audio ya no faltan ni se quedan cargando"
       ],
       "macOS": [
+        "- Tomo TV ya está disponible en ruso",
         "- Inicio puede mostrar las secciones de tu inicio de Jellyfin, en tu orden (Ajustes, Apariencia)",
         "- Favoritos en Inicio: todos en una fila, una fila por tipo u ocultos",
         "- Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, o una de Fotos, con desenfoque opcional",
@@ -145,6 +156,7 @@
         "- Las carátulas del reproductor de audio ya no faltan ni se quedan cargando"
       ],
       "tvOS": [
+        "- Tomo TV ya está disponible en ruso",
         "- Inicio puede mostrar las secciones de tu inicio de Jellyfin, en tu orden (Ajustes, Apariencia)",
         "- Favoritos en Inicio: todos en una fila, una fila por tipo u ocultos",
         "- Usa una imagen como fondo: cualquier póster o foto de tu biblioteca, con desenfoque opcional",
@@ -156,6 +168,7 @@
     },
     "ru": {
       "iOS": [
+        "- Tomo TV теперь на русском языке",
         "- Главная может показывать разделы вашей главной Jellyfin, в вашем порядке (Настройки, Оформление)",
         "- Избранное на главной: всё в одной строке, строка для каждого типа или скрыто",
         "- Картинка в качестве фона: любой постер или фото из вашей медиатеки или фото из приложения «Фото», по желанию с размытием",
@@ -170,6 +183,7 @@
         "- Обложки в аудиоплеере больше не пропадают и не грузятся бесконечно"
       ],
       "macOS": [
+        "- Tomo TV теперь на русском языке",
         "- Главная может показывать разделы вашей главной Jellyfin, в вашем порядке (Настройки, Оформление)",
         "- Избранное на главной: всё в одной строке, строка для каждого типа или скрыто",
         "- Картинка в качестве фона: любой постер или фото из вашей медиатеки или фото из приложения «Фото», по желанию с размытием",
@@ -183,6 +197,7 @@
         "- Обложки в аудиоплеере больше не пропадают и не грузятся бесконечно"
       ],
       "tvOS": [
+        "- Tomo TV теперь на русском языке",
         "- Главная может показывать разделы вашей главной Jellyfin, в вашем порядке (Настройки, Оформление)",
         "- Избранное на главной: всё в одной строке, строка для каждого типа или скрыто",
         "- Картинка в качестве фона: любой постер или фото из вашей медиатеки, по желанию с размытием",
