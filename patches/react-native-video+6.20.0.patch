@@ -1194,6 +1194,28 @@ index 8788d83..7e7771f 100644
 +        }
      }
  #endif
+diff --git a/node_modules/react-native-video/ios/Video/Features/RCTVideoUtils.swift b/node_modules/react-native-video/ios/Video/Features/RCTVideoUtils.swift
+index 7bef540..0c98afb 100644
+--- a/node_modules/react-native-video/ios/Video/Features/RCTVideoUtils.swift
++++ b/node_modules/react-native-video/ios/Video/Features/RCTVideoUtils.swift
+@@ -157,7 +157,7 @@ enum RCTVideoUtils {
+                 "index": NSNumber(value: i),
+                 "title": title,
+                 "language": language,
+-                "selected": currentOption?.displayName == selectedOption?.displayName,
++                "selected": currentOption == selectedOption,
+             ] as [String: Any]
+             audioTracks.add(audioTrack)
+         }
+@@ -187,7 +187,7 @@ enum RCTVideoUtils {
+                 "index": NSNumber(value: i),
+                 "title": title,
+                 "language": language as Any,
+-                "selected": currentOption?.displayName == selectedOption?.displayName,
++                "selected": currentOption == selectedOption,
+             ])
+             textTracks.append(textTrack)
+         }
 diff --git a/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift b/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift
 index c9a8d1e..e2c4c19 100644
 --- a/node_modules/react-native-video/ios/Video/NowPlayingInfoCenterManager.swift
