@@ -52,12 +52,30 @@ describe("InfoActionRow played toggle wording", () => {
       renderer = TestRenderer.create(<InfoActionRow read onToggleWatched={toggle} />);
     });
     expect(labels(renderer)).toEqual(["info.markRead"]);
-    expect(words(renderer)).toContain("info.word.read");
+    expect(words(renderer)).toContain("info.markRead");
     await act(async () => renderer.update(<InfoActionRow read isPlayed onToggleWatched={toggle} />));
     expect(labels(renderer)).toEqual(["info.markUnread"]);
+    expect(words(renderer)).toContain("info.markUnread");
     await act(async () => renderer.update(<InfoActionRow onToggleWatched={toggle} />));
     expect(labels(renderer)).toEqual(["info.markWatched"]);
-    expect(words(renderer)).toContain("info.word.watched");
+    expect(words(renderer)).toContain("info.markWatched");
+    await act(async () => renderer.update(<InfoActionRow isPlayed onToggleWatched={toggle} />));
+    expect(words(renderer)).toContain("info.markUnwatched");
+  });
+
+  it("names the next press under the favorite and progress toggles, on two lines", async () => {
+    const { Text } = jest.requireActual("react-native");
+    const props = { onToggleFavorite: jest.fn(async () => true), onToggleProgress: jest.fn(() => true) };
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<InfoActionRow {...props} />);
+    });
+    expect(words(renderer).slice(0, 2)).toEqual(["info.addFavorite", "info.clearProgress"]);
+    expect(renderer.root.findAllByType(Text)[0].props.numberOfLines).toBe(2);
+    const { StyleSheet } = jest.requireActual("react-native");
+    expect(StyleSheet.flatten(renderer.root.findAllByType(Text)[0].props.style).maxWidth).toBe(62);
+    await act(async () => renderer.update(<InfoActionRow {...props} isFavorite cleared />));
+    expect(words(renderer).slice(0, 2)).toEqual(["info.removeFavorite", "info.restoreProgress"]);
   });
 
   it("reports a book marked as read after the write lands", async () => {
@@ -106,7 +124,7 @@ describe("InfoActionRow toggles and actions", () => {
       onToggleProgress: jest.fn(() => true),
       onToggleDownload: jest.fn(async () => true),
       downloadState: "none",
-      extras: [{ key: "delete", icon: "trash-outline", label: "common.delete", word: "info.word.delete", destructive: true, onPress: jest.fn() }],
+      extras: [{ key: "delete", icon: "trash-outline", label: "common.delete", destructive: true, onPress: jest.fn() }],
     });
     expect(renderer.root.findAllByType(FocusableButton).map((node) => (node.props as CircleProps).accessibilityLabel)).toEqual([
       "info.addFavorite",
@@ -125,8 +143,8 @@ describe("InfoActionRow toggles and actions", () => {
     const { Ionicons } = jest.requireMock("@expo/vector-icons");
     const renderer = await mountRow({
       extras: [
-        { key: "multiview", symbol: "rectangle.3.group", label: "liveTv.watchInMultiview", word: "info.word.multiview", onPress: jest.fn() },
-        { key: "subtitles", icon: "text-outline", label: "info.findSubtitles", word: "info.word.subtitles", onPress: jest.fn() },
+        { key: "multiview", symbol: "rectangle.3.group", label: "liveTv.watchInMultiview", onPress: jest.fn() },
+        { key: "subtitles", icon: "text-outline", label: "info.findSubtitles", onPress: jest.fn() },
       ],
     });
     const [multiview, subtitles] = circles(renderer);
@@ -167,7 +185,7 @@ describe("InfoActionRow toggles and actions", () => {
       onToggleFavorite: jest.fn(async () => true),
       onToggleDownload: jest.fn(async () => true),
       downloadState: "none",
-      extras: [{ key: "subtitles", icon: "text-outline", label: "info.findSubtitles", word: "info.word.subtitles", onPress: jest.fn() }],
+      extras: [{ key: "subtitles", icon: "text-outline", label: "info.findSubtitles", onPress: jest.fn() }],
     });
     const borders = renderer.root.findAllByType(FocusableButton).map((node) => (node.props as { style: { borderWidth: number } }).style.borderWidth);
     expect(borders).toEqual([0, BUTTON_BORDER_WIDTH, BUTTON_BORDER_WIDTH]);
@@ -175,7 +193,7 @@ describe("InfoActionRow toggles and actions", () => {
 
   it("puts extra space before the first action only when toggles come before it", async () => {
     const { StyleSheet } = jest.requireActual("react-native");
-    const extras = [{ key: "subtitles", icon: "text-outline" as const, label: "info.findSubtitles", word: "info.word.subtitles", onPress: jest.fn() }];
+    const extras = [{ key: "subtitles", icon: "text-outline" as const, label: "info.findSubtitles", onPress: jest.fn() }];
     const leftMargins = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType(FocusableButton).map((node) => StyleSheet.flatten(node.parent!.props.style).marginLeft ?? 0);
     const mixed = await mountRow({ onToggleFavorite: jest.fn(async () => true), onToggleDownload: jest.fn(async () => true), downloadState: "none", extras });
     const [toggle, firstAction, secondAction] = leftMargins(mixed);
@@ -185,16 +203,18 @@ describe("InfoActionRow toggles and actions", () => {
     expect(leftMargins(await mountRow({ extras }))).toEqual([0]);
   });
 
-  it("puts one word under every control's circle", async () => {
+  it("puts what the press does under every circle and leaves the caption empty while a circle is focused", async () => {
     const { Text } = jest.requireActual("react-native");
     const renderer = await mountRow({
       onToggleFavorite: jest.fn(async () => true),
       onToggleWatched: jest.fn(async () => true),
+      onStopRecording: jest.fn(async () => true),
       onToggleDownload: jest.fn(async () => true),
-      downloadState: "none",
-      extras: [{ key: "delete", icon: "trash-outline", label: "common.delete", word: "info.word.delete", destructive: true, onPress: jest.fn() }],
+      downloadState: "failed",
+      extras: [{ key: "delete", icon: "trash-outline", label: "common.delete", destructive: true, onPress: jest.fn() }],
     });
-    const words = renderer.root.findAllByType(Text).map((node: TestRenderer.ReactTestInstance) => node.props.children);
-    expect(words.slice(0, 4)).toEqual(["info.word.favorite", "info.word.watched", "info.word.download", "info.word.delete"]);
+    await act(async () => circles(renderer)[0].onFocus());
+    const texts = renderer.root.findAllByType(Text).map((node: TestRenderer.ReactTestInstance) => node.props.children);
+    expect(texts).toEqual(["info.addFavorite", "info.markWatched", "liveTv.stopRecording", "info.retryDownload", "common.delete", undefined]);
   });
 });

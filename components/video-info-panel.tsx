@@ -220,7 +220,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
-      // Resolved alongside the details so the CTA row paints once, with "Show in Folder"
+      // Resolved alongside the details so the CTA row paints once, with "Show in folder"
       // already decided. [] on failure, and [] for a library root, whose only ancestor is the
       // server root the app never browses; the link there could do nothing but alert.
       const pathPromise = guideProgram ? Promise.resolve([]) : fetchItemFolderPath(params.videoId).catch(() => []);
@@ -660,7 +660,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   );
   const canDelete = isAdmin && details?.CanDelete === true && !live;
 
-  // A container's CTAs follow what it holds. Holding one kind, the button says "Play All";
+  // A container's CTAs follow what it holds. Holding one kind, the button says "Play all";
   // holding several, each one names its own set. A folder with nothing playable keeps the
   // browse action instead, so the row is never empty.
   const kindsHeld = mediaKinds ? [mediaKinds.video, mediaKinds.audio, mediaKinds.photo].filter(Boolean).length : 0;
@@ -867,24 +867,23 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
       ? folderCtas.slice(2).map((cta) => ({
           key: cta.kind,
           icon: cta.icon,
-          label: cta.title,
-          word: cta.kind === "video" ? t("info.word.videos") : cta.kind === "audio" ? (musical ? t("info.word.music") : t("info.word.audio")) : t("info.word.slideshow"),
+          label: cta.kind === "photo" ? t("info.playSlideshow") : cta.title,
           onPress: () => handlePlayFolder(cta.kind),
         }))
       : []),
-    ...(showFolderCta && !folderInRow ? [{ key: "folder", icon: "folder-outline" as const, label: t("info.showInFolder"), word: t("info.word.folder"), onPress: handleShowInFolder }] : []),
-    ...(shareable && folderInRow ? [{ key: "share", icon: "share-outline" as const, label: t("common.share"), word: t("info.word.share"), onPress: () => void handleShare() }] : []),
-    ...(canDownloadFolder ? [{ key: "downloadAll", icon: "arrow-down" as const, label: t("info.downloadAll"), word: t("info.word.download"), onPress: handleDownloadFolder }] : []),
-    ...(canFindSubtitles ? [{ key: "subtitles", icon: "text-outline" as const, label: t("info.findSubtitles"), word: t("info.word.subtitles"), onPress: handleFindSubtitles }] : []),
-    ...(programUpcoming ? [{ key: "multiviewQueue", icon: "alarm-outline" as const, label: t("liveTv.multiviewWhenStarts"), word: t("info.word.multiview"), onPress: handleMultiviewWhenStarts }] : []),
+    ...(showFolderCta && !folderInRow ? [{ key: "folder", icon: "folder-outline" as const, label: t("info.showInFolder"), onPress: handleShowInFolder }] : []),
+    ...(shareable && folderInRow ? [{ key: "share", icon: "share-outline" as const, label: t("info.sharePhoto"), onPress: () => void handleShare() }] : []),
+    ...(canDownloadFolder ? [{ key: "downloadAll", icon: "arrow-down" as const, label: t("info.downloadAll"), onPress: handleDownloadFolder }] : []),
+    ...(canFindSubtitles ? [{ key: "subtitles", icon: "text-outline" as const, label: t("info.findSubtitles"), onPress: handleFindSubtitles }] : []),
+    ...(programUpcoming ? [{ key: "multiviewQueue", icon: "alarm-outline" as const, label: t("liveTv.multiviewWhenStarts"), onPress: handleMultiviewWhenStarts }] : []),
     ...(liveChannel
       ? [
-          { key: "multiview", symbol: "rectangle.3.group", label: t("liveTv.watchInMultiview"), word: t("info.word.multiview"), onPress: () => void handleWatchInMultiview() },
-          { key: "rename", icon: "pencil-outline" as const, label: t("liveTv.renameChannel"), word: t("info.word.rename"), onPress: handleRenameChannel },
-          { key: "hide", icon: "eye-off-outline" as const, label: t("liveTv.hideChannel"), word: t("info.word.hide"), onPress: handleHideChannel },
+          { key: "multiview", symbol: "rectangle.3.group", label: t("liveTv.watchInMultiview"), onPress: () => void handleWatchInMultiview() },
+          { key: "rename", icon: "pencil-outline" as const, label: t("liveTv.renameChannel"), onPress: handleRenameChannel },
+          { key: "hide", icon: "eye-off-outline" as const, label: t("liveTv.hideChannel"), onPress: handleHideChannel },
         ]
       : []),
-    ...(canDelete ? [{ key: "delete", icon: "trash-outline" as const, label: t("common.delete"), word: t("info.word.delete"), destructive: true, onPress: handleDelete }] : []),
+    ...(canDelete ? [{ key: "delete", icon: "trash-outline" as const, label: isContainer ? t("info.deleteFolder") : t("info.deleteFile"), destructive: true, onPress: handleDelete }] : []),
   ];
 
   const recordShown = recordTimer !== undefined && (!!recordTimer || !programEnded);
