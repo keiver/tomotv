@@ -29,6 +29,7 @@ All notable changes to Tomo TV are documented here.
 - Two audio or subtitle tracks of one language no longer both read as selected: the player's selected track is found by the track itself, where it was matched by display name (a new hunk in the `react-native-video` patch)
 - Live TV: a channel's subtitle choice follows the language of the audio track that is playing, and its playback report carries no audio stream index, where both read the server's track list by position
 - Every segment of a video the engine re-encodes starts on a keyframe, where the keyframe sat a few frames before the segment's start (`@keiver/tomo-engine@1.8.2`)
+- Posters made from an HDR video (HDR10, Dolby Vision, HLG) keep the video's colours, where they came out grey and flat. Posters made from any video are more vivid and sharper, and the ones already made are made again (`@keiver/tomo-engine@1.8.2`)
 - A resumed server transcode starts the server's encoder once, where it started it twice (`@keiver/tomo-engine@1.8.2`)
 - A file read in ranges: a range the server does not answer with 206 is dropped before any of its bytes are read (`@keiver/tomo-engine@1.8.2`)
 - The player plugin no longer logs the stream URL, which carries the server key on direct play
