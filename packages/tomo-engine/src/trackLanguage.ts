@@ -251,10 +251,15 @@ export function audioLanguageToStore(tag: string | null | undefined): string | n
   return knownLanguage(tag);
 }
 
-/** The stream carrying the stored language, the file's default among several, else the first. */
+/**
+ * The stream carrying the stored language, the file's default among several, else the first.
+ * Null when the track the file opens on (its default, else its first) carries no language.
+ */
 export function preferredAudioStreamIndex(tracks: AudioStream[], tag: string | null): number | null {
   const wanted = audioLanguageToStore(tag);
   if (!wanted) return null;
+  const opening = tracks.find((track) => track.IsDefault) ?? tracks[0];
+  if (opening && !knownLanguage(opening.Language)) return null;
   const matches = tracks.filter((track) => canonicalLanguage(track.Language) === wanted);
   return (matches.find((track) => track.IsDefault) ?? matches[0])?.Index ?? null;
 }
