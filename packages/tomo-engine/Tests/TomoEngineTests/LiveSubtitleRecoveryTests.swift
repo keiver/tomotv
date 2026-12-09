@@ -45,7 +45,9 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         let source = session.sourcePlaylist
         let uris = session.liveSubtitleURIs
         session.stateLock.unlock()
-        XCTAssertTrue(source?.contains("video-new.m3u8") == true)
+        XCTAssertTrue(source?.contains("lv.m3u8") == true) // the feed serves the video rendition under loopback
+        _ = session.route("lv.m3u8") // drive the feed to read its renewed video rendition
+        XCTAssertTrue(origin.requests.contains { $0.path == "/video-new.m3u8" }, "the feed kept the original video URL after recovery")
         for track in tracks {
             XCTAssertEqual(uris[track.index], "\(origin.base)/\(track.language)-new.m3u8")
         }

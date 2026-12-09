@@ -19,13 +19,6 @@ extension RemuxSession {
         guard text.contains("#EXT-X-STREAM-INF"),
               let trimmed = LiveVariantPicker.trimmedMaster(text, base: (finalURL ?? url).absoluteString, audioLanguage: config.liveAudioLanguage),
               let variant = trimmed.split(separator: "\n").last.flatMap({ URL(string: String($0)) }) else { return nil }
-        if firstRead {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard case .status(let code, _, let body) = EndpointProbe.request(variant, headers: headers, keepBody: true, timeout: 5),
-                      (200..<300).contains(code), let system = body.flatMap({ String(data: $0, encoding: .utf8) }).flatMap(LiveVariantPicker.drmKeyFormat) else { return }
-                self?.fail("channel is DRM protected (\(system))")
-            }
-        }
         // Subtitle renditions stay out of what FFmpeg opens; the engine reads them itself.
         let subtitles = trimmed.split(separator: "\n").map(String.init).filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=SUBTITLES") }
         let opened = trimmed.split(separator: "\n").map(String.init).filter { !subtitles.contains($0) }
@@ -39,8 +32,33 @@ extension RemuxSession {
         let identity = { (rendition: String) in
             ["GROUP-ID", "NAME", "LANGUAGE", "ASSOC-LANGUAGE", "FORCED", "CHARACTERISTICS"].map { LiveVariantPicker.attribute($0, in: rendition) }
         }
+        if firstRead {
+            // The variant's DRM read must not hold up the trim; a protected channel fails the session
+            // in the background.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard case .status(let code, _, let body) = EndpointProbe.request(variant, headers: headers, keepBody: true, timeout: 5),
+                      (200..<300).contains(code), let system = body.flatMap({ String(data: $0, encoding: .utf8) }).flatMap(LiveVariantPicker.drmKeyFormat) else { return }
+                self?.fail("channel is DRM protected (\(system))")
+            }
+            // The engine's own HLS client, from the master alone (no read): it owns the chain only for a
+            // playlist that carries a discontinuity, deciding on its first read, and otherwise serves the
+            // origin's playlist through, so a channel that does not need it is unaffected.
+            stateLock.lock()
+            liveHlsFeed = LiveHlsFeed(headers: headers)
+            stateLock.unlock()
+        }
+        // Renew the feed's rendition URLs every read, so a reopened master's new URLs take effect.
+        let stored: String
+        if let feed = liveFeed() {
+            let feedMaster = Self.loopbackMaster(opened)
+            feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: variant)
+            for rendition in feedMaster.audio { feed.addRendition(id: rendition.id, sourceURL: rendition.url) }
+            stored = feedMaster.playlist
+        } else {
+            stored = opened
+        }
         stateLock.lock()
-        sourcePlaylist = opened
+        sourcePlaylist = stored
         if firstRead {
             liveSubtitleRenditions = refreshed
         } else {
@@ -207,6 +225,35 @@ extension RemuxSession {
         }
         guard let ticks, let local else { return nil }
         return ticks / 90_000 - local
+    }
+
+    /// The session's live HLS client, nil unless the channel is live and served from a master playlist.
+    func liveFeed() -> LiveHlsFeed? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return liveHlsFeed
+    }
+
+    /// The trimmed master with its video variant pointed at `lv.m3u8` and each audio rendition at
+    /// `la{N}.m3u8` in document order, paired with the loopback id and provider URL of each. The
+    /// master and the feed's renditions are numbered in this one pass, so they cannot disagree.
+    static func loopbackMaster(_ opened: String) -> (playlist: String, audio: [(id: String, url: URL)]) {
+        var lines = opened.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var audio: [(id: String, url: URL)] = []
+        var audioIndex = 0
+        for index in lines.indices {
+            let line = lines[index]
+            guard line.hasPrefix("#EXT-X-MEDIA:"), line.contains("TYPE=AUDIO"),
+                  let uri = LiveVariantPicker.attribute("URI", in: String(line.dropFirst("#EXT-X-MEDIA:".count))) else { continue }
+            let id = "la\(audioIndex)"
+            audioIndex += 1
+            lines[index] = line.replacingOccurrences(of: "\"\(uri)\"", with: "\"\(id).m3u8\"")
+            if let url = URL(string: uri) { audio.append((id: id, url: url)) }
+        }
+        if let variant = lines.lastIndex(where: { !$0.isEmpty && !$0.hasPrefix("#") }) {
+            lines[variant] = "\(LiveHlsFeed.videoId).m3u8"
+        }
+        return (lines.joined(separator: "\n"), audio)
     }
 
     /// The loopback URL of the trimmed master an earlier read built, or nil when none was built.

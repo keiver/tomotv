@@ -1,0 +1,141 @@
+import CommonCrypto
+import Foundation
+import Network
+import XCTest
+@testable import TomoEngine
+
+/// The live HLS client over a loopback origin: it parses an AES-128 media playlist with a mid-stream
+/// EXT-X-DISCONTINUITY, decrypts each segment, and re-stamps the two segments onto one continuous
+/// timeline so the reset at the discontinuity becomes a forward step, with the discontinuity's start
+/// recorded for the generation roll. The served playlist has its key and discontinuity stripped.
+final class LiveHlsFeedTests: XCTestCase {
+    private let key = Data((0..<16).map { UInt8($0 + 1) })
+    private var origin: StaticHttpOrigin!
+
+    override func tearDown() {
+        origin?.stop()
+        origin = nil
+        super.tearDown()
+    }
+
+    func testDecryptsAndReStampsAcrossADiscontinuity() throws {
+        let zeros = Data(repeating: 0, count: 15) + Data([0x01])
+        let seg0 = encrypt(Data(pesPacket(pts: 90_000) + pesPacket(pts: 93_600)), iv: zeros)
+        let seg1 = encrypt(Data(pesPacket(pts: 3_000) + pesPacket(pts: 6_600)), iv: zeros) // the provider reset
+        let playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:3
+        #EXT-X-TARGETDURATION:2
+        #EXT-X-MEDIA-SEQUENCE:0
+        #EXT-X-KEY:METHOD=AES-128,URI="key",IV=0x00000000000000000000000000000001
+        #EXT-X-PROGRAM-DATE-TIME:2026-12-09T16:00:00.000Z
+        #EXTINF:2.000,
+        seg0.ts
+        #EXT-X-DISCONTINUITY
+        #EXT-X-PROGRAM-DATE-TIME:2026-12-09T16:00:02.000Z
+        #EXTINF:2.000,
+        seg1.ts
+        """
+        origin = try StaticHttpOrigin(routes: [
+            "/video.m3u8": ("application/vnd.apple.mpegurl", Data(playlist.utf8)),
+            "/key": ("application/octet-stream", key),
+            "/seg0.ts": ("video/mp2t", seg0),
+            "/seg1.ts": ("video/mp2t", seg1),
+        ])
+
+        let feed = LiveHlsFeed(headers: [:])
+        feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: URL(string: "\(origin.base)/video.m3u8")!)
+
+        let served = try XCTUnwrap(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId)).flatMap { String(data: $0, encoding: .utf8) }
+        let loopback = try XCTUnwrap(served)
+        XCTAssertTrue(loopback.contains("lv-0.ts"))
+        XCTAssertTrue(loopback.contains("lv-1.ts"))
+        XCTAssertTrue(loopback.contains("#EXT-X-MEDIA-SEQUENCE:0"))
+        XCTAssertFalse(loopback.contains("#EXT-X-KEY"))
+        XCTAssertFalse(loopback.contains("#EXT-X-DISCONTINUITY"))
+
+        let first = TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 0))))
+        let second = TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 1))))
+        XCTAssertEqual(first.firstPts, 0) // the first segment anchors the output timeline at 0
+        XCTAssertEqual(second.firstPts, 180_000) // 2 s later on the output clock, not the provider's reset to 3000
+        XCTAssertGreaterThan(second.firstPts!, first.lastPts!) // the reset became a forward step
+
+        XCTAssertTrue(feed.discontinuityStartsMicros().contains(2_000_000)) // the discontinuity's output start
+    }
+
+    // MARK: - Synthetic MPEG-TS
+
+    private func pesPacket(pts: Int64) -> [UInt8] {
+        var p: [UInt8] = [0x47, 0x41, 0x00, 0x10] // PUSI, PID 0x100, payload only
+        p += [0x00, 0x00, 0x01, 0xE0, 0x00, 0x00, 0x80, 0x80, 0x05] // PES start, video stream, PTS-only flags
+        p += stamp(prefix: 0x02, pts)
+        return p + Array(repeating: 0xFF, count: 188 - p.count)
+    }
+
+    private func stamp(prefix: UInt8, _ v: Int64) -> [UInt8] {
+        let top: UInt8 = (prefix << 4) | (UInt8((v >> 30) & 0x07) << 1) | 0x01
+        let b1 = UInt8((v >> 22) & 0xFF)
+        let b2: UInt8 = (UInt8((v >> 15) & 0x7F) << 1) | 0x01
+        let b3 = UInt8((v >> 7) & 0xFF)
+        let b4: UInt8 = (UInt8(v & 0x7F) << 1) | 0x01
+        return [top, b1, b2, b3, b4]
+    }
+
+    private func encrypt(_ data: Data, iv: Data) -> Data {
+        var out = Data(count: data.count + kCCBlockSizeAES128)
+        var moved = 0
+        let outCount = out.count
+        _ = out.withUnsafeMutableBytes { outPtr in
+            data.withUnsafeBytes { dataPtr in
+                key.withUnsafeBytes { keyPtr in
+                    iv.withUnsafeBytes { ivPtr in
+                        CCCrypt(CCOperation(kCCEncrypt), CCAlgorithm(kCCAlgorithmAES), CCOptions(kCCOptionPKCS7Padding),
+                                keyPtr.baseAddress, key.count, ivPtr.baseAddress,
+                                dataPtr.baseAddress, data.count,
+                                outPtr.baseAddress, outCount, &moved)
+                    }
+                }
+            }
+        }
+        out.removeSubrange(moved..<out.count)
+        return out
+    }
+}
+
+/// A loopback HTTP origin that answers each GET with one fixed body, for driving the live feed.
+final class StaticHttpOrigin {
+    private let listener: NWListener
+    private let queue = DispatchQueue(label: "static-http-origin")
+    private let routes: [String: (type: String, body: Data)]
+
+    init(routes: [String: (type: String, body: Data)]) throws {
+        self.routes = routes
+        listener = try NWListener(using: .tcp, on: .any)
+        let ready = DispatchSemaphore(value: 0)
+        listener.newConnectionHandler = { [weak self] connection in self?.serve(connection) }
+        listener.stateUpdateHandler = { state in if case .ready = state { ready.signal() } }
+        listener.start(queue: queue)
+        ready.wait()
+    }
+
+    var base: String { "http://127.0.0.1:\(listener.port?.rawValue ?? 0)" }
+
+    func stop() { listener.cancel() }
+
+    private func serve(_ connection: NWConnection) {
+        connection.start(queue: queue)
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, error in
+            guard let self, error == nil, let data, let head = String(data: data, encoding: .utf8) else { connection.cancel(); return }
+            let target = head.components(separatedBy: "\r\n").first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            let path = String(target.split(separator: "?").first ?? "")
+            if let route = self.routes[path] {
+                var response = Data("HTTP/1.1 200 OK\r\nContent-Type: \(route.type)\r\nContent-Length: \(route.body.count)\r\nConnection: close\r\n\r\n".utf8)
+                response.append(route.body)
+                connection.send(content: response, isComplete: true, completion: .contentProcessed { _ in })
+            } else {
+                connection.send(content: Data("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".utf8),
+                                isComplete: true, completion: .contentProcessed { _ in })
+            }
+        }
+    }
+}

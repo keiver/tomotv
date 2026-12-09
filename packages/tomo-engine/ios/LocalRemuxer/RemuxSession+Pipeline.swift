@@ -2382,6 +2382,9 @@ extension RemuxSession {
         // open segment's start in output seconds (the cut boundary is relative to it).
         var lastTimingPtsUs: Int64? = nil
         var lastKeyframeUs: Int64? = nil
+        // Highest feed discontinuity boundary (output microseconds) already rolled, so each is rolled once.
+        var liveFeedRolledThroughUs: Int64 = 0
+        let hlsFeed = liveFeed()
         var liveResumeUs: Int64 = 0
         var lastOutputEndUs: Int64 = 0
         /// The longest ordinary live read so far, capped at 10s: the watchdog's measure of this feed's pace.
@@ -3424,11 +3427,27 @@ extension RemuxSession {
             // Live splice: the timing stream's PTS stepping back or past the gap limit rolls a generation on this packet.
             if config.isLive && isTimingStream && !awaitingKeyframe, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE {
                 let ptsUs = av_rescale_q(pkt.pointee.pts, inStream.pointee.time_base, microTb)
+                let restamping = hlsFeed?.isRestamping() ?? false
+                // The feed can start mid-stream (live_start_index): the discontinuity playback opens in
+                // is already rolled, so only a later one rolls.
+                if restamping, lastTimingPtsUs == nil, let feed = hlsFeed {
+                    liveFeedRolledThroughUs = feed.discontinuityStartsMicros().last { $0 <= ptsUs } ?? 0
+                }
+                // When the feed re-stamps, every discontinuity is continuous and the roll is driven by its
+                // recorded boundary. Otherwise (served through, or a single muxed TS such as TOMO_LIVE_SOURCE)
+                // a backward step or a jump past the gap limit still rolls.
+                let feedCrossing = restamping ? hlsFeed?.discontinuityStartsMicros().last { $0 > liveFeedRolledThroughUs && $0 <= ptsUs } : nil
                 if let last = lastTimingPtsUs {
                     let delta = ptsUs - last
                     let gapLimit = Self.liveGapLimitUs(longestCut: longestLiveCut, segmentSeconds: config.liveSegmentSeconds)
-                    if delta < -1_000_000 || delta > gapLimit {
-                        NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
+                    let shouldRoll = restamping ? (feedCrossing != nil) : (delta < -1_000_000 || delta > gapLimit)
+                    if shouldRoll {
+                        if let feedCrossing {
+                            NSLog("[LocalRemuxer] Live discontinuity: rolling generation at %.3fs (segment %d)", Double(feedCrossing) / 1e6, currentSegment)
+                            liveFeedRolledThroughUs = feedCrossing
+                        } else {
+                            NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
+                        }
                         guard rollGeneration() else { break }
                         // The roll rebuilt every muxer: this packet may open the new generation
                         // and must reach the fresh one, never the freed context bound above.

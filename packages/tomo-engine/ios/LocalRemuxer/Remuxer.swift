@@ -346,6 +346,9 @@ final class RemuxSession {
     var liveDates: [Int: Date] = [:]
     /// Output second each live segment starts at, where its subtitle window opens.
     var liveSegmentStarts: [Int: Double] = [:]
+    /// Live: the engine's own HLS client, set for a channel served from a master playlist. It parses
+    /// and re-stamps a rendition that carries a discontinuity, and serves the rest through.
+    var liveHlsFeed: LiveHlsFeed?
     /// Live: the trimmed master's SUBTITLES renditions (attribute lists), kept out of what FFmpeg opens.
     var liveSubtitleRenditions: [String] = []
     /// Live text subtitle track -> the playlist URI of its rendition.
