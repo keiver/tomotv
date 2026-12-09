@@ -14,7 +14,8 @@ final class LiveConnectionBroker {
     /// A read's key when the app named none: the URL's host and port, so two servers on one address never share a budget.
     static func key(forURL url: String) -> String {
         guard let parsed = URL(string: url), let host = parsed.host, !host.isEmpty else { return "-" }
-        return parsed.port.map { "\(host):\($0)" } ?? host
+        let name = host.contains(":") ? "[\(host.lowercased())]" : host.lowercased()
+        return parsed.port.map { "\(name):\($0)" } ?? name
     }
 
     /// Who yields to whom: a higher priority revokes the lowest lower one when the budget is full.

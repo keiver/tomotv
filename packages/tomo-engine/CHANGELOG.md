@@ -11,6 +11,7 @@
 - The loudness decoder's queue (`SpeechLevels.swift`) runs at user-initiated priority, the read thread's own, where it ran at utility: the read thread waits for it while 400 packets are queued, and a Mac log carried a Thread Performance Checker priority inversion warning at that wait.
 - Engine verdicts are saved with `File.writeSync()`: `File.write()` returns a promise in expo-file-system 58.
 - `engineEmitter()` returns a `NativeEventEmitter` typed with the engine's events, as React Native 0.88's types require.
+- A live read the app names no origin key for (an HLS channel, its card picture) is keyed by its host lowercased, an IPv6 host in brackets, the key `playlistOriginKey` gives for the same URL. A limit set on a provider whose address has capitals or is IPv6 now reaches those reads. `LiveConnectionBrokerTests`.
 
 ## 1.8.1
 
