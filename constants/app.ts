@@ -30,7 +30,7 @@ export const APP_BUILD_LABEL = `${APP_VERSION}${APP_BUILD_NUMBER ? ` (${APP_BUIL
 export const APP_VERSION_LABEL = `${BRAND_NAME} ${APP_BUILD_LABEL}`;
 
 /** The Open Source page's second pill, under the build. */
-export const APP_ABOUT_LINE = `${BRAND_NAME}, a Jellyfin Client`;
+export const APP_ABOUT_LINE = `${BRAND_NAME}, an Open Media Player`;
 
 /**
  * Title of the libraries root. Its header is hidden, so this only ever surfaces as the back label

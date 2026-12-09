@@ -1,4 +1,4 @@
-# Tomo TV, a Jellyfin Client
+# Tomo TV, an Open Media Player
 
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Tests](https://github.com/keiver/tomotv/actions/workflows/test-pr.yml/badge.svg)](https://github.com/keiver/tomotv/actions/workflows/test-pr.yml)
@@ -11,6 +11,11 @@ original quality in Apple's own player, with an on-device FFmpeg engine doing th
 format work the server would otherwise transcode: MKV and AVI, Dolby Vision,
 Dolby Atmos, PGS subtitles and Live TV. Built with React Native (react-native-tvos)
 and Expo.
+
+Until 3.0.0 the App Store name was "Tomo TV, a Jellyfin Client". App Review rejected
+that name under guideline 4.1(c), which bars another developer's brand in an app's
+name, and the App Review Board upheld the rejection. From 3.0.0 the name is "Tomo TV,
+an Open Media Player". The app still connects to Jellyfin servers.
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/tomo-tv/id6755077888">

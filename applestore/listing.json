@@ -2,10 +2,10 @@
   "$schema": "./listing.schema.json",
   "locales": {
     "en-US": {
-      "name": "Tomo TV, a Jellyfin Client",
+      "name": "Tomo TV, an Open Media Player",
       "subtitle": "Movies, Live TV, Music, Books",
       "promotionalText": "Free and open source, no ads, no account. Plays Live TV, 4K, Dolby Vision and Dolby Atmos in Apple's own player, and finds your Jellyfin server with nothing to type.",
-      "keywords": "player,downloads,server,nas,atmos,dolby,surround,hevc,mkv,subtitle,selfhosted,audiobook,comics,epub",
+      "keywords": "downloads,server,nas,atmos,dolby,surround,hevc,mkv,subtitle,selfhosted,audiobook,comics,epub,4k,hdr",
       "description": [
         "Tomo TV plays your Jellyfin library on Apple TV, iPhone, iPad and Mac. Your device plays the file itself: H.264 and HEVC in any container, including 4K, HDR10, HLG and Dolby Vision. Most other formats are converted on the device. Your server transcodes only when the connection is too slow or the device cannot play the file.",
         "",
@@ -51,10 +51,10 @@
       ]
     },
     "de-DE": {
-      "name": "Tomo TV, Jellyfin-Client",
+      "name": "Tomo TV, freier Mediaplayer",
       "subtitle": "Filme, Live-TV, Musik, Bücher",
       "promotionalText": "Kostenlos, quelloffen, ohne Werbung und ohne Konto. Spielt Live-TV, 4K, Dolby Vision und Dolby Atmos in Apples Player und findet deinen Jellyfin-Server ohne Eintippen.",
-      "keywords": "player,download,server,nas,atmos,dolby,surround,hevc,mkv,untertitel,heimkino,hörbuch,comics,epub",
+      "keywords": "player,download,server,nas,atmos,dolby,surround,hevc,mkv,untertitel,heimkino,hörbuch,comics,epub,4k",
       "description": [
         "Tomo TV spielt deine Jellyfin-Bibliothek auf Apple TV, iPhone, iPad und Mac. Dein Gerät spielt die Datei selbst ab: H.264 und HEVC in jedem Container, auch in 4K, HDR10, HLG und Dolby Vision. Die meisten anderen Formate wandelt das Gerät um. Dein Server wandelt nur um, wenn die Verbindung zu langsam ist oder das Gerät die Datei nicht abspielen kann.",
         "",
@@ -100,10 +100,10 @@
       ]
     },
     "fr-FR": {
-      "name": "Tomo TV, client Jellyfin",
+      "name": "Tomo TV, lecteur média libre",
       "subtitle": "Ciné, TV live, musique, livres",
       "promotionalText": "Gratuit, open source, sans pub ni compte. Lit la TV en direct, la 4K, le Dolby Vision et le Dolby Atmos dans le lecteur d'Apple, et trouve seul votre serveur Jellyfin.",
-      "keywords": "lecteur,téléchargement,serveur,nas,atmos,dolby,hevc,mkv,sous-titres,cinéma,bd,epub",
+      "keywords": "téléchargement,serveur,nas,atmos,dolby,hevc,mkv,sous-titres,cinéma,bd,epub,4k,hdr,flac,surround",
       "description": [
         "Tomo TV lit votre médiathèque Jellyfin sur Apple TV, iPhone, iPad et Mac. Votre appareil lit lui-même le fichier : H.264 et HEVC dans n'importe quel conteneur, 4K, HDR10, HLG et Dolby Vision compris. La plupart des autres formats sont convertis sur l'appareil. Votre serveur ne convertit que si la connexion est trop lente ou si l'appareil ne peut pas lire le fichier.",
         "",
@@ -149,10 +149,10 @@
       ]
     },
     "es-ES": {
-      "name": "Tomo TV, cliente Jellyfin",
+      "name": "Tomo TV, reproductor libre",
       "subtitle": "Cine, en vivo, música, libros",
       "promotionalText": "Gratis, código abierto, sin anuncios ni cuenta. Reproduce TV en vivo, 4K, Dolby Vision y Dolby Atmos en el reproductor de Apple y halla tu servidor Jellyfin sin escribir.",
-      "keywords": "reproductor,descargas,servidor,nas,atmos,dolby,hevc,mkv,subtitulos,audiolibro,cine,comics,epub",
+      "keywords": "descargas,servidor,nas,atmos,dolby,hevc,mkv,subtitulos,audiolibro,cine,comics,epub,4k,hdr,surround",
       "description": [
         "Tomo TV reproduce tu biblioteca de Jellyfin en Apple TV, iPhone, iPad y Mac. Tu dispositivo reproduce el archivo por sí mismo: H.264 y HEVC en cualquier contenedor, con 4K, HDR10, HLG y Dolby Vision incluidos. La mayoría de los demás formatos se convierten en el dispositivo. Tu servidor solo convierte si la conexión es demasiado lenta o el dispositivo no puede reproducir el archivo.",
         "",
@@ -198,10 +198,10 @@
       ]
     },
     "ru": {
-      "name": "Tomo TV, клиент Jellyfin",
+      "name": "Tomo TV, открытый медиаплеер",
       "subtitle": "Фильмы, эфир, музыка, книги",
       "promotionalText": "Бесплатно, с открытым кодом, без рекламы и без аккаунта. Играет эфир, 4K, Dolby Vision и Dolby Atmos в плеере Apple и находит ваш сервер Jellyfin без единого нажатия.",
-      "keywords": "плеер,сервер,nas,atmos,dolby,hevc,mkv,субтитры,медиатека,epub,comics",
+      "keywords": "плеер,сервер,nas,atmos,dolby,hevc,mkv,субтитры,медиатека,epub,comics,4k",
       "description": [
         "Tomo TV воспроизводит вашу медиатеку Jellyfin на Apple TV, iPhone, iPad и Mac. Ваше устройство само воспроизводит файл: H.264 и HEVC в любом контейнере, включая 4K, HDR10, HLG и Dolby Vision. Большинство других форматов преобразуется на устройстве. Ваш сервер перекодирует только тогда, когда соединение слишком медленное или устройство не может воспроизвести файл.",
         "",

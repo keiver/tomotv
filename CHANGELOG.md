@@ -2,7 +2,11 @@
 
 All notable changes to Tomo TV are documented here.
 
-## [2.2.17]
+## [3.0.0]
+
+### Changed
+
+- The App Store name is now "Tomo TV, an Open Media Player". App Review rejected "Tomo TV, a Jellyfin Client" under guideline 4.1(c), and the App Review Board upheld the rejection. Tomo still connects to Jellyfin servers
 
 ### Added
 

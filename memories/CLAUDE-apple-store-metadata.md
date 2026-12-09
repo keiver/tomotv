@@ -16,7 +16,7 @@ Complete App Store metadata including app name, description, keywords, screensho
 ## Decisions of record (never re-propose)
 
 - App Store screenshots: iPhone/iPad portrait only, tvOS landscape. 1320x2868 goes in the hidden 6.9" slot. Caption band: gold #FFC312, ink #2B1F05, Space Grotesk SemiBold.
-- Naming "Tomo TV, a Jellyfin Client" is the branding doc's own example: never propose a rename or logo change.
+- The name is "Tomo TV, an Open Media Player" since 3.0.0. App Review rejected "Tomo TV, a Jellyfin Client" under 4.1(c) (Mac 2.2.12) and the App Review Board upheld it (2026-12-08). No third-party brand (Jellyfin, Plex, Emby) goes in the name, subtitle or keywords; the description and promotional text may name them as what Tomo connects to.
 - App Review Notes must be filled for any new platform submission; adding a platform is a new-app review.
 - What's New: a few short lines, one user benefit each, in the viewer's words. No internals (engine, codecs, M3U/playlist, focus targets, row counts, timings) and no niche fixes; those stay in CHANGELOG.
 - A new What's New line goes at the top of its version's notes, in every language: the English notes are each build's TestFlight What to Test, so testers read the latest change first.
@@ -61,8 +61,12 @@ cannot replace copy a reader has already passed over.
 
 ## App Name (30 characters max)
 
-**Tomo TV, a Jellyfin Client**
-(26 characters. Read off the live listing 2026-08-19.)
+**Tomo TV, an Open Media Player**
+(29 characters, from 3.0.0. Until then "Tomo TV, a Jellyfin Client", rejected under 4.1(c).)
+
+Localized: de-DE "Tomo TV, freier Mediaplayer", fr-FR "Tomo TV, lecteur média libre",
+es-ES "Tomo TV, reproductor libre", ru "Tomo TV, открытый медиаплеер". "Free/libre" is
+how those languages say open source.
 
 ---
 
@@ -165,8 +169,11 @@ Do not claim that every file plays without server conversion.
 
 ## Keywords (100 characters max, comma-separated)
 
-**player,downloads,server,nas,atmos,dolby,surround,hevc,mkv,subtitle,selfhosted,audiobook,comics,epub**
-(99 characters)
+**downloads,server,nas,atmos,dolby,surround,hevc,mkv,subtitle,selfhosted,audiobook,comics,epub,4k,hdr**
+(99 characters. 3.0.0: "player" went, the name carries it; "4k" and "hdr" took its space. German
+and Russian keep "player"/"плеер": a 2026-12-08 search on Apple's API for "player" in the German store
+returned none of the apps named only "...Mediaplayer", so the compound in the name does not cover it.
+"dlna", "smb" and "iptv" were rejected: Tomo does not do the first two, and plays M3U only through the server.)
 
 This field is a fifth of everything the app ranks on: the indexed surface is only
 name (30) + subtitle (30) + keywords (100). The description, promotional text and
@@ -183,7 +190,7 @@ Keywords Strategy:
   no competitor fields; "downloads" matches the singular too)
 
 Nothing here repeats a word in the app name or subtitle. Rule: never spend the
-field on a term already carried by "Tomo TV, a Jellyfin Client" or "Movies, Live TV,
+field on a term already carried by "Tomo TV, an Open Media Player" or "Movies, Live TV,
 Music, Books".
 
 Changed for 2.2.0: dropped "jellyfin" (already in the NAME, 9 wasted characters),
@@ -579,7 +586,7 @@ The repo's code license is separate: MIT, © 2025 Keiver Hernandez (LICENSE).
 ## App Preview Video (Optional, none shipped yet)
 
 15-30 seconds: browse, press play, playback opens instantly, end on the icon and
-the live name "Tomo TV, a Jellyfin Client". 1920x1080 for Apple TV, H.264 or
+the live name "Tomo TV, an Open Media Player". 1920x1080 for Apple TV, H.264 or
 HEVC, M4V/MP4/MOV, max 500 MB.
 
 ---
