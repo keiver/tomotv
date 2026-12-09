@@ -1,7 +1,7 @@
 import { FocusableButton } from "@/components/FocusableButton";
 import { GlassSurface } from "@/components/glass-surface";
 import { INFO_PILL_RADIUS, PageViewer, pageViewerStyles, type PageViewerHandle } from "@/components/page-viewer";
-import { RemoteHintPill } from "@/components/remote-hint-pill";
+import { READER_CHROME_TINT, RemoteHintPill } from "@/components/remote-hint-pill";
 import { TextSizePill } from "@/components/text-size-pill";
 import { COLORS } from "@/constants/colors";
 import { closeBook, isBookRendererAvailable, openBook, relayoutBook, renderPage, type BookLayout, type BookPosition, type OpenedBook } from "@/services/bookRenderer";
@@ -26,8 +26,6 @@ const DEFAULT_FONT_STEP = 1;
 const PRERENDER_WINDOW = 2;
 /** A tap inside this fraction of the width at either edge turns the page. */
 const EDGE_TAP_FRACTION = 0.1;
-/** Darker than the photo viewer's material: book pages are white paper, and the pill has to read on them. */
-const READER_CHROME_TINT = "rgba(18, 18, 20, 0.55)";
 
 type PageUris = Record<number, Partial<Record<number, string>>>;
 

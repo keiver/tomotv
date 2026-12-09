@@ -14,6 +14,7 @@ jest.mock("@/services/i18n", () => ({ t: (key: string) => (key === "liveTv.timeL
 jest.mock("expo-image", () => ({ Image: (props: object) => require("react").createElement("Image", props) }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: (props: object) => require("react").createElement("Ionicons", props) }));
 const mockRecording = new Set<string>();
+jest.mock("@/components/remote-hint-pill", () => ({ READER_CHROME_TINT: "reader tint", RemoteHintPill: (props: object) => require("react").createElement("RemoteHintPill", props) }));
 jest.mock("@/hooks/useRecordingStatus", () => ({ useChannelRecording: (channelId: string) => mockRecording.has(channelId) }));
 
 import { airingLine, MultiviewTile } from "@/components/live-tv/multiview-tile";
@@ -105,12 +106,13 @@ describe("MultiviewTile", () => {
   });
 
   it("shows the Play/Pause hint in its corner only while focused and given a hint", () => {
-    const hint = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((node) => node.props.testID === "multiview-tile-hint" && node.type === View);
+    const hint = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((node) => (node.type as unknown) === "RemoteHintPill");
     const withHint = render({ hint: "Layout" });
     expect(hint(withHint.tree)).toHaveLength(0);
     act(() => withHint.tree.root.findByType(TouchableOpacity).props.onFocus());
     expect(hint(withHint.tree)).toHaveLength(1);
-    expect(hint(withHint.tree)[0].findByType(Text).props.children).toBe("Layout");
+    expect(hint(withHint.tree)[0].props).toMatchObject({ symbol: "playpause.fill", label: "Layout", tintColor: "reader tint" });
+    expect(StyleSheet.flatten(hint(withHint.tree)[0].props.style)).toMatchObject({ right: 12, bottom: 12 });
     const noHint = render({ hint: null });
     act(() => noHint.tree.root.findByType(TouchableOpacity).props.onFocus());
     expect(hint(noHint.tree)).toHaveLength(0);
