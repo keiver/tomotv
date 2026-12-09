@@ -284,6 +284,20 @@ describe("Multiview", () => {
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/multiview-pick", params: { spot: "2" } });
   });
 
+  it("shows a spot whose stored channel is in neither the list nor the programme read as a plus, once both have come back", async () => {
+    store({ layout: "bigTwo", spots: ["c5", "c6", "gone"], chosen: ["c5"] });
+    mount();
+    expect(tree.root.findAllByType(MultiviewEmptySpot)).toHaveLength(0);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const empty = tree.root.findAllByType(MultiviewEmptySpot);
+    expect(empty).toHaveLength(1);
+    act(() => empty[0].props.onPress());
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/multiview-pick", params: { spot: "2" } });
+  });
+
   it("offers Change channel, Clear, Record and Layout on a spot's long press, Layout opening the layout picker", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     mockParams = { channelId: "c10" };
