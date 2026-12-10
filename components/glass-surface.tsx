@@ -7,7 +7,7 @@ import { StyleProp, StyleSheet, View, ViewProps, ViewStyle } from "react-native"
 // hasn't opted into compatibility mode. Below that the surface renders the BlurView the cards
 // always used, so pre-26 devices see a pixel-identical UI. The catch covers environments with
 // no native module at all (Jest, a build made before the pod was installed).
-const LIQUID_GLASS = (() => {
+export const LIQUID_GLASS = (() => {
   try {
     return isLiquidGlassAvailable();
   } catch {
