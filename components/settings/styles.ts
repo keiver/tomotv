@@ -81,12 +81,8 @@ export const PEOPLE_PANEL_WIDTH = AVATAR_CELL_WIDTH + STRIP_INSET * 2;
 const VISIBLE_CREDIT_ROWS = Platform.isTV ? 5 : 8;
 
 // --- Downloads rows ---
-// The list holds whatever is on the device and an expanded folder adds its members inline, so it
-// caps and scrolls like the two above. Whole rows on both platforms, no part-row peek.
-const VISIBLE_DOWNLOAD_ROWS = Platform.isTV ? 4 : 8;
-
 // A downloads row stacks a name over its size or progress. Its two line heights are pinned in
-// app/(tabs)/downloads.tsx so DOWNLOAD_ROW_HEIGHT is arithmetic rather than an estimate.
+// app/(tabs)/downloads.tsx so getItemLayout is arithmetic rather than an estimate.
 export const DOWNLOAD_TITLE_LINE_HEIGHT = TITLE_LINE_HEIGHT;
 export const DOWNLOAD_SUBTITLE_LINE_HEIGHT = pick(26, 18, 16);
 
@@ -94,7 +90,7 @@ export const DOWNLOAD_SUBTITLE_LINE_HEIGHT = pick(26, 18, 16);
 export const POSTER_MARK_SIDE = pick(64, 46, 42);
 
 /**
- * Exact height of one Downloads row at a given text scale: 120 on TV, 70 on iPad, 66 on phone at rest.
+ * Exact height of one Downloads row at a given text scale: 70 on iPad, 66 on phone at rest.
  * Padding and the gap are layout, so only the two line heights take the scale, and below 1
  * the artwork is the taller of the two columns.
  */
@@ -102,15 +98,6 @@ export function downloadRowHeight(fontScale: number): number {
   const text = DOWNLOAD_TITLE_LINE_HEIGHT * fontScale + TITLE_GAP + DOWNLOAD_SUBTITLE_LINE_HEIGHT * fontScale;
   return ROW_PADDING_V * 2 + Math.max(POSTER_MARK_SIDE, text);
 }
-
-export const DOWNLOAD_ROW_HEIGHT = downloadRowHeight(1);
-
-/** The capped list's own height, which is what a row has to be centred against. */
-export function downloadsListHeight(fontScale: number): number {
-  return Math.round(downloadRowHeight(fontScale) * VISIBLE_DOWNLOAD_ROWS);
-}
-
-export const DOWNLOADS_LIST_HEIGHT = downloadsListHeight(1);
 
 // Demo credits rows are poster-led like downloads rows and pin the same lines, so the
 // artwork is the content height. The screen fits whole rows to the measured height; this
@@ -221,7 +208,7 @@ export const settingsStyles = StyleSheet.create({
   screenTitle: {
     fontSize: 28,
     fontWeight: "700",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
     marginBottom: 18,
   },
   // The first section header sits tighter than a mid-list one: the title's own 18pt margin
@@ -282,10 +269,6 @@ export const settingsStyles = StyleSheet.create({
   // The credits list, capped on the same rule: see VISIBLE_CREDIT_ROWS.
   creditsScrollable: {
     maxHeight: Math.round(QUALITY_ROW_HEIGHT * VISIBLE_CREDIT_ROWS),
-  },
-  // The Downloads list, capped on the same rule: see VISIBLE_DOWNLOAD_ROWS.
-  downloadsScrollable: {
-    maxHeight: DOWNLOADS_LIST_HEIGHT,
   },
   // The Demo credits list, capped on the same rule: see VISIBLE_DEMO_CREDIT_ROWS.
   demoCreditsScrollable: {

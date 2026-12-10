@@ -8,7 +8,7 @@ import { PosterMark } from "@/components/settings/PosterMark";
 import { SwipeToRemove } from "@/components/settings/SwipeToRemove";
 import { WhoIsWatchingScreen } from "@/components/settings/WhoIsWatchingScreen";
 import { StorageBar } from "@/components/storage-bar";
-import { downloadRowHeight, downloadsListHeight, DOWNLOAD_SUBTITLE_LINE_HEIGHT, DOWNLOAD_TITLE_LINE_HEIGHT, IS_PAD, settingsStyles as styles, sideInsets } from "@/components/settings/styles";
+import { downloadRowHeight, DOWNLOAD_SUBTITLE_LINE_HEIGHT, DOWNLOAD_TITLE_LINE_HEIGHT, IS_PAD, settingsStyles as styles, sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { localArtworkUri } from "@/services/downloads/localSource";
@@ -18,7 +18,8 @@ import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watche
 import type { DownloadEntry } from "@/services/downloads/manifest";
 import { useDownloadPlayback } from "@/hooks/useDownloadPlayback";
 import { useFreeDiskSpace } from "@/hooks/useFreeDiskSpace";
-import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
+import { useMiniPlayerTop } from "@/hooks/useMiniPlayerInset";
+import { PARK_CLEARANCE } from "@/components/audio-mini-player";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
 import { useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
@@ -97,10 +98,9 @@ function DownloadsScreen() {
   }, []);
   const playback = useDownloadPlayback();
   const insets = useSafeAreaInsets();
-  // Rows grow with Dynamic Type and the cap has to grow with them, or the list ends on a sliver.
+  // Row height tracks Dynamic Type so getItemLayout stays exact.
   const { fontScale } = useWindowDimensions();
   const rowHeight = downloadRowHeight(fontScale);
-  const listHeight = downloadsListHeight(fontScale);
 
   useEffect(() => downloadManager.subscribe(setState), []);
   useEffect(() => {
@@ -119,7 +119,7 @@ function DownloadsScreen() {
   // occupies the disk it is being measured against, and removing everything still removes it.
   const stored = totalDownloadedBytes(state.entries);
   const free = useFreeDiskSpace(state);
-  const miniPlayerInset = useMiniPlayerInset();
+  const miniPlayerTop = useMiniPlayerTop();
 
   // tvOS moves focus out of a scroller only while its offset is at the matching end
   // (RCTScrollViewComponentView.shouldUpdateFocusInContext), so the capped list pins itself
@@ -323,7 +323,9 @@ function DownloadsScreen() {
         style={[
           screenStyles.page,
           { paddingTop: insets.top + (Platform.isTV ? 4 : IS_PAD ? 20 : 8) },
-          { paddingBottom: miniPlayerPadding(screenStyles.page.paddingBottom, miniPlayerInset, insets.bottom) },
+          // The card fills to here: just above the parked mini player's top, or the tab bar line
+          // when no player is up. The card's own bottom margin is the gap to it.
+          { paddingBottom: insets.bottom + (miniPlayerTop > 0 ? miniPlayerTop : PARK_CLEARANCE) },
           sideInsets(insets),
         ]}>
         <View style={[styles.contentContainer, screenStyles.column]}>
@@ -344,12 +346,8 @@ function DownloadsScreen() {
             <>
               <DownloadSpeedHeading />
 
-              {/* Capped at whole rows (8 on phone, 4 on TV) and scrolling inside the card, so a
-                  device full of downloads, or an expanded folder, cannot run off the bottom of
-                  the screen. The wrapper keeps the radius, the clipping and the inset shadow. */}
               <View style={[styles.section, screenStyles.card]}>
-                {/* The rows swipe, and a GestureDetector throws in dev without a root above it.
-                    Styled, because the default is flex: 1 and this sits in a content-sized card. */}
+                {/* A GestureDetector throws in dev without a root above it. */}
                 <GestureHandlerRootView style={screenStyles.gestureRoot}>
                   <FlatList
                     ref={listRef}
@@ -357,7 +355,7 @@ function DownloadsScreen() {
                     keyExtractor={keyOf}
                     renderItem={renderRow}
                     getItemLayout={itemLayout}
-                    style={[styles.downloadsScrollable, { maxHeight: listHeight }]}
+                    style={screenStyles.listFill}
                     initialNumToRender={12}
                     maxToRenderPerBatch={8}
                     windowSize={5}
@@ -383,20 +381,20 @@ const screenStyles = StyleSheet.create({
   page: {
     flex: 1,
     alignItems: "center",
-    paddingBottom: Platform.isTV ? 60 : 40,
   },
-  // Shrink rather than overflow: at accessibility text sizes the capped list is taller than
-  // the screen, and the card has to give before the gauge is pushed off the bottom of it.
+  // The card fills the page's remaining height down to the parked mini player or tab bar, and
+  // the list scrolls inside it.
   column: {
-    flexShrink: 1,
+    flex: 1,
   },
   card: {
-    flexShrink: 1,
+    flex: 1,
   },
-  // The capped list's own box. Without it the root takes its flex: 1 default and collapses
-  // inside the content-sized card.
   gestureRoot: {
-    flexShrink: 1,
+    flex: 1,
+  },
+  listFill: {
+    flex: 1,
   },
   empty: {
     flex: 1,
@@ -406,8 +404,7 @@ const screenStyles = StyleSheet.create({
     paddingHorizontal: 32,
     paddingTop: 120,
   },
-  // Pinned leading on both lines: the section's height cap is DOWNLOAD_ROW_HEIGHT times a row
-  // count, and that arithmetic only holds if every row measures what it assumes.
+  // Pinned leading on both lines so getItemLayout's row height holds for every row.
   rowTitle: {
     lineHeight: DOWNLOAD_TITLE_LINE_HEIGHT,
   },

@@ -10,6 +10,7 @@ import { VideoGridItem } from "@/components/video-grid-item";
 import { sideInsets } from "@/components/settings/styles";
 import { ArtworkSlotShape, GRID, gridEdgePadding, itemSlotShape } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useHomeSetup } from "@/hooks/useHomeSetup";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
@@ -307,20 +308,20 @@ const styles = StyleSheet.create({
     marginTop: 16,
     fontSize: 24,
     fontWeight: "700",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   errorText: {
     marginTop: 18,
     fontSize: 17,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
     lineHeight: 24,
   },
   emptyText: {
     marginTop: 16,
     fontSize: 20,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   buttonGroup: {

@@ -5,6 +5,7 @@ import { ShowAllChannels } from "@/components/live-tv/show-all-channels";
 import { SfSymbolIcon } from "@/components/sf-symbol-icon";
 import { HeaderSearchReveal } from "@/components/header-search-reveal";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
 import { useLiveTvSearchRefresh } from "@/hooks/useLiveTvSearchRefresh";
@@ -212,12 +213,12 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   emptyText: {
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     fontSize: IS_TV ? 24 : 18,
     textAlign: "center",
   },
   hintText: {
-    color: COLORS.TEXT_TERTIARY,
+    ...BACKDROP_HEADING_TEXT,
     fontSize: IS_TV ? 20 : 15,
     textAlign: "center",
   },

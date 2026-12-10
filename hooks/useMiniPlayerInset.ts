@@ -4,16 +4,25 @@ import { audioPlayerManager } from "@/services/audioPlayerManager";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 
-/** Room above the bottom safe area that the parked mini player takes, plus a 12pt gap: the bar is centred in a box PARK_CLEARANCE up. */
+/** Room a scroll list leaves above the bottom safe area to clear the parked bar (notch-tall box), plus a 12pt gap so the last row stays tappable with content scrolling under the bar. */
 export const MINI_PLAYER_INSET = PARK_CLEARANCE + (Math.max(BAR_HEIGHT, NOTCH_HEIGHT) + BAR_HEIGHT) / 2 + 12;
+
+/** The parked pill's visible top above the bottom safe area: its BAR_HEIGHT surface is centred on the park line. A fixed surface that fills to just under the bar reserves this; a scroll list uses MINI_PLAYER_INSET's reach. */
+export const MINI_PLAYER_TOP = PARK_CLEARANCE + BAR_HEIGHT / 2;
 
 const never = () => () => {};
 const subscribe = (onChange: () => void) => (Platform.isTV ? never() : audioPlayerManager.subscribe(onChange));
 const room = () => (miniPlayerHasQueue(audioPlayerManager.getUIState()) ? MINI_PLAYER_INSET : 0);
+const topRoom = () => (miniPlayerHasQueue(audioPlayerManager.getUIState()) ? MINI_PLAYER_TOP : 0);
 
 /** MINI_PLAYER_INSET while a queue runs with its full player dismissed, else 0. */
 export function useMiniPlayerInset(): number {
   return useSyncExternalStore(subscribe, room);
+}
+
+/** MINI_PLAYER_TOP while a queue runs with its full player dismissed, else 0: for a fixed surface that fills to just under the parked bar. */
+export function useMiniPlayerTop(): number {
+  return useSyncExternalStore(subscribe, topRoom);
 }
 
 /**

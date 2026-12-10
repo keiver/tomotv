@@ -27,7 +27,7 @@ jest.mock("@/components/settings/DownloadSpeedHeading", () => ({ DownloadSpeedHe
 jest.mock("@/components/settings/SwipeToRemove", () => ({ SwipeToRemove: ({ children }: { children?: React.ReactNode }) => children }));
 jest.mock("@/hooks/useCardPalette", () => ({ ...jest.requireActual("@/hooks/useCardPalette"), useCardPalette: () => ({ accent: "#ffffff" }) }));
 jest.mock("@/hooks/useFreeDiskSpace", () => ({ useFreeDiskSpace: () => 0 }));
-jest.mock("@/hooks/useMiniPlayerInset", () => ({ miniPlayerPadding: (p: number) => p, useMiniPlayerInset: () => 0 }));
+jest.mock("@/hooks/useMiniPlayerInset", () => ({ miniPlayerPadding: (p: number) => p, useMiniPlayerInset: () => 0, useMiniPlayerTop: () => 0 }));
 jest.mock("@/hooks/useDownloadPlayback", () => ({ useDownloadPlayback: () => ({ canShuffle: () => false, shuffle: jest.fn() }) }));
 jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ isConnected: true }) }));
 jest.mock("@/services/downloads/paths", () => ({ downloadsSupported: () => true }));

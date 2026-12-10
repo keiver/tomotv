@@ -3,7 +3,7 @@ import { BrandCorners } from "@/components/brand-corners";
 import { AccountAvatar } from "@/components/settings/AccountAvatar";
 import { serverHost } from "@/components/settings/NotConnectedSection";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
-import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useFinishLogin } from "@/hooks/useFinishLogin";
 import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { useSelectSavedServer } from "@/hooks/useSelectSavedServer";
@@ -162,7 +162,7 @@ const styles = StyleSheet.create({
   heading: {
     fontSize: pick(40, 30, 26),
     fontWeight: "600",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
     marginBottom: pick(56, 36, 28),
   },
