@@ -111,9 +111,10 @@ export function DownloadRow({ entry, selected, onPress, onRemove, onFocus, neste
   return (
     <SwipeToRemove label={cleanLabel(entry.item.Name)} onRemove={onRemove}>
       <ListRow
-        icon={() => <PosterMark uri={localArtworkUri(entry.itemId)} progress={entry.state === "ready" ? cardResumeProgress(entry.item) : undefined} />}
+        icon={() => <PosterMark uri={localArtworkUri(entry.itemId)} />}
         title={cleanLabel(entry.item.Name)}
         subtitle={line}
+        meter={entry.state === "ready" ? cardResumeProgress(entry.item) : undefined}
         trailingIcon={trailing}
         tone={entry.state === "failed" ? "destructive" : "default"}
         selected={selected}
