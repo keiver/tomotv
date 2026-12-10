@@ -1,7 +1,6 @@
 import { MultiviewEmptySpot } from "@/components/live-tv/multiview-empty-spot";
 import { MultiviewTile } from "@/components/live-tv/multiview-tile";
 import { COLORS } from "@/constants/colors";
-import { useLoadingActions } from "@/contexts/LoadingContext";
 import { PinnedCornerButtons } from "@/components/live-tv/pinned-corner-buttons";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useChannelWall } from "@/hooks/useChannelWall";
@@ -161,17 +160,15 @@ export default function MultiviewScreen() {
   const openLayouts = useCallback(() => router.push({ pathname: "/multiview-layout", params: soundId ? { sound: soundId } : {} }), [router, soundId]);
   // Apple TV: the player route takes the spot's live session. iPhone, iPad and Mac: the same player goes to AVKit's presented player.
   const { open: presentSound } = player;
-  const { showGlobalLoader } = useLoadingActions();
   const soundName = soundChannel?.Name;
   const openFull = useCallback(() => {
     if (Platform.isTV) {
       if (!soundId) return;
-      showGlobalLoader();
       router.push({ pathname: "/player", params: { videoId: soundId, videoName: soundName, live: "1" } });
       return;
     }
     presentSound();
-  }, [router, presentSound, showGlobalLoader, soundId, soundName]);
+  }, [router, presentSound, soundId, soundName]);
   const select = useCallback(
     (index: number) => {
       const id = arrangement.spots[index];

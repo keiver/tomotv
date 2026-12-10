@@ -7,7 +7,6 @@ import { gridEdgePadding, LIBRARY_ROOT_TITLE } from "@/constants/app";
 import { WhoIsWatchingScreen } from "@/components/settings/WhoIsWatchingScreen";
 import { COLORS } from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
-import { useLoadingActions } from "@/contexts/LoadingContext";
 import { useAuthSession } from "@/hooks/useAuthSession";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useChannelFavoritesSync } from "@/hooks/useChannelFavoritesSync";
@@ -75,7 +74,6 @@ function LiveTvScreen({ refreshed, onRefresh: refreshGuide }: LiveTvScreenProps)
   const handleInsets = useCallback(({ insets: next }: { insets: EdgeInsets }) => IS_TV && setMeasuredInsets(next), []);
   const insets = IS_TV ? measuredInsets : contextInsets;
   const headerHeight = useHeaderHeight();
-  const { showGlobalLoader } = useLoadingActions();
   const params = useLocalSearchParams<{ name?: string; opened?: string }>();
   const [topFocusHandle, setTopFocusHandle] = useState<number | undefined>(undefined);
   const channelsNodeRef = useRef<ViewInstance | null>(null);
@@ -152,10 +150,9 @@ function LiveTvScreen({ refreshed, onRefresh: refreshGuide }: LiveTvScreenProps)
   const openChannelPlayer = useCallback(
     (channel: JellyfinItem) => {
       if (pinnedFullscreen(channel.Id)) return;
-      showGlobalLoader();
       router.push({ pathname: "/player", params: { videoId: channel.Id, videoName: channel.Name, live: "1" } });
     },
-    [router, showGlobalLoader, pinnedFullscreen],
+    [router, pinnedFullscreen],
   );
   const tune = useCallback(
     (channel: JellyfinItem) => {
