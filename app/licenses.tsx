@@ -119,13 +119,13 @@ export default function LicensesScreen() {
             {__DEV__ ? <AccountPill label="DEV" onGold={false} tag={{ tint: COLORS.SUCCESS }} /> : null}
             {IS_MAC ? (
               <Pressable onLongPress={toggleSizeLock}>
-                <AccountPill label={APP_PLATFORM} onGold={false} />
+                <AccountPill label={APP_PLATFORM} onGold={false} onBackdrop />
               </Pressable>
             ) : (
-              <AccountPill label={APP_PLATFORM} onGold={false} />
+              <AccountPill label={APP_PLATFORM} onGold={false} onBackdrop />
             )}
-            <AccountPill label={`v${APP_BUILD_LABEL}`} onGold={false} />
-            <AccountPill label={APP_ABOUT_LINE} onGold={false} />
+            <AccountPill label={`v${APP_BUILD_LABEL}`} onGold={false} onBackdrop />
+            <AccountPill label={APP_ABOUT_LINE} onGold={false} onBackdrop />
           </View>
           <Text style={screenStyles.intro}>{t("licenses.engineStandsOn")}</Text>
 
