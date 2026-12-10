@@ -47,6 +47,19 @@ const CHECK = flag("--check");
 const CHECK_ONLINE = flag("--check-online");
 const CREATE_VERSION = flag("--create-version");
 
+/** Under --dry-run, print the full text of each field passed, indented under its name, changed or not. */
+function showFull(fields) {
+  if (!DRY) return;
+  for (const [field, value] of Object.entries(fields)) {
+    if (typeof value !== "string") continue;
+    const body = value
+      .split("\n")
+      .map((line) => `        ${line}`)
+      .join("\n");
+    console.log(`      ${field}:\n${body}`);
+  }
+}
+
 function fail(msg) {
   console.error(`\n✗ ${msg}`);
   process.exit(1);
@@ -196,6 +209,7 @@ async function main() {
             .join(", ")
         : "unchanged";
       console.log(`  ${platform} ${locale.padEnd(6)} ${summary}`);
+      showFull({ keywords: copy.keywords, whatsNew: firstVersions.has(platform) ? null : wanted(copy, "whatsNew", platform) });
       if (DRY || !Object.keys(attributes).length || !current) continue;
       await api.patch(`/v1/appStoreVersionLocalizations/${current.id}`, {
         data: { type: "appStoreVersionLocalizations", id: current.id, attributes },
@@ -238,6 +252,7 @@ async function main() {
     }
     const summary = Object.keys(attributes).length ? Object.keys(attributes).join(", ") : "unchanged";
     console.log(`  info ${locale.padEnd(6)} ${summary}`);
+    showFull({ name: copy.name, subtitle: copy.subtitle });
     if (DRY || !Object.keys(attributes).length || !current) continue;
     await api.patch(`/v1/appInfoLocalizations/${current.id}`, {
       data: { type: "appInfoLocalizations", id: current.id, attributes },
