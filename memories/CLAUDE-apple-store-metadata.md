@@ -669,8 +669,8 @@ login disclaimer) is run outside this repo.
 
 ## Build Number & Version Notes
 
-**Live version:** 2.2.11, published 2026-10-13 (iTunes lookup, read 2026-10-17).
-**Local version:** 2.2.12, build 17 in app.json.
+**Live version:** 2.2.16, published 2026-12-04 (iTunes lookup, read 2026-12-09).
+**Local version:** 3.0.0, build 60 in app.json.
 Check App Store Connect for the last uploaded build before choosing the next number.
 **Build Number:** stamped into app.json by `npm run archive -- <buildNumber>`
 
@@ -745,14 +745,14 @@ stale by years: resume, Continue Watching, Top Shelf and binge queueing all ship
 
 ## Character Count Summary
 
-| Field             | Limit | Current   | Status |
-| ----------------- | ----- | --------- | ------ |
-| App Name          | 30    | 26        | ✅     |
-| Subtitle          | 30    | 29        | ✅     |
-| Promotional Text  | 170   | 165       | ✅     |
-| Description       | 4,000 | 2,177     | ✅     |
-| Keywords          | 100   | 99        | ✅     |
-| What's New 2.2.11 | 4,000 | 385 / 448 | ✅     |
+| Field            | Limit | Current   | Status |
+| ---------------- | ----- | --------- | ------ |
+| App Name         | 30    | 26        | ✅     |
+| Subtitle         | 30    | 29        | ✅     |
+| Promotional Text | 170   | 165       | ✅     |
+| Description      | 4,000 | 2,177     | ✅     |
+| Keywords         | 100   | 99        | ✅     |
+| What's New 3.0.0 | 4,000 | 936 / 577 | ✅     |
 
 Counts use the English notes; What's New is iOS / tvOS.
 Keywords are counted in UTF-8 bytes; other fields use Unicode characters.
@@ -783,8 +783,8 @@ Every submission:
 - [ ] Bump build number via `npm run archive -- <n>`, reading the last used value off App Store Connect
 - [ ] Fill App Review Information → Notes with the block above
 - [ ] Physical-device screen recording if this is a platform's first submission
-- [x] Update "What's New" for 2.2.11 in all four languages on iOS, tvOS and macOS
-- [ ] Upload the approved 2.2.11 metadata and verify the draft matches
+- [x] Update "What's New" for 3.0.0 in all five languages on iOS, tvOS and macOS
+- [ ] Upload the approved 3.0.0 metadata and verify the draft matches
 
 ---
 
