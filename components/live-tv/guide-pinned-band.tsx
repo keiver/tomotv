@@ -5,7 +5,7 @@ import { GuideChannelTile } from "@/components/live-tv/guide-channel-tile";
 import { COLORS } from "@/constants/colors";
 import { GuidePinnedTab, PINNED_EDGE } from "@/components/live-tv/guide-pinned-tab";
 import { GuidePinnedOverlay, PINNED_TEXT_INSET } from "@/components/live-tv/guide-pinned-overlay";
-import { pinnedButtonGlow } from "@/components/live-tv/pinned-corner-buttons";
+import { pinnedButtonGlow, pinnedButtonSize } from "@/components/live-tv/pinned-corner-buttons";
 import { usePlayerSession, type InlineFrame } from "@/contexts/PlayerSessionContext";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { usePinnedRecordButton } from "@/hooks/usePinnedRecordButton";
@@ -24,8 +24,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 const OPENING_DIM = 0.3;
 /** The band's swipe reaches this far below its edge. */
 const EDGE_SLOP = 20;
-const SIDE_BUTTON = 38;
-const SIDE_ICON = 19; /** iPhone's larger picture takes the screen's width, so its name and buttons move onto the picture. */
+/** iPhone's larger picture takes the screen's width, so its name and buttons move onto the picture. */
 const ON_PICTURE = THIS_DEVICE === "iPhone";
 const SIZE_MS = 260;
 /** The picture's height from which the programme beside it gets a second line under the buttons. */
@@ -93,7 +92,9 @@ export function GuidePinnedBand({
   const { accent } = useCardPalette();
   const { setInlineOverlay, setInlineMuted } = usePlayerSession();
   const insets = useSafeAreaInsets();
-  const { height: windowH } = useWindowDimensions();
+  const { width: windowW, height: windowH } = useWindowDimensions();
+  const sideButton = pinnedButtonSize(windowW);
+  const sideIcon = Math.round(sideButton / 2);
   const [bandW, setBandW] = useState(0);
   // Kept across channel switches: the band stays mounted while the pin moves.
   const [extended, setExtended] = useState(false);
@@ -228,13 +229,13 @@ export function GuidePinnedBand({
       ) : null}
     </View>
   );
-  const glow = pinnedButtonGlow(accent, SIDE_BUTTON);
+  const glow = pinnedButtonGlow(accent, sideButton);
   const buttons = (
     <View style={styles.buttons}>
       <GlassIconButton
         icon={muted ? "volume-mute-outline" : "volume-high-outline"}
-        iconSize={SIDE_ICON}
-        size={SIDE_BUTTON}
+        iconSize={sideIcon}
+        size={sideButton}
         color={accent}
         style={glow}
         onPress={toggleMute}
@@ -244,8 +245,8 @@ export function GuidePinnedBand({
         <View testID="guide-pinned-record">
           <GlassIconButton
             icon={recordButton.icon}
-            iconSize={SIDE_ICON}
-            size={SIDE_BUTTON}
+            iconSize={sideIcon}
+            size={sideButton}
             color={COLORS.DESTRUCTIVE}
             label={ON_PICTURE ? undefined : recordButton.text}
             style={glow}
@@ -256,15 +257,15 @@ export function GuidePinnedBand({
       ) : null}
       <GlassIconButton
         icon={extended ? "contract-outline" : "expand-outline"}
-        iconSize={SIDE_ICON}
-        size={SIDE_BUTTON}
+        iconSize={sideIcon}
+        size={sideButton}
         color={accent}
         style={glow}
         onPress={toggleSize}
         accessibilityLabel={t(extended ? "liveTv.smallerPicture" : "liveTv.largerPicture")}
       />
       <View testID="guide-pinned-close">
-        <CloseOverlayButton onPress={onClose} size={SIDE_BUTTON} color={accent} style={glow} />
+        <CloseOverlayButton onPress={onClose} size={sideButton} color={accent} style={glow} />
       </View>
     </View>
   );
