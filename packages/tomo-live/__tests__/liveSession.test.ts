@@ -305,6 +305,42 @@ describe("LivePlayback open and play", () => {
     expect(states).toEqual(["opening", "buffering", "reopening", "buffering", "reopening"]);
   });
 
+  it("reopens onto a deeper buffer on rebuffer, counting no drop and raising no error", async () => {
+    const { live, closed } = player();
+    const urls: string[] = [];
+    const drops: string[] = [];
+    const states: string[] = [];
+    let rebuffers = 0;
+    await live.play("c1", {
+      onUrl: (url) => urls.push(url),
+      onState: (state) => states.push(state),
+      onDrop: (message) => drops.push(message),
+      onRebuffer: () => {
+        rebuffers += 1;
+      },
+    });
+    expect(live.rebuffer()).toBe(true);
+    expect(rebuffers).toBe(1);
+    expect(drops).toEqual([]);
+    expect(mockStopped).toEqual(["t-ls-1"]);
+    expect(closed).toEqual(["ls-1"]);
+    expect(live.state).toBe("reopening");
+    jest.runOnlyPendingTimers();
+    await flush();
+    expect(urls).toEqual(["http://127.0.0.1/t-ls-1/master.m3u8", "http://127.0.0.1/t-ls-2/master.m3u8"]);
+    // No drop was counted: a real failure now still asks for the first backoff, not a grown one.
+    live.fail("player error", false);
+    expect(live.retryDelayMs).toBe(500);
+  });
+
+  it("ignores a rebuffer while a reopen is attempting or waiting", async () => {
+    const { live } = player();
+    await live.play("c1", { onUrl: () => undefined });
+    live.fail("player error", false);
+    expect(live.state).toBe("reopening");
+    expect(live.rebuffer()).toBe(false);
+  });
+
   it("ends the play on a failure no open fixes", async () => {
     const { live } = player();
     const ended: string[] = [];

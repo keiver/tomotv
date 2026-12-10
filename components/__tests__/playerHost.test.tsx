@@ -97,6 +97,8 @@ let canRetry = false;
 let loadingOverlay = false;
 /** The item details the hook has fetched. */
 let details: { Id: string; Name: string; Type?: string } | null = null;
+/** The hook's terminal-live flag: a channel that ended with no reopen left. */
+let liveEnded = false;
 const hookCalls: { videoId: string; skip?: boolean }[] = [];
 /** Stable across renders, so a test can assert the bridge never reached it. */
 const hookPause = jest.fn();
@@ -123,6 +125,7 @@ function hookResult() {
     maxBitRate: null,
     videoCallbacks,
     state: stateType === "ERROR" ? { type: "ERROR", error: "failed", canRetryWithTranscode: canRetry } : { type: stateType ?? (sourceUri ? "PLAYING" : "IDLE") },
+    liveEnded,
     showLoadingOverlay: loadingOverlay,
     pause: hookPause,
     retry: jest.fn(),
@@ -190,6 +193,7 @@ describe("PlayerHost", () => {
     canRetry = false;
     loadingOverlay = false;
     details = null;
+    liveEnded = false;
     mockVideoMounts.count = 0;
     mockQueue.queue = [];
     mockQueue.currentIndex = -1;
@@ -737,6 +741,67 @@ describe("PlayerHost", () => {
 
     expect(videoCallbacks.onError).not.toHaveBeenCalled();
     expect(requestedVideoId()).toBeNull();
+  });
+
+  it("keeps a routeless live window on a stream error, forwarding it to the controller to reopen", async () => {
+    await act(async () => {
+      bridge().requestSession({ videoId: "ch-1", sessionKey: "key-1", isLive: true });
+    });
+    sourceUri = "http://stream/ch1";
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    await act(async () => {
+      renderer.root.findByType(Video).props.onPictureInPictureStatusChanged({ isActive: true });
+    });
+    await act(async () => {
+      bridge().stopSession();
+      bridge().releaseRoute({ videoId: "ch-1", sessionKey: "key-1" });
+    });
+
+    await act(async () => {
+      renderer.root.findByType(Video).props.onError({ error: { errorString: "-12888" } });
+    });
+
+    expect(videoCallbacks.onError).toHaveBeenCalledTimes(1);
+    expect(requestedVideoId()).toBe("ch-1");
+  });
+
+  it("ends a detached live window once the channel ends with no reopen left", async () => {
+    await act(async () => {
+      bridge().requestSession({ videoId: "ch-1", sessionKey: "key-1", isLive: true });
+    });
+    sourceUri = "http://stream/ch1";
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    await act(async () => {
+      renderer.root.findByType(Video).props.onPictureInPictureStatusChanged({ isActive: true });
+    });
+    await act(async () => {
+      bridge().stopSession();
+      bridge().releaseRoute({ videoId: "ch-1", sessionKey: "key-1" });
+    });
+    expect(requestedVideoId()).toBe("ch-1");
+
+    liveEnded = true;
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    expect(requestedVideoId()).toBeNull();
+  });
+
+  it("keeps a live session the terminal flag reports ended while a route is still attached", async () => {
+    handlersRef.current = { onPlaybackEnd: jest.fn() };
+    await act(async () => {
+      bridge().requestSession({ videoId: "ch-1", sessionKey: "key-1", isLive: true });
+    });
+    sourceUri = "http://stream/ch1";
+    liveEnded = true;
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    expect(requestedVideoId()).toBe("ch-1");
   });
 
   it("carries a PiP window into the next queue item instead of remounting its player", async () => {

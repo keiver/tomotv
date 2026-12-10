@@ -234,6 +234,7 @@ export function PlayerHost() {
     forwardBufferSeconds,
     videoCallbacks,
     state,
+    liveEnded,
     showLoadingOverlay,
     pause,
     retry,
@@ -347,6 +348,15 @@ export function PlayerHost() {
   useEffect(() => {
     endSessionRef.current = endSession;
   }, [endSession]);
+
+  // A live channel that ended with no reopen left, in a detached window with no route to show the
+  // error: close it. With a route attached, the route owns the error screen.
+  useEffect(() => {
+    if (liveEnded && !handlersRef.current && sessionRef.current) {
+      logger.info("Player host: live channel ended with no route attached, ending the session", { service: "PlayerHost" });
+      endSession();
+    }
+  }, [liveEnded, endSession, handlersRef]);
 
   /**
    * The route is leaving, and a live PiP window outlives it. Tested against "none" rather
@@ -550,10 +560,11 @@ export function PlayerHost() {
           }
         : {
             ...videoCallbacks,
-            // No route attached = a detached window. A retry cannot restore one (the rebuild
-            // remounts <Video>), so its error ends the session, same as playback ending does.
+            // No route attached = a detached window. A live channel reopens through the controller
+            // (the <Video> key is constant "live", so nothing remounts); a terminal failure ends it
+            // through the liveEnded effect. A VOD error cannot restore a route, so it ends the session.
             onError: (error: OnVideoErrorData) => {
-              if (!handlersRef.current) {
+              if (!handlersRef.current && !sessionRef.current?.isLive) {
                 logger.warn("Player host: stream error with no route attached, ending the session", { service: "PlayerHost" });
                 endSessionRef.current();
                 return;

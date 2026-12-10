@@ -127,6 +127,7 @@ jest.mock("@/services/downloads/localSource", () => ({
 jest.mock("@/services/localRemux", () => ({
   belowRealtime: jest.requireActual("@/services/localRemux").belowRealtime,
   engineStarving: jest.requireActual("@/services/localRemux").engineStarving,
+  liveStarving: jest.requireActual("@/services/localRemux").liveStarving,
   subscribeEngineThroughput: jest.fn((_token: string, listener: (sample: unknown) => void) => {
     throughputListener = listener;
     queueMicrotask(() => {
@@ -192,11 +193,13 @@ jest.mock("@/services/downloads/manager", () => ({ downloadManager: { getState: 
 
 const mockTakeHot = jest.fn((_id: string): unknown => null);
 const mockRetain = jest.fn((_channel: unknown) => false);
+const mockOneConnection = jest.fn((_id: string) => false);
 jest.mock("@/services/liveRing", () => ({
   takeRingSession: (id: string) => Promise.resolve(mockTakeHot(id)),
   retainLiveSession: (channel: unknown) => mockRetain(channel),
   takeWarmDetails: () => null,
   yieldLiveRing: jest.fn(),
+  channelOnOneConnection: (id: string) => mockOneConnection(id),
 }));
 
 jest.mock("@/services/multiAudioLoader", () => ({
@@ -1512,6 +1515,79 @@ describe("useVideoPlayback (mounted)", () => {
       const { ref } = await mount({ videoId: "video-1" });
       expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(mockReporterArgs.current?.isLiveRef?.current).toBe(true);
+    });
+
+    describe("adaptive start buffer on under-delivery", () => {
+      const starving = { produceSeconds: 9, segmentSeconds: 6, readSeconds: 8, cushion: 0, throttled: false };
+      beforeEach(() => {
+        resetLiveStartBuffersForTests();
+        mockDetails.mockResolvedValue(originChannel());
+      });
+      afterEach(() => resetLiveStartBuffersForTests());
+
+      async function playToStable() {
+        const mounted = await mount({ videoId: "video-1" });
+        await act(async () => {
+          mounted.ref.current!.get().videoCallbacks.onLoad({ duration: 0 } as never);
+          jest.advanceTimersByTime(101);
+        });
+        await act(async () => mounted.ref.current!.get().play());
+        await act(async () => {
+          mounted.ref.current!.get().videoCallbacks.onProgress({ currentTime: 1, playableDuration: 60, seekableDuration: 120 } as never);
+          mounted.ref.current!.get().videoCallbacks.onProgress({ currentTime: 2, playableDuration: 60, seekableDuration: 120 } as never);
+          jest.advanceTimersByTime(501);
+        });
+        return mounted;
+      }
+
+      const feed = async () => {
+        await act(async () => {
+          throughputListener!({ ...starving, segment: 1 });
+          throughputListener!({ ...starving, segment: 2 });
+          throughputListener!({ ...starving, segment: 3 });
+        });
+      };
+
+      it("steps the start buffer up once the feed under-delivers past stable playback", async () => {
+        jest.useFakeTimers();
+        try {
+          const { ref, renderer } = await playToStable();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          mockProbeEmit.mockClear();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(6);
+          // A deliberate reopen, not a failure: it reports a rebuffer and raises no error.
+          expect(mockProbeEmit).toHaveBeenCalledWith("rebuffer", { mode: "localRemux" });
+          expect(mockProbeEmit).not.toHaveBeenCalledWith("error", expect.anything());
+          expect(ref.current!.get().state.type).not.toBe("ERROR");
+          jest.clearAllTimers();
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("does not step before stable playback", async () => {
+        const { renderer } = await mount({ videoId: "video-1" });
+        await feed();
+        expect(liveStartBufferSeconds("video-1")).toBe(2);
+        await act(async () => renderer.unmount());
+      });
+
+      it("does not step a channel on a one-connection provider", async () => {
+        mockOneConnection.mockReturnValue(true);
+        jest.useFakeTimers();
+        try {
+          const { renderer } = await playToStable();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          jest.clearAllTimers();
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+          mockOneConnection.mockReturnValue(false);
+        }
+      });
     });
 
     it("reads a channel's playing audio language from the player's selected track, not from the server's track list", async () => {

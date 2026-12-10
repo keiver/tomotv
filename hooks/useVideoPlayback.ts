@@ -22,7 +22,7 @@ import {
 } from "@/services/jellyfinApi";
 import { EMPTY_RECORDING_MESSAGE, holdsNoVideo, mayHoldNoVideo } from "@/hooks/videoPlayback/emptyRecording";
 import { alignSubtitleTiming as engineAlignSubtitleTiming, playerSourceUrl, setSubtitleTimeOffset, type SubtitleAlignment } from "@keiver/tomo-engine";
-import { LIVE_POOR_START_WINDOW_MS, LivePlayback, noteLiveCleanStart, noteLiveStall } from "@keiver/tomo-live";
+import { LIVE_POOR_START_WINDOW_MS, LivePlayback, liveStartBufferSeconds, noteLiveCleanStart, noteLiveStall, stepLiveStartBuffer } from "@keiver/tomo-live";
 import { linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock, type ServerTranscodeBlock } from "@/services/transcodePolicy";
 import { heldImageSubtitleForOrdinal, playsConverted, playsFromDisk, playsRepackaged } from "@/services/downloads/localSource";
 import { usePlaybackReporter } from "./usePlaybackReporter";
@@ -74,7 +74,7 @@ import {
   type SubtitleRendition,
   type ThroughputSample,
 } from "@/services/localRemux";
-import { retainLiveSession, takeRingSession, takeWarmDetails, yieldLiveRing } from "@/services/liveRing";
+import { channelOnOneConnection, retainLiveSession, takeRingSession, takeWarmDetails, yieldLiveRing } from "@/services/liveRing";
 import { takeLivePreview } from "@/services/livePreview";
 import { retainLiveTile, takeLiveTile } from "@/services/liveTiles";
 import { refreshLiveFrameWhilePlaying } from "@/services/liveFrames";
@@ -306,6 +306,9 @@ export interface VideoPlaybackResult {
   // State machine state
   state: VideoPlayerState;
 
+  /** A live channel ended with no reopen left: the host closes a detached window on it. */
+  liveEnded: boolean;
+
   // Video details
   videoDetails: JellyfinVideoItem | null;
 
@@ -435,6 +438,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   const copyRebuiltRef = useRef(false);
   /** The starving-source warning was logged for this live session. */
   const liveStarvedLoggedRef = useRef(false);
+  /** This live session already stepped its buffer up for sustained under-delivery; one step per session. */
+  const liveRebufferedRef = useRef(false);
   /** The provider this run owns on the non-engine lanes; the engine lane serves its own frames. */
   const frameProviderTokenRef = useRef<string | null>(null);
   /** The provider serving the server lanes' I-frame rendition, apart from the chapter one above. */
@@ -491,6 +496,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
   // Track stable playback for UI (state triggers re-renders, ref is for sync checks)
   const [hasStablePlayback, setHasStablePlayback] = useState(false);
+  // A live channel that ended with nothing left to try (no reopen fixes it). The host ends a detached
+  // PiP window on this, where there is no route left to show the error.
+  const [liveEnded, setLiveEnded] = useState(false);
 
   /**
    * Playback state that callbacks below mutate. Declared ahead of every
@@ -1212,15 +1220,25 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             // a reason to abandon the tier for a higher-bitrate server transcode.
             if (engineStarving(throughputRef.current.samples) && !onTierLaneRef.current) handOverToServer(details, sample);
             // A starving live feed has no lane to flee to: log it once per session.
-            if (isLiveRef.current && !liveStarvedLoggedRef.current && liveStarving(throughputRef.current.samples)) {
-              liveStarvedLoggedRef.current = true;
-              logger.warn("Live source under-delivering", {
-                service: "useVideoPlayback",
-                cushion: sample.cushion,
-                readSeconds: sample.readSeconds,
-                produceSeconds: sample.produceSeconds,
-                segmentSeconds: sample.segmentSeconds,
-              });
+            if (isLiveRef.current && liveStarving(throughputRef.current.samples)) {
+              if (!liveStarvedLoggedRef.current) {
+                liveStarvedLoggedRef.current = true;
+                logger.warn("Live source under-delivering", {
+                  service: "useVideoPlayback",
+                  cushion: sample.cushion,
+                  readSeconds: sample.readSeconds,
+                  produceSeconds: sample.produceSeconds,
+                  segmentSeconds: sample.segmentSeconds,
+                });
+              }
+              // Past startup (the poor-start ladder owns the first minute), step the channel's start buffer
+              // up and reopen it off the LL edge onto a plain-HLS cushion. Once per session; the step is sticky
+              // so the channel re-tunes cushioned. A one-connection provider keeps its quiet read: no slot to reopen on.
+              if (hasStablePlaybackRef.current && !liveRebufferedRef.current && !channelOnOneConnection(videoId) && stepLiveStartBuffer(videoId)) {
+                liveRebufferedRef.current = true;
+                logger.info("Live source under-delivering, reopening with a deeper buffer", { service: "useVideoPlayback", bufferSeconds: liveStartBufferSeconds(videoId) });
+                liveChannel.rebuffer();
+              }
             }
           });
           // The engine's measured link becomes AVPlayer's ceiling, so it picks among the
@@ -1608,6 +1626,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           setPlaybackStage(preparedTransport === "server" ? "server" : preparedTransport === "direct" ? "reading" : "player");
           // A live reload keeps the one player.
           if (!isLiveRef.current) playerPlayingRef.current = false;
+          // A reopened live session may step its buffer up again if it keeps under-delivering, toward the 15s cap.
+          else liveRebufferedRef.current = false;
           streamGenerationRef.current += 1;
           // Before the player exists, so it opens with captions shown; off picked on this item holds.
           if (viewerSubtitleStreamRef.current !== null && getSubtitlePreferenceSync().kind === "language") showCaptionsAlways();
@@ -1666,6 +1686,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           playerPlayingRef.current = false;
           // With nothing left to try, the Stopped report ends the play.
           if (!retry) {
+            setLiveEnded(true);
             resetPlaybackSessionRef.current?.();
             // The dead player leaves the window on TV.
             if (Platform.isTV) {
@@ -1730,6 +1751,13 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
               },
               onReopening: ({ reason }) => logger.warn("Live input lost, the engine reopens it in the session", { service: "useVideoPlayback", reason }),
               onReopened: ({ attempts }) => logger.info("Live input back in the session", { service: "useVideoPlayback", attempts }),
+              onRebuffer: () => {
+                // A deliberate reopen onto a deeper buffer, not a failure: hold the picture through the
+                // rebuffer with no error and let the next onUrl bind the deeper session.
+                replaces = true;
+                setPlaybackStage("reopening");
+                probeEmit("rebuffer", { mode: "localRemux" });
+              },
               onDrop: (message, cause) => {
                 replaces = true;
                 liveDropped(message, cause, true, channel);
@@ -3049,6 +3077,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     hasTriedRemuxRestartRef.current = false;
     copyRebuiltRef.current = false;
     liveStarvedLoggedRef.current = false;
+    liveRebufferedRef.current = false;
+    setLiveEnded(false);
     liveChannel.reset();
     dropThroughputWatch(throughputRef.current);
     // One hand-over per item, like the transcode latch above it.
@@ -3472,6 +3502,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     hasTriedRemuxRestartRef.current = false;
     copyRebuiltRef.current = false;
     liveStarvedLoggedRef.current = false;
+    liveRebufferedRef.current = false;
+    setLiveEnded(false);
     liveChannel.reset();
     heldEngineSpentRef.current = false;
     resetPlaybackStages();
@@ -3583,6 +3615,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     forwardBufferSeconds,
     videoCallbacks,
     state,
+    liveEnded,
     videoDetails,
     isAudioOnly: isAudioOnlyFile,
     isLoading,
