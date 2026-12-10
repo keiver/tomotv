@@ -63,11 +63,13 @@ Two npm workspaces (`packages/*` in the root `package.json`, symlinked into node
 - Performance: `memories/CLAUDE-app-performance.md`
 - Setup: `memories/CLAUDE-development.md`
 - Icons, Top Shelf art: `memories/CLAUDE-tvos-icons.md`
-- App Store copy, screenshots, naming, review notes, What's New: `memories/CLAUDE-apple-store-metadata.md` (its decisions of record come first)
+- App Store copy, screenshots, naming, review notes, What's New: the live source is `applestore/` (`applestore/listing.json`, `applestore/whats-new/`); `memories/CLAUDE-apple-store-metadata.md` is historical, see the frozen-file note below
 - Roadmap: `memories/CLAUDE-roadmap.md`
 - Reading a screenshot or image: `memories/CLAUDE-image-analysis.md`
 - "Does Tomo support X?": `FEATURES.md`
 - Signing, archive, Mac captures: `docs/RELEASING.md`
+
+> ⚠️ **THE APP STORE METADATA MEMORY IS FROZEN AND HISTORICAL.** Store metadata now lives in the structured, schema-validated files under `applestore/`: edit `applestore/listing.json` and `applestore/whats-new/<version>.json` (checked by `applestore/listing.schema.json` and `applestore/whats-new.schema.json`). `memories/CLAUDE-apple-store-metadata.md` is a record of past decisions only. NO new updates to that file are allowed: do not edit it, add to it, or keep it in sync with the listing. It is no longer a source of truth and has caused repeated churn.
 
 `memories/CLAUDE-lessons-learned.md` takes a new entry only when asked: one `## Note:` paragraph of confirmed facts (mechanism, fix with commit hash, rule).
 
