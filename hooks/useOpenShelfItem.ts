@@ -41,7 +41,6 @@ export function useOpenShelfItem() {
         const endMs = Date.parse(item.EndDate ?? "");
         const nowMs = Date.now();
         if (startMs <= nowMs && nowMs < endMs) {
-          showGlobalLoader();
           router.push({ pathname: "/player", params: { videoId: item.ChannelId, videoName: item.ChannelName ?? item.Name, live: "1" } });
         } else {
           router.push({ pathname: "/video-info", params: programInfoParams(item, { Id: item.ChannelId, Name: item.ChannelName ?? item.Name }) });
@@ -73,7 +72,6 @@ export function useOpenShelfItem() {
 
       // A live channel has no queue, no resume and no SyncPlay: the player opens the stream.
       if (isLiveChannel(item)) {
-        showGlobalLoader();
         const destination = { pathname: "/player" as const, params: { videoId: item.Id, videoName: item.Name, live: "1" } };
         if (options?.replace) router.replace(destination);
         else router.push(destination);
@@ -86,7 +84,10 @@ export function useOpenShelfItem() {
         void playForGroup([item as JellyfinVideoItem], 0, options?.fromStart ? 0 : (item.UserData?.PlaybackPositionTicks ?? 0));
         return;
       }
-      showGlobalLoader();
+      // Audio has no player screen of its own: the native queue player presents only after
+      // startQueue resolves, so the loader covers that gap. Video opens straight to the
+      // player's own loading canvas.
+      if (isAudioItem(item)) showGlobalLoader();
       const held = options?.held;
       const queueParent = item.SeriesId ?? item.ParentId;
       if (held) {

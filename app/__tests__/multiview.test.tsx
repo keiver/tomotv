@@ -266,7 +266,7 @@ describe("Multiview", () => {
     mount();
     const sessions = mockSetLiveTiles.mock.calls.length;
     act(() => spots()[0].onSelect("c10"));
-    expect(mockLoader).toHaveBeenCalledTimes(1);
+    expect(mockLoader).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/player", params: { videoId: "c10", videoName: "Channel 10", live: "1" } });
     expect(mockPlayer.open).not.toHaveBeenCalled();
     expect(spots()).toHaveLength(4);

@@ -650,10 +650,9 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
       if (!item) return;
       destination = { pathname: "/player" as const, params: { videoId: item.Id, videoName: item.Name } };
     }
-    showGlobalLoader();
     if (IS_TV) router.push(destination);
     else router.replace(destination);
-  }, [liveChannelId, liveChannelName, router, showGlobalLoader, watchesRecording, holdingTimer]);
+  }, [liveChannelId, liveChannelName, router, watchesRecording, holdingTimer]);
   const groupChannel = useMemo(
     () => (liveChannel && details ? { Id: details.Id, Name: details.Name, ChannelNumber: details.ChannelNumber, playlistPending: details.playlistPending } : null),
     [liveChannel, details],

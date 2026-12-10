@@ -127,7 +127,9 @@ function FolderScreen() {
         // Audio items open the native queue player instead (the audio screen
         // waits out the in-flight buildQueue via the manager's isLoading).
         buildQueue(folderId, folderName, item.Id, folderType);
-        showGlobalLoader();
+        // Audio presents its native player only after its queue resolves; the loader covers that
+        // gap. Video opens straight to the player's own loading canvas.
+        if (isAudioItem(item)) showGlobalLoader();
         router.push({ pathname: isAudioItem(item) ? ("/audio-player" as const) : ("/player" as const), params: { videoId: item.Id, videoName: item.Name, queueMode: "true" } });
       }
     },
