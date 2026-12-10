@@ -21,7 +21,7 @@ import { useFreeDiskSpace } from "@/hooks/useFreeDiskSpace";
 import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -106,6 +106,9 @@ function DownloadsScreen() {
   useEffect(() => {
     void downloadManager.hydrate();
   }, []);
+  // A resume position written while a download played on another screen patches the manifest
+  // without a manager notify, so re-read the manifest when the tab is focused again.
+  useFocusEffect(useCallback(() => setState(downloadManager.getState()), []));
 
   // Signed out, the list holds only what it can actually play. An unfinished transfer has no
   // server to resume against, so it is not a file this device has: it is hidden until it is.
