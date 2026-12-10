@@ -1820,7 +1820,6 @@ extension RemuxSession {
             inputSubtitles = found
             stateLock.unlock()
         }
-        let imageSubtitleTracks = subtitleTracks.filter { $0.isImage }
         // With no video there is no variant for alternates to hang off, so an
         // audio-only session carries one track. Multi-track audio-only files
         // are a theoretical shape, not one a music library produces.
@@ -3532,6 +3531,7 @@ extension RemuxSession {
                     timelineAnchorUs = anchor
                     stateLock.lock()
                     sessionAnchorSeconds = Double(anchor) / Double(SWIFT_AV_TIME_BASE)
+                    liveSourceAnchorSeconds = liveHlsFeed?.videoReStampOffset().map { -Double($0) / 90_000 }
                     liveGenerationStarts[currentSegment] = generation
                     let openSeconds = Double(keyframeUs - anchor) / Double(SWIFT_AV_TIME_BASE)
                     liveSegmentStarts[currentSegment] = openSeconds

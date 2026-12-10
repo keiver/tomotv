@@ -46,4 +46,13 @@ final class LiveContinuity {
         outputEnd[playlist] = max(outputEnd[playlist] ?? Int64.min, lastPts + delta)
         return delta
     }
+
+    /// The offset for a playlist's live edge: the delta of the highest discontinuity sequence seen,
+    /// nil before any of its segments is offset.
+    func currentOffset(_ playlist: String) -> Int64? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let byDisc = deltaByDisc[playlist], let latest = byDisc.keys.max() else { return nil }
+        return byDisc[latest]
+    }
 }

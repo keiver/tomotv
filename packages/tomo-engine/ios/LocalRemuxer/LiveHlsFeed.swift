@@ -147,6 +147,13 @@ final class LiveHlsFeed {
         return result
     }
 
+    /// The offset the video rendition's live edge is re-stamped by, nil when the feed serves through.
+    /// A provider-clock timestamp plus this lands on the output timeline FFmpeg demuxes.
+    func videoReStampOffset() -> Int64? {
+        guard isRestamping() else { return nil }
+        return continuity.currentOffset(Self.videoId)
+    }
+
     /// The output times (microseconds) where a video discontinuity begins, sorted. The read loop
     /// rolls a new generation when playback crosses one, the decoder reset a splice can need.
     func discontinuityStartsMicros() -> [Int64] {

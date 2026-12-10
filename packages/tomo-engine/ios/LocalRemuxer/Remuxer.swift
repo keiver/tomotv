@@ -346,6 +346,9 @@ final class RemuxSession {
     var liveDates: [Int: Date] = [:]
     /// Output second each live segment starts at, where its subtitle window opens.
     var liveSegmentStarts: [Int: Double] = [:]
+    /// Live subtitle follower's source anchor: the negated video re-stamp offset when the feed
+    /// re-stamps, nil to use sessionAnchorSeconds. Its cues are read in the provider's clock.
+    var liveSourceAnchorSeconds: Double?
     /// Live: the engine's own HLS client, set for a channel served from a master playlist. It parses
     /// and re-stamps a rendition that carries a discontinuity, and serves the rest through.
     var liveHlsFeed: LiveHlsFeed?

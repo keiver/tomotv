@@ -61,6 +61,10 @@ final class LiveHlsFeedTests: XCTestCase {
         XCTAssertGreaterThan(second.firstPts!, first.lastPts!) // the reset became a forward step
 
         XCTAssertTrue(feed.discontinuityStartsMicros().contains(2_000_000)) // the discontinuity's output start
+
+        // The live edge's offset, which the subtitle follower adds to a provider-clock cue: disc 1's
+        // delta (2 s of wall clock, less its reset to 3000 ticks), not disc 0's.
+        XCTAssertEqual(feed.videoReStampOffset(), 177_000)
     }
 
     // MARK: - Synthetic MPEG-TS

@@ -155,7 +155,7 @@ extension RemuxSession {
     /// clock unwrapped to the turn nearest the video's.
     func liveSourceCues(_ vtt: String) -> [TextSubtitleCue] {
         stateLock.lock()
-        let videoSource = sessionAnchorSeconds.map { $0 + (liveSegmentStarts.values.max() ?? 0) }
+        let videoSource = (liveSourceAnchorSeconds ?? sessionAnchorSeconds).map { $0 + (liveSegmentStarts.values.max() ?? 0) }
         stateLock.unlock()
         guard let videoSource else { return [] }
         let cues = Self.webVttCues(vtt)
@@ -171,7 +171,7 @@ extension RemuxSession {
     func placeLiveCues(_ cues: [TextSubtitleCue], streamIndex: Int32) -> [TextSubtitleCue] {
         stateLock.lock()
         let decoder = textSubtitles[streamIndex]
-        let anchor = sessionAnchorSeconds
+        let anchor = liveSourceAnchorSeconds ?? sessionAnchorSeconds
         let opened = liveGenerationStarts.keys.max().flatMap { liveSegmentStarts[$0] } ?? liveSegmentStarts.values.min()
         let newest = liveSegmentStarts.values.max()
         stateLock.unlock()
