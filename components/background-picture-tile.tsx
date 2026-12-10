@@ -56,6 +56,7 @@ const styles = StyleSheet.create({
   },
   picture: {
     flex: 1,
+    borderRadius: DESIGN.BORDER_RADIUS_CARD - CARD_FOCUS.BORDER_WIDTH_FOCUSED,
     backgroundColor: COLORS.SURFACE_SUNKEN,
   },
 });
