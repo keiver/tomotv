@@ -7,6 +7,7 @@ import { APP_ABOUT_LINE, APP_BUILD_LABEL } from "@/constants/app";
 import { BUNDLED_PACKAGES, BUNDLED_PACKAGES_DECLARED_ONLY } from "@/constants/bundled-licenses";
 import { COLORS } from "@/constants/colors";
 import { CREDITS, LGPL3_NOTE, LGPL_SOURCE_NOTICE, LICENSE_TEXTS, type Credit } from "@/constants/licenses";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { toggleScreenshotSizeLock } from "@/services/screenshotSizeLock";
 import { APP_PLATFORM, IS_MAC } from "@/utils/hostEnvironment";
 import { licenseParagraphs } from "@/utils/licenseParagraphs";
@@ -166,7 +167,7 @@ const screenStyles = StyleSheet.create({
   },
   intro: {
     fontSize: IS_TV ? 22 : 14,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     lineHeight: IS_TV ? 30 : 20,
     marginBottom: IS_TV ? 28 : 18,
     marginHorizontal: IS_TV ? 16 : 8,

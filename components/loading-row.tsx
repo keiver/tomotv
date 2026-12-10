@@ -1,4 +1,4 @@
-import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { ActivityIndicator, Platform, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
 
@@ -22,7 +22,7 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: Platform.isTV ? 20 : 16,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     fontWeight: "500",
     textAlign: "center",
   },
