@@ -65,8 +65,11 @@ cannot replace copy a reader has already passed over.
 (29 characters, from 3.0.0. Until then "Tomo TV, a Jellyfin Client", rejected under 4.1(c).)
 
 Localized: de-DE "Tomo TV, freier Mediaplayer", fr-FR "Tomo TV, lecteur média libre",
-es-ES "Tomo TV, reproductor libre", ru "Tomo TV, открытый медиаплеер". "Free/libre" is
-how those languages say open source.
+es-ES "Tomo TV, un reproductor libre", ru "Tomo TV, открытый медиаплеер". "Free/libre" is
+how those languages say open source. The English name carries the article "an"; Spanish
+takes "un" and still fits (29). German "ein" (31) and French "un" (31) go one char over the
+30 limit, and the article-less apposition is idiomatic in both, so they stay without it;
+Russian has no indefinite article.
 
 ---
 
