@@ -29,18 +29,40 @@ enum EndpointProbe {
 
     /// One blocking request. Without `keepBody` the body is dropped at its first byte, which is when
     /// URLSession hands the response over (measured: never on headers alone).
-    static func request(_ url: URL, headers: [String: String] = [:], range: String? = nil, keepBody: Bool, timeout: TimeInterval) -> Answer {
+    static func request(_ url: URL, headers: [String: String] = [:], range: String? = nil, keepBody: Bool, timeout: TimeInterval, session: URLSession? = nil) -> Answer {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: timeout)
         for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         if let range { request.setValue(range, forHTTPHeaderField: "Range") }
+
+        // A reused session (the live feed) keeps connections alive across fetches and carries its idle and
+        // total timeouts in its configuration; its body is always kept, so a completion handler suffices.
+        if let session {
+            let done = DispatchSemaphore(value: 0)
+            var answer: Answer = .unknown
+            let task = session.dataTask(with: request) { data, response, error in
+                if let http = response as? HTTPURLResponse {
+                    // A 2xx body the transfer broke off is not the whole answer.
+                    if !(keepBody && error != nil && (200..<300).contains(http.statusCode)) {
+                        answer = .status(http.statusCode, finalURL: http.url, body: keepBody ? (data ?? Data()) : nil)
+                    }
+                } else if let urlError = error as? URLError, refusalCodes.contains(urlError.code) {
+                    answer = .refused(urlError.localizedDescription)
+                }
+                done.signal()
+            }
+            task.resume()
+            done.wait()
+            return answer
+        }
+
         let exchange = Exchange(keepBody: keepBody)
         let configuration = URLSessionConfiguration.ephemeral
         configuration.timeoutIntervalForRequest = timeout
         configuration.timeoutIntervalForResource = timeout
-        let session = URLSession(configuration: configuration, delegate: exchange, delegateQueue: nil)
-        session.dataTask(with: request).resume()
+        let oneShot = URLSession(configuration: configuration, delegate: exchange, delegateQueue: nil)
+        oneShot.dataTask(with: request).resume()
         exchange.done.wait()
-        session.finishTasksAndInvalidate()
+        oneShot.finishTasksAndInvalidate()
         return exchange.answer
     }
 

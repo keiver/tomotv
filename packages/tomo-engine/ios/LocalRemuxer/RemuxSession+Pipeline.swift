@@ -3182,6 +3182,7 @@ extension RemuxSession {
                 liveReadDeadline = nil
             }
             let readTook = Date().timeIntervalSince(readStarted)
+            if config.isLive, !fromQueue, readTook > 2 { NSLog("[LocalRemuxer] live read blocked %.2fs (ret %d)", readTook, Int(ret)) }
             readSecondsInSegment += readTook
             stateLock.lock()
             pulledReadSeconds += readTook

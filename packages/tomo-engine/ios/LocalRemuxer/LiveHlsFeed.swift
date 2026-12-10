@@ -32,8 +32,21 @@ final class LiveHlsFeed {
 
     private let segmentCacheLimit = 12
 
+    /// One reused session for every origin fetch, so connections stay alive across segments; its idle
+    /// timeout is tight and its total generous, so a slow but progressing segment finishes, not cancelled.
+    private let session: URLSession = {
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.timeoutIntervalForRequest = 10
+        configuration.timeoutIntervalForResource = 20
+        return URLSession(configuration: configuration)
+    }()
+
     init(headers: [String: String]) {
         self.headers = headers
+    }
+
+    deinit {
+        session.invalidateAndCancel()
     }
 
     /// Registers a rendition's provider URL under a loopback id ("lv", "la0", ...).
@@ -64,10 +77,14 @@ final class LiveHlsFeed {
         guard let source else { return nil }
         if let cached, let fetchedAt, Date().timeIntervalSince(fetchedAt) < 1 { return Data(cached.utf8) }
 
-        guard case .status(200..<300, let landed, let body) = EndpointProbe.request(source, headers: headers, keepBody: true, timeout: 5),
+        let plStart = Date()
+        guard case .status(200..<300, let landed, let body) = EndpointProbe.request(source, headers: headers, keepBody: true, timeout: 5, session: session),
               let text = body.flatMap({ String(data: $0, encoding: .utf8) }) else {
+            NSLog("[LiveHlsFeed] playlist %@ fetch failed after %.2fs, serving cached (origin window not advancing)", id, Date().timeIntervalSince(plStart))
             return cached.map { Data($0.utf8) }
         }
+        let plTook = Date().timeIntervalSince(plStart)
+        if plTook > 2 { NSLog("[LiveHlsFeed] playlist %@ fetch slow %.2fs", id, plTook) }
         let base = landed ?? source
         let playlist = LiveMediaPlaylist.parse(text, base: base)
         lock.lock()
@@ -98,8 +115,14 @@ final class LiveHlsFeed {
         let segment = parsed[id]?.segments.first { $0.mediaSequence == mediaSequence }
         lock.unlock()
         guard owns, let segment, let url = URL(string: segment.url) else { return nil }
-        guard case .status(200..<300, _, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
-              var payload = body else { return nil }
+        let segStart = Date()
+        guard case .status(200..<300, _, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 10, session: session),
+              var payload = body else {
+            NSLog("[LiveHlsFeed] segment %@-%d fetch FAILED after %.2fs", id, mediaSequence, Date().timeIntervalSince(segStart))
+            return nil
+        }
+        let segTook = Date().timeIntervalSince(segStart)
+        if segTook > 2 { NSLog("[LiveHlsFeed] segment %@-%d fetch slow %.2fs (%d KB)", id, mediaSequence, segTook, payload.count / 1024) }
 
         if let key = segment.key {
             guard let keyBytes = keyData(key.uri), let clear = Aes128.decryptCBC(payload, key: keyBytes,
@@ -139,9 +162,13 @@ final class LiveHlsFeed {
         lock.lock()
         if let hit = keyCache[uri] { lock.unlock(); return hit }
         lock.unlock()
-        guard let url = URL(string: uri),
-              case .status(200..<300, _, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
-              let data = body, data.count == Aes128.keySize else { return nil }
+        guard let url = URL(string: uri) else { return nil }
+        let keyStart = Date()
+        guard case .status(200..<300, _, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5, session: session),
+              let data = body, data.count == Aes128.keySize else {
+            NSLog("[LiveHlsFeed] key fetch FAILED after %.2fs", Date().timeIntervalSince(keyStart))
+            return nil
+        }
         lock.lock()
         keyCache[uri] = data
         lock.unlock()
