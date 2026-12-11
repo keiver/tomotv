@@ -29,6 +29,17 @@ export interface FocusAnchor {
   id: string;
   container: string | undefined;
   index: number;
+  /** Its card was kept through one reload the server's list left it out of. */
+  held?: boolean;
+}
+
+/**
+ * The pressed card, to keep painted, when the reload on the way back comes without it: the resume
+ * list can leave out the item just played until its stop report is written. Once per press.
+ */
+export function cardToHold<T extends { video: { Id: string } }>(anchor: FocusAnchor | null, fetchedIds: string[], painted: T[], fromFocus: boolean): T | undefined {
+  if (!fromFocus || !anchor || anchor.held || fetchedIds.includes(anchor.id)) return undefined;
+  return painted.find((card) => card.video.Id === anchor.id);
 }
 
 /**
@@ -178,7 +189,7 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
       // earlier one lands its stale list on top of the fresh one.
       let latestLoad = 0;
 
-      const load = async () => {
+      const load = async (fromFocus: boolean) => {
         const loadId = ++latestLoad;
         const superseded = () => cancelled || loadId !== latestLoad;
 
@@ -205,7 +216,15 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
         if (IS_TV) void syncShelfFrames(resumeItems);
 
         filledByServer.current = true;
-        const merged = localResumeCards(manifestEntries(), resumeItems, true) ?? [];
+        const fetched = localResumeCards(manifestEntries(), resumeItems, true) ?? [];
+        const held = cardToHold(
+          anchorRef.current,
+          resumeItems.map((video) => video.Id),
+          itemsRef.current,
+          fromFocus,
+        );
+        if (held && anchorRef.current) anchorRef.current.held = true;
+        const merged = held ? [...fetched, held] : fetched;
 
         // Paint the resume cards first, keeping the previous next-up cards in place so the row
         // doesn't flash while it re-resolves. A container that just became resumable drops its
@@ -214,7 +233,7 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
         nextUpRef.current = nextUpRef.current.filter((entry) => !resumeContainers.has(containerKey(entry.video) ?? ""));
         if (!nextUp) {
           nextUpRef.current = [];
-          show(byLastPlayed(merged), true);
+          show(byLastPlayed(merged), !held);
           return;
         }
         show(byLastPlayed([...merged, ...nextUpRef.current]), false);
@@ -223,21 +242,21 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
         if (superseded()) return;
 
         nextUpRef.current = picks.map<ResumeItem>(({ video, playedAt }) => ({ video, progressPercent: 0, playedAt }));
-        show(byLastPlayed([...merged, ...nextUpRef.current]), true);
+        show(byLastPlayed([...merged, ...nextUpRef.current]), !held);
       };
 
       const scheduleReload = () => {
         if (reloadTimer) clearTimeout(reloadTimer);
         reloadTimer = setTimeout(() => {
           reloadTimer = null;
-          if (!cancelled) load();
+          if (!cancelled) load(false);
         }, 250);
       };
 
       // Focus regain happens mid pop-transition (returning from the player), so the fetch
       // kick-off is deferred a tick to keep its setState out of that commit.
       const interaction = setImmediate(() => {
-        if (!cancelled) load();
+        if (!cancelled) load(true);
       });
       const unsubscribe = subscribeResumeChange(scheduleReload);
 
