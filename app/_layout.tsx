@@ -28,6 +28,7 @@ import { useCardPalette } from "@/hooks/useCardPalette";
 import { PlayQueueProvider } from "@/contexts/PlayQueueContext";
 import { registerMultiAudioPlugin } from "@/services/multiAudioLoader";
 import { applyScreenshotSizeLockAtLaunch } from "@/services/screenshotSizeLock";
+import { notifyScreenAppeared } from "@/services/screenAppeared";
 import { videoDecodeSupport } from "@/services/localRemux";
 import { watchRecordingHolds } from "@/services/recordingHold";
 import { startShelfChannelEdits } from "@/services/topShelfChannelEdits";
@@ -36,6 +37,12 @@ import { tabsAvailable } from "@/utils/rootRoutes";
 import { t } from "@/services/i18n";
 import { LocaleBoundary } from "@/components/locale-boundary";
 import { useLocale } from "@/hooks/useLocale";
+
+const ROOT_SCREEN_LISTENERS = {
+  transitionEnd: (event: { data: { closing: boolean } }) => {
+    if (!event.data.closing) notifyScreenAppeared();
+  },
+};
 
 /**
  * LogBox off, both platforms.
@@ -201,7 +208,7 @@ function RootLayoutInner() {
                   native tab bar on screen to steal focus on tvOS. Both share this one provider. */}
             <LibraryFiltersProvider>
               <ThemeProvider value={navigationTheme}>
-                <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.BACKGROUND } }} screenLayout={localeScreenLayout}>
+                <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.BACKGROUND } }} screenLayout={localeScreenLayout} screenListeners={ROOT_SCREEN_LISTENERS}>
                   <Stack.Protected guard={showTabs} redirectTo="/who-is-watching">
                     <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   </Stack.Protected>
