@@ -77,6 +77,7 @@ export {
   fetchTimerDefaults,
   fetchTimers,
   fillAiringFromGuides,
+  isHardwareTunerSource,
   noteOpenFailed,
   openChannel,
   openRecentlyFailed,

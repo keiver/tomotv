@@ -87,6 +87,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   getConfig: jest.fn(() => Promise.resolve({ apiKey: "key", serverUrl: "https://server", userId: "user" })),
   generatePlaySessionId: jest.fn(() => "session-1"),
   isLiveSource: jest.fn(() => false),
+  isHardwareTunerSource: (source: { Protocol?: string; Path?: string }) => /^udp$/i.test(source?.Protocol ?? "") && /^https?:\/\//i.test(source?.Path ?? ""),
   closeLiveStream: jest.fn(() => Promise.resolve()),
   openChannel: jest.fn(),
   noteOpenFailed: jest.fn(),
@@ -1586,6 +1587,20 @@ describe("useVideoPlayback (mounted)", () => {
         } finally {
           jest.useRealTimers();
           mockOneConnection.mockReturnValue(false);
+        }
+      });
+
+      it("does not step a hardware tuner channel, so the tuner is never released on under-delivery", async () => {
+        mockDetails.mockResolvedValue(liveChannel({ LiveStreamId: undefined, MediaSources: [{ Id: "source-1", Protocol: "udp", Path: "http://10.0.0.5:5004/auto/v6.1", IsInfiniteStream: true }] }));
+        jest.useFakeTimers();
+        try {
+          const { renderer } = await playToStable();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          jest.clearAllTimers();
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
         }
       });
     });

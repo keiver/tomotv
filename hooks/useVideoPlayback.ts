@@ -16,6 +16,7 @@ import {
   generatePlaySessionId,
   JELLYFIN_TIME,
   closeLiveStream,
+  isHardwareTunerSource,
   isLiveSource,
   readRecordingStart,
   type MediaSegmentWindow,
@@ -1233,8 +1234,10 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
               }
               // Past startup (the poor-start ladder owns the first minute), step the channel's start buffer
               // up and reopen it off the LL edge onto a plain-HLS cushion. Once per session; the step is sticky
-              // so the channel re-tunes cushioned. A one-connection provider keeps its quiet read: no slot to reopen on.
-              if (hasStablePlaybackRef.current && !liveRebufferedRef.current && !channelOnOneConnection(videoId) && stepLiveStartBuffer(videoId)) {
+              // so the channel re-tunes cushioned. A one-connection provider keeps its quiet read: no slot to
+              // reopen on. A hardware tuner is the household's: never relinquish it on under-delivery alone.
+              const src = details.MediaSources?.[0];
+              if (hasStablePlaybackRef.current && !liveRebufferedRef.current && !channelOnOneConnection(videoId) && !(src && isHardwareTunerSource(src)) && stepLiveStartBuffer(videoId)) {
                 liveRebufferedRef.current = true;
                 logger.info("Live source under-delivering, reopening with a deeper buffer", { service: "useVideoPlayback", bufferSeconds: liveStartBufferSeconds(videoId) });
                 liveChannel.rebuffer();
