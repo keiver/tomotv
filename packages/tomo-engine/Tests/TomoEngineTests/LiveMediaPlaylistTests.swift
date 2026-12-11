@@ -44,6 +44,33 @@ final class LiveMediaPlaylistTests: XCTestCase {
         XCTAssertEqual(second.programDate!.timeIntervalSince(first.programDate!), 6, accuracy: 0.001)
     }
 
+    func testASegmentWithNoDateTagIsDatedFromTheLastTagAndTheDurationsAfterIt() throws {
+        let text = """
+        #EXTM3U
+        #EXT-X-TARGETDURATION:6
+        #EXT-X-MEDIA-SEQUENCE:100
+        #EXTINF:5.000,
+        seg100.ts
+        #EXT-X-PROGRAM-DATE-TIME:2026-12-09T16:00:00.000Z
+        #EXTINF:5.000,
+        seg101.ts
+        #EXTINF:4.992,
+        seg102.ts
+        #EXTINF:5.013,
+        seg103.ts
+        #EXT-X-DISCONTINUITY
+        #EXT-X-PROGRAM-DATE-TIME:2026-12-09T16:10:00.000Z
+        #EXTINF:5.000,
+        seg104.ts
+        """
+        let segments = LiveMediaPlaylist.parse(text, base: base).segments
+        XCTAssertNil(segments[0].programDate) // before the playlist's first date tag
+        let tagged = try XCTUnwrap(segments[1].programDate)
+        XCTAssertEqual(try XCTUnwrap(segments[2].programDate).timeIntervalSince(tagged), 5, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(segments[3].programDate).timeIntervalSince(tagged), 9.992, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(segments[4].programDate).timeIntervalSince(tagged), 600, accuracy: 0.001) // its own tag, not the carried date
+    }
+
     func testContinuityNormalisesTheFirstSegmentAndContinuesAcrossADiscontinuity() {
         let c = LiveContinuity()
         let t0 = Date(timeIntervalSince1970: 1_000)
@@ -94,5 +121,14 @@ final class LiveMediaPlaylistTests: XCTestCase {
         XCTAssertFalse(rewritten.playlist.contains("pluto.example"))
         XCTAssertEqual(rewritten.audio.map(\.id), ["la0"]) // the master's la0 and the feed's la0 are the same rendition
         XCTAssertEqual(rewritten.audio.first?.url.absoluteString, "https://pluto.example/audio.m3u8")
+    }
+
+    func testTheMasterSaysWhetherTheVideoPlaylistCarriesAudio() {
+        let variant = "#EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO=\"audio\"\nhttps://host.example/v.m3u8\n"
+        let withUri = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English\",URI=\"https://host.example/a.m3u8\"\n"
+        let withoutUri = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Main\"\n"
+        XCTAssertFalse(RemuxSession.loopbackMaster("#EXTM3U\n" + withUri + withUri + variant).videoCarriesAudio)
+        XCTAssertTrue(RemuxSession.loopbackMaster("#EXTM3U\n" + withoutUri + withUri + variant).videoCarriesAudio)
+        XCTAssertTrue(RemuxSession.loopbackMaster("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nhttps://host.example/v.m3u8\n").videoCarriesAudio)
     }
 }

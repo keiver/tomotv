@@ -2116,6 +2116,42 @@ extension RemuxSession {
             mark("parameter_sets")
         }
 
+        /// Puts a keyframe's own parameter sets and picture size on its stream. True when they differ from the stream's.
+        func adoptParameterSets(of pkt: UnsafeMutablePointer<AVPacket>, on videoStream: UnsafeMutablePointer<AVStream>) -> Bool {
+            guard let par = videoStream.pointee.codecpar,
+                  par.pointee.codec_id == AV_CODEC_ID_H264 || par.pointee.codec_id == AV_CODEC_ID_HEVC,
+                  let sets = TierRewrapper.annexBParameterSets(pkt, hevc: par.pointee.codec_id == AV_CODEC_ID_HEVC) else { return false }
+            let held = par.pointee.extradata.map { Data(bytes: $0, count: Int(par.pointee.extradata_size)) } ?? Data()
+            guard sets != held, let buf = av_mallocz(sets.count + SWIFT_AV_INPUT_BUFFER_PADDING_SIZE) else { return false }
+            sets.withUnsafeBytes { raw in buf.copyMemory(from: raw.baseAddress!, byteCount: sets.count) }
+            av_free(par.pointee.extradata)
+            par.pointee.extradata = buf.assumingMemoryBound(to: UInt8.self)
+            par.pointee.extradata_size = Int32(sets.count)
+            let before = (par.pointee.width, par.pointee.height)
+            var sized = false
+            if let parser = av_parser_init(Int32(par.pointee.codec_id.rawValue)) {
+                if let codecCtx = avcodec_alloc_context3(avcodec_find_decoder(par.pointee.codec_id)) {
+                    parser.pointee.flags |= PARSER_FLAG_COMPLETE_FRAMES
+                    var parsed: UnsafeMutablePointer<UInt8>? = nil
+                    var parsedSize: Int32 = 0
+                    _ = av_parser_parse2(parser, codecCtx, &parsed, &parsedSize, pkt.pointee.data, pkt.pointee.size, SWIFT_AV_NOPTS_VALUE, SWIFT_AV_NOPTS_VALUE, -1)
+                    if parser.pointee.width > 0, parser.pointee.height > 0 {
+                        (par.pointee.width, par.pointee.height) = (parser.pointee.width, parser.pointee.height)
+                        sized = true
+                    }
+                    var freeing: UnsafeMutablePointer<AVCodecContext>? = codecCtx
+                    avcodec_free_context(&freeing)
+                }
+                av_parser_close(parser)
+            }
+            if !sized, let dims = H264ParameterSets.dimensions(par) {
+                (par.pointee.width, par.pointee.height) = (dims.width, dims.height)
+            }
+            NSLog("[LocalRemuxer] Parameter sets taken from the keyframe that opens the generation (%d bytes, were %d; %dx%d, was %dx%d)",
+                  sets.count, held.count, par.pointee.width, par.pointee.height, before.0, before.1)
+            return true
+        }
+
         adtsConfigs = [:]
         readAdtsConfigs(bareAdtsStreams())
 
@@ -2383,6 +2419,8 @@ extension RemuxSession {
         var lastKeyframeUs: Int64? = nil
         // Highest feed discontinuity boundary (output microseconds) already rolled, so each is rolled once.
         var liveFeedRolledThroughUs: Int64 = 0
+        // A generation rolled at a feed discontinuity opens on other content: its setup is read off the keyframe that opens it.
+        var adoptsSetupAtOpen = false
         let hlsFeed = liveFeed()
         var liveResumeUs: Int64 = 0
         var lastOutputEndUs: Int64 = 0
@@ -3428,11 +3466,6 @@ extension RemuxSession {
             if config.isLive && isTimingStream && !awaitingKeyframe, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE {
                 let ptsUs = av_rescale_q(pkt.pointee.pts, inStream.pointee.time_base, microTb)
                 let restamping = hlsFeed?.isRestamping() ?? false
-                // The feed can start mid-stream (live_start_index): the discontinuity playback opens in
-                // is already rolled, so only a later one rolls.
-                if restamping, lastTimingPtsUs == nil, let feed = hlsFeed {
-                    liveFeedRolledThroughUs = feed.discontinuityStartsMicros().last { $0 <= ptsUs } ?? 0
-                }
                 // When the feed re-stamps, every discontinuity is continuous and the roll is driven by its
                 // recorded boundary. Otherwise (served through, or a single muxed TS such as TOMO_LIVE_SOURCE)
                 // a backward step or a jump past the gap limit still rolls.
@@ -3445,6 +3478,7 @@ extension RemuxSession {
                         if let feedCrossing {
                             NSLog("[LocalRemuxer] Live discontinuity: rolling generation at %.3fs (segment %d)", Double(feedCrossing) / 1e6, currentSegment)
                             liveFeedRolledThroughUs = feedCrossing
+                            adoptsSetupAtOpen = true
                         } else {
                             NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
                         }
@@ -3520,6 +3554,18 @@ extension RemuxSession {
                 if config.isLive, let carried = liveCarriedThroughUs, keyframeUs <= carried, carried - keyframeUs < 120_000_000 { continue }
                 liveCarriedThroughUs = nil
                 if config.isLive {
+                    if adoptsSetupAtOpen {
+                        adoptsSetupAtOpen = false
+                        if isVideo, rendition.videoTranscoder == nil, adoptParameterSets(of: pkt, on: inStream) {
+                            guard rebuildRenditions() else { break }
+                            guard let freshIndex = rendition.streamMap[pkt.pointee.stream_index],
+                                  let freshCtx = rendition.ctx,
+                                  let freshOut = freshCtx.pointee.streams[Int(freshIndex)] else { continue }
+                            outIndex = freshIndex
+                            ctx = freshCtx
+                            outStream = freshOut
+                        }
+                    }
                     // Generation 0 opens the timeline at 0; a rolled generation continues where
                     // the spliced segment ended, so tfdt stays monotonic across the MAP change.
                     // The keyframe's decode time opens it, so the keyframe and the frames decoded before
@@ -3540,6 +3586,10 @@ extension RemuxSession {
                     segmentOpenSeconds = openSeconds
                     partialOpenSegment = -1
                     lastTimingPtsUs = keyframeUs
+                    // The discontinuity a generation opens in is already rolled: only a later one rolls.
+                    if let feed = hlsFeed, feed.isRestamping() {
+                        liveFeedRolledThroughUs = feed.discontinuityStartsMicros().last { $0 <= keyframeUs } ?? 0
+                    }
                     lastKeyframeUs = keyframeUs
                     awaitingKeyframe = false
                     if generation == 0 { mark("first_keyframe") }

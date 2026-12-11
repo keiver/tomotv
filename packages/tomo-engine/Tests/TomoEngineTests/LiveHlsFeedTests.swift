@@ -67,6 +67,44 @@ final class LiveHlsFeedTests: XCTestCase {
         XCTAssertEqual(feed.videoReStampOffset(), 177_000)
     }
 
+    /// The audio playlist is numbered one ahead of the video, each dates only its first segment, and both are
+    /// read from the same number: the video starts on its second segment, which has no date tag.
+    func testAVideoJoinedOnASegmentWithNoDateTagLandsOnTheAudioTimeline() throws {
+        let providerClock: Int64 = 43_000 * 90_000
+        let window = { (first: Int, name: String) in
+            """
+            #EXTM3U
+            #EXT-X-VERSION:3
+            #EXT-X-TARGETDURATION:5
+            #EXT-X-MEDIA-SEQUENCE:\(first)
+            #EXT-X-DISCONTINUITY-SEQUENCE:7
+            #EXT-X-PROGRAM-DATE-TIME:2026-12-09T16:00:00.000Z
+            #EXTINF:5.000,
+            \(name)\(first).ts
+            #EXTINF:5.000,
+            \(name)\(first + 1).ts
+            """
+        }
+        origin = try StaticHttpOrigin(routes: [
+            "/audio.m3u8": ("application/vnd.apple.mpegurl", Data(window(101, "a").utf8)),
+            "/video.m3u8": ("application/vnd.apple.mpegurl", Data(window(100, "v").utf8)),
+            "/a101.ts": ("video/mp2t", Data(pesPacket(pts: providerClock) + pesPacket(pts: providerClock + 3_600))),
+            "/v101.ts": ("video/mp2t", Data(pesPacket(pts: providerClock + 450_000) + pesPacket(pts: providerClock + 453_600))),
+        ])
+
+        let feed = LiveHlsFeed(headers: [:])
+        feed.addRendition(id: "la0", sourceURL: URL(string: "\(origin.base)/audio.m3u8")!)
+        feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: URL(string: "\(origin.base)/video.m3u8")!)
+        XCTAssertNotNil(feed.mediaPlaylistResponse(id: "la0"))
+        XCTAssertNotNil(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId))
+
+        let audio = TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: "la0", mediaSequence: 101))))
+        let video = TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 101))))
+        XCTAssertEqual(audio.firstPts, 0) // the audio's dated first segment opens the output timeline
+        XCTAssertEqual(video.firstPts, 450_000) // 5 s after it, as on the provider's clock
+        XCTAssertTrue(feed.discontinuityStartsMicros().contains(5_000_000))
+    }
+
     // MARK: - Synthetic MPEG-TS
 
     private func pesPacket(pts: Int64) -> [UInt8] {

@@ -3,7 +3,8 @@
 //  TomoTV
 //
 //  The engine's own HLS client for a live channel. For the one video rendition and each audio
-//  rendition it fetches the provider's media playlist, decrypts the MPEG-TS segments (AES-128), and
+//  rendition it fetches the provider's media playlist, decrypts the MPEG-TS segments (AES-128),
+//  keeps them on the packet ids of the playlist's first segment, and
 //  re-stamps them onto one continuous timeline across EXT-X-DISCONTINUITY, anchored on
 //  PROGRAM-DATE-TIME so video and audio stay aligned. It serves loopback media playlists (keys and
 //  discontinuities stripped) and the re-stamped segments, so FFmpeg demuxes one clean input.
@@ -29,6 +30,9 @@ final class LiveHlsFeed {
     private var segmentOrder: [String: [Int]] = [:]
     private var discontinuityStarts: [Int: Int64] = [:] // video discontinuity -> output start (90 kHz)
     private var reStamp: [String: Bool] = [:] // id -> owns the chain (re-stamp) vs serve through
+    private var layouts: [String: TsLayout] = [:]
+    private var videoCarriesAudio = true
+    private var servesAsItCame = false // set by a segment its playlist's first ids cannot carry, for every playlist
 
     private let segmentCacheLimit = 12
 
@@ -53,6 +57,13 @@ final class LiveHlsFeed {
     func addRendition(id: String, sourceURL: URL) {
         lock.lock()
         sourceURLs[id] = sourceURL
+        lock.unlock()
+    }
+
+    /// Whether the master places an audio rendition in the video rendition's own playlist.
+    func setVideoCarriesAudio(_ carries: Bool) {
+        lock.lock()
+        videoCarriesAudio = carries
         lock.unlock()
     }
 
@@ -131,8 +142,24 @@ final class LiveHlsFeed {
         }
 
         var bytes = [UInt8](payload)
+        lock.lock()
+        let renumbers = !servesAsItCame
+        lock.unlock()
+        if renumbers {
+            switch layout(for: id).rewrite(bytes) {
+            case .renumbered(let onFirstIds):
+                bytes = onFirstIds
+            case .asItCame:
+                break
+            case .cannot:
+                lock.lock()
+                servesAsItCame = true
+                lock.unlock()
+                NSLog("[LiveHlsFeed] segment %@-%d cannot be read on its playlist's first ids: every playlist is served as it came from here", id, mediaSequence)
+            }
+        }
         let observed = TsTimestampShift.observe(bytes)
-        guard let first = observed.firstPts, let last = observed.lastPts else { return payload }
+        guard let first = observed.firstPts, let last = observed.lastPts else { return Data(bytes) }
         let delta = continuity.offset(playlist: id, discontinuity: segment.discontinuitySequence,
                                       firstPts: first, lastPts: last, programDate: segment.programDate)
         TsTimestampShift.shift(&bytes, by: delta)
@@ -163,6 +190,15 @@ final class LiveHlsFeed {
     }
 
     // MARK: - Helpers
+
+    private func layout(for id: String) -> TsLayout {
+        lock.lock()
+        defer { lock.unlock() }
+        if let made = layouts[id] { return made }
+        let made = TsLayout(dropsAudio: id == Self.videoId && !videoCarriesAudio)
+        layouts[id] = made
+        return made
+    }
 
     private func keyData(_ uri: String?) -> Data? {
         guard let uri else { return nil }

@@ -52,6 +52,7 @@ extension RemuxSession {
         if let feed = liveFeed() {
             let feedMaster = Self.loopbackMaster(opened)
             feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: variant)
+            feed.setVideoCarriesAudio(feedMaster.videoCarriesAudio)
             for rendition in feedMaster.audio { feed.addRendition(id: rendition.id, sourceURL: rendition.url) }
             stored = feedMaster.playlist
         } else {
@@ -237,14 +238,16 @@ extension RemuxSession {
     /// The trimmed master with its video variant pointed at `lv.m3u8` and each audio rendition at
     /// `la{N}.m3u8` in document order, paired with the loopback id and provider URL of each. The
     /// master and the feed's renditions are numbered in this one pass, so they cannot disagree.
-    static func loopbackMaster(_ opened: String) -> (playlist: String, audio: [(id: String, url: URL)]) {
+    static func loopbackMaster(_ opened: String) -> (playlist: String, audio: [(id: String, url: URL)], videoCarriesAudio: Bool) {
         var lines = opened.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         var audio: [(id: String, url: URL)] = []
         var audioIndex = 0
+        var listed = 0
         for index in lines.indices {
             let line = lines[index]
-            guard line.hasPrefix("#EXT-X-MEDIA:"), line.contains("TYPE=AUDIO"),
-                  let uri = LiveVariantPicker.attribute("URI", in: String(line.dropFirst("#EXT-X-MEDIA:".count))) else { continue }
+            guard line.hasPrefix("#EXT-X-MEDIA:"), line.contains("TYPE=AUDIO") else { continue }
+            listed += 1
+            guard let uri = LiveVariantPicker.attribute("URI", in: String(line.dropFirst("#EXT-X-MEDIA:".count))) else { continue }
             let id = "la\(audioIndex)"
             audioIndex += 1
             lines[index] = line.replacingOccurrences(of: "\"\(uri)\"", with: "\"\(id).m3u8\"")
@@ -253,7 +256,8 @@ extension RemuxSession {
         if let variant = lines.lastIndex(where: { !$0.isEmpty && !$0.hasPrefix("#") }) {
             lines[variant] = "\(LiveHlsFeed.videoId).m3u8"
         }
-        return (lines.joined(separator: "\n"), audio)
+        // An audio rendition without a URI is carried in the variant's own playlist (RFC 8216 4.3.4.2.1).
+        return (lines.joined(separator: "\n"), audio, listed == 0 || listed > audioIndex)
     }
 
     /// The loopback URL of the trimmed master an earlier read built, or nil when none was built.

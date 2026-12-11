@@ -73,7 +73,8 @@ struct LiveMediaPlaylist {
                 let url = URL(string: line, relativeTo: base)?.absoluteString ?? line
                 segments.append(Segment(url: url, duration: duration, discontinuitySequence: discontinuitySequence,
                                         mediaSequence: mediaSequence + segments.count, programDate: pendingDate, key: key))
-                pendingDate = nil
+                // RFC 8216 6.3.3: a segment without its own date tag takes the last tagged date, carried forward.
+                pendingDate = pendingDate?.addingTimeInterval(duration)
                 duration = 0
             }
         }
