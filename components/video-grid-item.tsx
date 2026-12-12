@@ -282,11 +282,11 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   const watchedPercent = hasProgress ? Math.round(Math.min(Math.max(progressPercent, 0), 1) * 100) : 0;
   const nowPlayingProgress = useNowPlayingProgress(video, nowPlayingAudio ? "audio" : nowPlayingVideo.active ? "video" : null, progressPercent, nowPlayingVideo.playing);
   const standProgress = nowPlaying ? nowPlayingProgress.fraction : hasProgress ? watchedPercent / 100 : isWatched(video) ? 1 : null;
-  // A logo card has no picture to age: NOW when the title names the airing programme, else a TV mark and the channel's number.
+  // A logo card has no picture to age: NOW when the title names the airing programme, else a broadcast mark and the channel's number.
   const logoTab = isChannel && !liveCard && !offlinePill && !recording && !liveFrame;
   const channelNow = logoTab && !!airingName;
   const channelNumber = video.ChannelNumber?.trim();
-  const channelTab: BadgeSegment = channelNumber ? { icon: "tv", label: channelNumber } : { icon: "tv" };
+  const channelTab: BadgeSegment = channelNumber ? { icon: "radio", label: channelNumber } : { icon: "radio" };
   const artBadge = channelNow ? [{ label: t("liveTv.now") }] : logoTab ? [channelTab] : isChannel ? null : badgeSegments;
   const notchShown = isChannel || video.Type === "Program" ? cardBadges.live : cardBadges.index;
   // One mark before the name: the playing bars, else a passed icon, else the favorite heart (a channel's is passed in).
