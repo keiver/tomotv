@@ -105,6 +105,26 @@ final class LiveHlsFeedTests: XCTestCase {
         XCTAssertTrue(feed.discontinuityStartsMicros().contains(5_000_000))
     }
 
+    func testAnFmp4PlaylistServedThroughNamesItsHeaderFileByItsFullAddress() throws {
+        let playlist = """
+        #EXTM3U
+        #EXT-X-VERSION:6
+        #EXT-X-TARGETDURATION:2
+        #EXT-X-MEDIA-SEQUENCE:0
+        #EXT-X-MAP:URI="init.mp4"
+        #EXTINF:2.000,
+        seg0.m4s
+        """
+        origin = try StaticHttpOrigin(routes: ["/video/index.m3u8": ("application/vnd.apple.mpegurl", Data(playlist.utf8))])
+
+        let feed = LiveHlsFeed(headers: [:])
+        feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: URL(string: "\(origin.base)/video/index.m3u8")!)
+
+        let served = String(decoding: try XCTUnwrap(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId)), as: UTF8.self)
+        XCTAssertTrue(served.contains("#EXT-X-MAP:URI=\"\(origin.base)/video/init.mp4\""), served)
+        XCTAssertTrue(served.contains("\(origin.base)/video/seg0.m4s"), served)
+    }
+
     // MARK: - Synthetic MPEG-TS
 
     private func pesPacket(pts: Int64) -> [UInt8] {

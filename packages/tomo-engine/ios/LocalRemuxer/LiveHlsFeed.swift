@@ -257,7 +257,8 @@ final class LiveHlsFeed {
         text.split(separator: "\n", omittingEmptySubsequences: false).map { raw -> String in
             let line = String(raw)
             if line.hasPrefix("#EXT-X-MAP:") || line.hasPrefix("#EXT-X-KEY:") {
-                guard let uri = LiveVariantPicker.attribute("URI", in: line),
+                guard let colon = line.firstIndex(of: ":"),
+                      let uri = LiveVariantPicker.attribute("URI", in: String(line[line.index(after: colon)...])),
                       let absolute = URL(string: uri, relativeTo: base)?.absoluteString else { return line }
                 return line.replacingOccurrences(of: "\"\(uri)\"", with: "\"\(absolute)\"")
             }
