@@ -13,8 +13,10 @@ const CIRCLE = IS_TV ? 104 : 66;
 const SLOT = CIRCLE + (IS_TV ? 24 : 10);
 const ICON = IS_TV ? 46 : 28;
 const LABEL = IS_TV ? 19 : 11;
-/** Narrower than the slot, so a short two-word caption wraps onto its second line. */
-const LABEL_WIDTH = IS_TV ? 102 : 62;
+/** The space left between one full-size slot's label and the next. */
+const LABEL_GAP = 8;
+/** The widest a slot grows when the row has room to spare; its label widens with it. */
+const MAX_SLOT = IS_TV ? 140 : 84;
 const REST_FILL = withAlpha(COLORS.TEXT_PRIMARY, 0.14);
 /** Extra space between the toggles and the actions after them. */
 const GROUP_GAP = IS_TV ? 40 : 14;
@@ -54,11 +56,22 @@ export type InfoExtraAction = {
   onPress: () => void;
 } & ({ icon: keyof typeof Ionicons.glyphMap; symbol?: never } | { /** An SF Symbol name, drawn in place of an Ionicon. */ symbol: string; icon?: never });
 
-/** Slot and circle sizes that put every circle on one line of `width`, or the full sizes when they would fall under MIN_CIRCLE. */
+/** Slot and circle sizes for one line of `width`: slots widen up to MAX_SLOT with room to spare, and on touch narrow down to MIN_CIRCLE before the row wraps at full size. */
 export function fittedSlot(width: number, count: number): { slot: number; circle: number } {
-  const slot = count > 0 && width > 0 ? Math.min(SLOT, Math.floor(width / count)) : SLOT;
-  if (slot === SLOT || slot - 4 < MIN_CIRCLE) return { slot: SLOT, circle: CIRCLE };
-  return { slot, circle: slot - 4 };
+  const share = count > 0 && width > 0 ? Math.floor(width / count) : SLOT;
+  if (share >= SLOT) return { slot: Math.min(MAX_SLOT, share), circle: CIRCLE };
+  if (IS_TV || share - 4 < MIN_CIRCLE) return { slot: SLOT, circle: CIRCLE };
+  return { slot: share, circle: share - 4 };
+}
+
+/** The label broken at the space nearest its middle; a label with no space comes back whole. */
+export function twoLines(label: string): string {
+  const middle = label.length / 2;
+  let at = -1;
+  for (let i = label.indexOf(" "); i !== -1; i = label.indexOf(" ", i + 1)) {
+    if (at === -1 || Math.abs(i - middle) < Math.abs(at - middle)) at = i;
+  }
+  return at === -1 ? label : `${label.slice(0, at)}\n${label.slice(at + 1)}`;
 }
 
 export type DownloadCircleState = "none" | "queued" | "downloading" | "paused" | "ready" | "failed";
@@ -163,8 +176,8 @@ export function InfoActionRow({
   // Actions carry the pill CTA's border; toggles never do.
   const actionFor = (key: ActionKey, alarm = false) => ({ ...circleFor(key, alarm), borderWidth: BUTTON_BORDER_WIDTH, borderColor: alarm ? COLORS.DESTRUCTIVE : accent });
   const labelFor = (key: ActionKey, label: string) => (
-    <Text style={[styles.label, { maxWidth: Math.min(LABEL_WIDTH, fitted.slot - 4) }, focused === key && styles.labelFocused]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6}>
-      {label}
+    <Text style={[styles.label, { maxWidth: fitted.slot - (fitted.slot >= SLOT ? LABEL_GAP : 4) }, focused === key && styles.labelFocused]} numberOfLines={2}>
+      {twoLines(label)}
     </Text>
   );
 
@@ -215,13 +228,13 @@ export function InfoActionRow({
   const firstAction: ActionKey | undefined =
     toggles.length === 0 ? undefined : onStopRecording || stopSpent ? "stop" : onToggleDownload && downloadState ? "download" : extras[0] && `extra:${extras[0].key}`;
   const gap = firstAction ? GROUP_GAP : 0;
-  const fitted = IS_TV ? { slot: SLOT, circle: CIRCLE } : fittedSlot(rowWidth - gap, count);
+  const fitted = fittedSlot(rowWidth - gap, count);
   const slotStyle = [styles.slot, { width: fitted.slot }];
   const actionSlot = (key: ActionKey) => (key === firstAction ? [...slotStyle, { marginLeft: gap }] : slotStyle);
   const circleStyle = { ...styles.circle, width: fitted.circle, height: fitted.circle, minHeight: fitted.circle };
 
   return (
-    <View style={styles.wrap} onLayout={IS_TV ? undefined : (event) => setRowWidth(event.nativeEvent.layout.width)}>
+    <View style={styles.wrap} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
       <View style={styles.row}>
         {toggles.map((toggle) => (
           <View key={toggle.key} style={slotStyle}>
@@ -304,10 +317,10 @@ export function InfoActionRow({
 
 const styles = StyleSheet.create({
   // Capped at the panel's width, so circles past it wrap to a centred second line instead of
-  // hanging off both sides (iPhone Duo's closed screen, beside its side column). On touch it
-  // spans that width, which the slots are fitted to.
+  // hanging off both sides (iPhone Duo's closed screen, beside its side column). It spans
+  // that width, which the slots are fitted to.
   wrap: {
-    alignSelf: IS_TV ? "center" : "stretch",
+    alignSelf: "stretch",
     alignItems: "center",
     maxWidth: "100%",
   },

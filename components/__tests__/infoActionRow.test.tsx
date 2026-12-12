@@ -1,5 +1,5 @@
 /** The info panel's Stop circle outlives its recording while it holds focus, so tvOS focus never falls off the row. */
-import { fittedSlot, InfoActionRow } from "@/components/info-action-row";
+import { fittedSlot, InfoActionRow, twoLines } from "@/components/info-action-row";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 
@@ -73,9 +73,49 @@ describe("InfoActionRow played toggle wording", () => {
     expect(words(renderer).slice(0, 2)).toEqual(["info.addFavorite", "info.clearProgress"]);
     expect(renderer.root.findAllByType(Text)[0].props.numberOfLines).toBe(2);
     const { StyleSheet } = jest.requireActual("react-native");
-    expect(StyleSheet.flatten(renderer.root.findAllByType(Text)[0].props.style).maxWidth).toBe(62);
+    expect(StyleSheet.flatten(renderer.root.findAllByType(Text)[0].props.style).maxWidth).toBe(68);
     await act(async () => renderer.update(<InfoActionRow {...props} isFavorite cleared />));
     expect(words(renderer).slice(0, 2)).toEqual(["info.removeFavorite", "info.restoreProgress"]);
+  });
+
+  it("never shrinks a label's font to fit", async () => {
+    const { Text } = jest.requireActual("react-native");
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<InfoActionRow isFavorite onToggleFavorite={jest.fn(async () => true)} />);
+    });
+    const label = renderer.root.findAllByType(Text)[0].props;
+    expect(label.adjustsFontSizeToFit).toBeUndefined();
+    expect(label.minimumFontScale).toBeUndefined();
+  });
+
+  it("widens each slot and its label when the row has room to spare", async () => {
+    const { StyleSheet, Text, View } = jest.requireActual("react-native");
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<InfoActionRow onToggleFavorite={jest.fn(async () => true)} onToggleProgress={jest.fn(() => true)} />);
+    });
+    await act(async () => renderer.root.findAllByType(View)[0].props.onLayout({ nativeEvent: { layout: { width: 400 } } }));
+    expect(StyleSheet.flatten(renderer.root.findAllByType(FocusableButton)[0].parent!.props.style).width).toBe(84);
+    expect(StyleSheet.flatten(renderer.root.findAllByType(Text)[0].props.style).maxWidth).toBe(76);
+  });
+
+  it("breaks a label at the space nearest its middle and leaves a one-word label whole", () => {
+    expect(twoLines("Remove from favorites")).toBe("Remove from\nfavorites");
+    expect(twoLines("Mark as unwatched")).toBe("Mark as\nunwatched");
+    expect(twoLines("Clear progress")).toBe("Clear\nprogress");
+    expect(twoLines("Find subtitles")).toBe("Find\nsubtitles");
+    expect(twoLines("Download")).toBe("Download");
+  });
+
+  it("draws a two-word label on two lines and keeps the spoken label unbroken", async () => {
+    const { Text } = jest.requireActual("react-native");
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(<InfoActionRow extras={[{ key: "subtitles", icon: "text-outline", label: "Find subtitles", onPress: jest.fn() }]} />);
+    });
+    expect(renderer.root.findAllByType(Text)[0].props.children).toBe("Find\nsubtitles");
+    expect((renderer.root.findByType(FocusableButton).props as CircleProps).accessibilityLabel).toBe("Find subtitles");
   });
 
   it("reports a book marked as read after the write lands", async () => {
@@ -100,9 +140,10 @@ describe("InfoActionRow layout", () => {
     expect(row).toMatchObject({ flexDirection: "row", flexWrap: "wrap", justifyContent: "center" });
   });
 
-  it("narrows the touch slots so five circles share a 375pt iPhone's 319pt card, and keeps full size when that would go under 56pt", () => {
+  it("narrows the touch slots so five circles share a 375pt iPhone's 319pt card, keeps full size when that would go under 56pt, and widens them up to 84pt when there is room", () => {
     expect(fittedSlot(319, 5)).toEqual({ slot: 63, circle: 59 });
-    expect(fittedSlot(400, 4)).toEqual({ slot: 76, circle: 66 });
+    expect(fittedSlot(400, 4)).toEqual({ slot: 84, circle: 66 });
+    expect(fittedSlot(320, 4)).toEqual({ slot: 80, circle: 66 });
     expect(fittedSlot(319, 6)).toEqual({ slot: 76, circle: 66 });
     expect(fittedSlot(0, 5)).toEqual({ slot: 76, circle: 66 });
   });
