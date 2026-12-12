@@ -54,10 +54,12 @@ interface HomeItemRowProps {
   claimsFocus: boolean;
   onSettled: (hasCards: boolean) => void;
   onItemFocus: () => void;
+  initialItems?: JellyfinItem[];
+  onLoaded?: (items: JellyfinItem[]) => void;
 }
 
 /** One self-loading home row drawn as a shelf. */
-export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus }: HomeItemRowProps) {
+export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus, initialItems, onLoaded }: HomeItemRowProps) {
   const viewId = row.kind === "latest" ? row.viewId : undefined;
   const group = row.kind === "favorites" ? row.group : undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -72,6 +74,8 @@ export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus }
       claimsFocus={claimsFocus}
       onSettled={onSettled}
       onItemFocus={onItemFocus}
+      initialItems={initialItems}
+      onLoaded={onLoaded}
     />
   );
 }

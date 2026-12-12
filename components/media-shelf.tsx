@@ -39,6 +39,16 @@ export function ShelfHeading({ title, dot = false }: { title: string; dot?: bool
   );
 }
 
+/** The height of the shortest shelf this screen draws: its heading, its lowest row of cards and the gap under it. */
+export function useShortestShelfHeight(): number {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const zoom = useCardZoom();
+  const heights = slotRowHeights(windowWidth, windowHeight, insets.left, insets.right, IS_TV, "shelf", zoom);
+  const spacing = shelfSpacing(IS_TV, windowWidth, windowHeight);
+  return spacing.headingLine + spacing.headingGap + Math.min(heights.portrait, heights.square, heights.landscape) + STAND_ROW_ROOM * zoom + STAND_OVERHANG + spacing.rowGap;
+}
+
 /**
  * One horizontal shelf of the home screen: heading plus a card carousel of mixed-shape
  * cards (see fitArtwork on the card components). ONE height per row, never uneven: the row

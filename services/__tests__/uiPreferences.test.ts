@@ -25,17 +25,18 @@ describe("uiPreferences", () => {
       cardSize: 1,
       cardBadges: { count: true, index: true, live: true },
       photoFit: "whole",
-      homeLayout: "tomo",
-      homeFavorites: "together",
+      homeLayout: "jellyfin",
+      homeFavorites: "byType",
     });
     expect(getUiPreferences().devicePosters).toBe(true);
     expect(getUiPreferences().serverTranscoding).toBe("fileOnly");
   });
 
-  it("reads the home layout and the favorites choice, and falls back on Tomo's rows and one favorites row otherwise", () => {
-    expect(parseUiPreferences(JSON.stringify({ homeLayout: "jellyfin", homeFavorites: "byType" }))).toEqual({ ...DEFAULT_UI_PREFERENCES, homeLayout: "jellyfin", homeFavorites: "byType" });
+  it("reads the home layout and the favorites choice, and falls back on the account's sections and a favorites row per kind otherwise", () => {
+    expect(parseUiPreferences(JSON.stringify({ homeLayout: "tomo", homeFavorites: "together" }))).toEqual({ ...DEFAULT_UI_PREFERENCES, homeLayout: "tomo", homeFavorites: "together" });
     expect(parseUiPreferences(JSON.stringify({ homeFavorites: "hidden" })).homeFavorites).toBe("hidden");
     expect(parseUiPreferences(JSON.stringify({ homeLayout: "web", homeFavorites: 3 }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ devicePosters: false }))).toMatchObject({ homeLayout: "jellyfin", homeFavorites: "byType" });
   });
 
   it("reads a version 1 document's When needed as Only for unsupported files, and keeps every other level and every version 2 choice", () => {

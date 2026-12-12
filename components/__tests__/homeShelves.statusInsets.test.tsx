@@ -19,7 +19,8 @@ jest.mock("@/components/continue-watching-row", () => ({ ContinueWatchingRow: ()
 jest.mock("@/components/FocusableButton", () => ({ FocusableButton: () => null }));
 jest.mock("@/components/loading-row", () => ({ LoadingRow: () => null }));
 jest.mock("@/components/item-shelf", () => ({ ItemShelf: () => null }));
-jest.mock("@/components/media-shelf", () => ({ MediaShelf: () => null }));
+jest.mock("@/components/media-shelf", () => ({ MediaShelf: () => null, useShortestShelfHeight: () => 200 }));
+jest.mock("@/services/homeSnapshot", () => ({ readHomeSnapshot: () => null, homeRowSeed: () => undefined, saveHomeRow: jest.fn(), saveHomeViews: jest.fn() }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 
 it.each([

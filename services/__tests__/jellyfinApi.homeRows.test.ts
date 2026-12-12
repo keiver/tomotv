@@ -80,6 +80,27 @@ describe("home row requests", () => {
 
       expect(await fetchHomeSetup()).toEqual({ sections: [...DEFAULT_HOME_SECTIONS], latestExcludes: [] });
     });
+
+    it("answers the setup it was given, not the defaults, for each read that fails", async () => {
+      const known = { sections: ["nextup" as const, "resume" as const], latestExcludes: ["lib-9"] };
+      (global.fetch as jest.Mock).mockRejectedValue(new Error("Network request failed"));
+      expect(await fetchHomeSetup(known)).toEqual(known);
+
+      serve({ "/Users/Me": { Configuration: { LatestItemsExcludes: ["lib-2"] } } });
+      expect(await fetchHomeSetup(known)).toEqual({ sections: known.sections, latestExcludes: ["lib-2"] });
+    });
+  });
+
+  it("no row request asks for an item's track list", async () => {
+    serve({ "/Items/Latest": [], "/Items": { Items: [] }, "/UserItems/Resume": { Items: [] }, "/Shows/NextUp": { Items: [] } });
+
+    await fetchLatestItems(20, "lib-1");
+    await fetchFavoriteItems();
+    await fetchResumeItems(20, "Video");
+    await fetchNextUpItems();
+
+    expect(requests().map((url) => url.pathname)).toEqual(["/Items/Latest", "/Items", "/UserItems/Resume", "/Shows/NextUp"]);
+    for (const url of requests()) expect(url.searchParams.get("Fields")?.split(",")).not.toContain("MediaStreams");
   });
 
   it("fetchLatestItems asks inside one library when given its id, and across all without one", async () => {

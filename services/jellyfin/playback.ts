@@ -198,7 +198,7 @@ export async function fetchResumeItems(limit = 20, mediaTypes = "Video,Audio"): 
     Limit: String(limit),
     // ParentId is Fields-gated (like in the browse queries): the CW binge queue
     // builds from SeriesId ?? ParentId, so without it no queue ever forms.
-    Fields: "Path,MediaStreams,ImageTags,PrimaryImageAspectRatio,ParentId",
+    Fields: "Path,ImageTags,PrimaryImageAspectRatio,ParentId",
     EnableUserData: "true",
     MediaTypes: mediaTypes,
   });

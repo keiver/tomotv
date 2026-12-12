@@ -29,6 +29,10 @@ interface ItemShelfProps {
   onSettled?: (hasCards: boolean) => void;
   /** A channel card names the programme on now. */
   showAiring?: boolean;
+  /** Cards to paint at mount, ahead of the first load. */
+  initialItems?: JellyfinItem[];
+  /** Each load the source answered, with its items. */
+  onLoaded?: (items: JellyfinItem[]) => void;
 }
 
 /**
@@ -37,12 +41,12 @@ interface ItemShelfProps {
  * (poster / square / wide) so nothing letterboxes. Container cards (Series, MusicAlbum...)
  * navigate into their browse screen, playable leaves play (the library grid's dispatch).
  */
-export function ItemShelf({ title, fetch, refreshOnFavoriteChange = false, onItemFocus, hidden = false, claimsFocus = false, onSettled, showAiring = false }: ItemShelfProps) {
+export function ItemShelf({ title, fetch, refreshOnFavoriteChange = false, onItemFocus, hidden = false, claimsFocus = false, onSettled, showAiring = false, initialItems, onLoaded }: ItemShelfProps) {
   const openItem = useOpenShelfItem();
   const onItemLongPress = useItemLongPress();
   const preferences = useLiveTvPreferences();
-  const [items, setItems] = useState<JellyfinItem[]>([]);
-  const shownCount = useRef(0);
+  const [items, setItems] = useState<JellyfinItem[]>(() => initialItems ?? []);
+  const shownCount = useRef(initialItems?.length ?? 0);
 
   // Reload on every screen focus, like the Continue shelf. Only the newest load may write,
   // so a slow earlier response can't land its stale list on top of a fresh one.
@@ -50,12 +54,16 @@ export function ItemShelf({ title, fetch, refreshOnFavoriteChange = false, onIte
     useCallback(() => {
       let cancelled = false;
       let latestLoad = 0;
+      if (shownCount.current > 0) onSettled?.(true);
 
       const load = async () => {
         const loadId = ++latestLoad;
         const result = await fetch();
         if (cancelled || loadId !== latestLoad) return;
-        if (result !== null) shownCount.current = result.length;
+        if (result !== null) {
+          shownCount.current = result.length;
+          onLoaded?.(result);
+        }
         onSettled?.(shownCount.current > 0);
         // null = transient failure, which must not collapse a shelf that was showing items.
         if (result === null) return;
@@ -75,7 +83,7 @@ export function ItemShelf({ title, fetch, refreshOnFavoriteChange = false, onIte
         clearImmediate(interaction);
         unsubscribe?.();
       };
-    }, [fetch, refreshOnFavoriteChange, onSettled]),
+    }, [fetch, refreshOnFavoriteChange, onSettled, onLoaded]),
   );
 
   const renderItem = useCallback(

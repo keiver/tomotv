@@ -58,9 +58,9 @@ export interface UiPreferences {
 export type PhotoFit = "whole" | "fill";
 
 export type HomeLayout = "tomo" | "jellyfin";
-export const HOME_LAYOUTS: readonly HomeLayout[] = ["tomo", "jellyfin"];
+export const HOME_LAYOUTS: readonly HomeLayout[] = ["jellyfin", "tomo"];
 export type HomeFavorites = "together" | "byType" | "hidden";
-export const HOME_FAVORITES: readonly HomeFavorites[] = ["together", "byType", "hidden"];
+export const HOME_FAVORITES: readonly HomeFavorites[] = ["byType", "together", "hidden"];
 
 export type BackgroundMode = "clear" | "accent" | "artwork" | "custom";
 export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear", "custom"];
@@ -104,8 +104,8 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   cardSize: 1,
   cardBadges: { count: true, index: true, live: true },
   photoFit: "whole",
-  homeLayout: "tomo",
-  homeFavorites: "together",
+  homeLayout: "jellyfin",
+  homeFavorites: "byType",
 };
 
 /** Before this document carried autoSkip, the commercial switch lived in the live TV preferences. */

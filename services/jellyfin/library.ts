@@ -563,7 +563,7 @@ export async function fetchFavoriteItems(limit = 20, types?: readonly string[]):
     Recursive: "true",
     Filters: "IsFavorite",
     IncludeItemTypes: (types ?? [...PLAYABLE_ITEM_TYPES, "Series", "MusicAlbum", "BoxSet"]).join(","),
-    Fields: "Path,MediaStreams,Genres,ProductionYear,ParentId,ImageTags,PrimaryImageAspectRatio",
+    Fields: "Path,Genres,ProductionYear,ParentId,ImageTags,PrimaryImageAspectRatio",
     EnableUserData: "true",
     Limit: String(limit),
     SortBy: "DateCreated",

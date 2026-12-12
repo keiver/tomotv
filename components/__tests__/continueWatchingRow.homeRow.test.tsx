@@ -104,6 +104,32 @@ describe("ContinueWatchingRow as a home row", () => {
     leave();
   });
 
+  it("paints the cards it was given at mount and reports them before the list answers", async () => {
+    mockFetchResume.mockReturnValue(new Promise(() => {}));
+    const onSettled = jest.fn();
+    const leave = await show({ nextUp: false, onSettled, initialItems: [{ video: resumable("kept") as never, progressPercent: 0.1 }] });
+    expect(mockShelf).toEqual(["kept"]);
+    expect(onSettled).toHaveBeenLastCalledWith(true);
+    leave();
+  });
+
+  it("swaps the cards it was given for the started downloads when the list cannot be read", async () => {
+    mockFetchResume.mockResolvedValue(null);
+    const onSettled = jest.fn();
+    const onLoaded = jest.fn();
+    const leave = await show({ nextUp: false, onSettled, onLoaded, initialItems: [{ video: resumable("kept") as never, progressPercent: 0.1 }] });
+    expect(onSettled).toHaveBeenLastCalledWith(false);
+    expect(onLoaded).not.toHaveBeenCalled();
+    leave();
+  });
+
+  it("hands the server's list to onLoaded", async () => {
+    const onLoaded = jest.fn();
+    const leave = await show({ nextUp: false, onLoaded });
+    expect(onLoaded).toHaveBeenLastCalledWith([expect.objectContaining({ video: expect.objectContaining({ Id: "film" }) })]);
+    leave();
+  });
+
   it("stays undrawn while hidden, and still reports", async () => {
     const onSettled = jest.fn();
     const leave = await show({ nextUp: false, hidden: true, onSettled });

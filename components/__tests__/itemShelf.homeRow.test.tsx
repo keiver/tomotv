@@ -72,6 +72,39 @@ it("puts the launch focus on its first card only when told to", async () => {
   act(() => claiming.unmount());
 });
 
+it("paints the cards it was given at mount and reports them before its load answers", async () => {
+  const onSettled = jest.fn();
+  const never = () => new Promise<JellyfinItem[] | null>(() => {});
+  const tree = await show({ fetch: never, initialItems: ITEMS, onSettled });
+  expect(mockCards).toHaveLength(2);
+  expect(onSettled).toHaveBeenLastCalledWith(true);
+  act(() => tree.unmount());
+});
+
+it("keeps the cards it was given when its load fails, and drops them when the load answers empty", async () => {
+  const kept = await show({ fetch: failing, initialItems: ITEMS });
+  expect(kept.toJSON()).toBeNull();
+  expect(mockCards.length).toBeGreaterThanOrEqual(2);
+  act(() => kept.unmount());
+
+  const onSettled = jest.fn();
+  const dropped = await show({ fetch: none, initialItems: ITEMS, onSettled });
+  expect(onSettled).toHaveBeenLastCalledWith(false);
+  act(() => dropped.unmount());
+});
+
+it("hands each answered load to onLoaded, and a failed one to nobody", async () => {
+  const onLoaded = jest.fn();
+  const answered = await show({ onLoaded });
+  expect(onLoaded).toHaveBeenCalledWith(ITEMS);
+  act(() => answered.unmount());
+
+  const silent = jest.fn();
+  const failed = await show({ fetch: failing, onLoaded: silent });
+  expect(silent).not.toHaveBeenCalled();
+  act(() => failed.unmount());
+});
+
 it("names the programme on a channel card only when told to", async () => {
   const airing = await show({ showAiring: true });
   expect(mockCards.at(-1)).toMatchObject({ hideAiring: false });

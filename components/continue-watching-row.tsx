@@ -17,7 +17,7 @@ import { t } from "@/services/i18n";
 
 const IS_TV = Platform.isTV;
 
-interface ResumeItem {
+export interface ResumeItem {
   video: JellyfinVideoItem;
   progressPercent: number; // 0–1
   /** A next-up card's rank: when the item before it was finished. Resume cards rank by their own play. */
@@ -93,6 +93,10 @@ interface ContinueWatchingRowProps {
   claimsFocus?: boolean;
   /** Each paint's answer: whether the row holds cards. */
   onSettled?: (hasCards: boolean) => void;
+  /** Cards to paint at mount, ahead of the first load. */
+  initialItems?: ResumeItem[];
+  /** Each paint of the server's list, with its cards. */
+  onLoaded?: (items: ResumeItem[]) => void;
 }
 
 /**
@@ -105,11 +109,11 @@ interface ContinueWatchingRowProps {
  * it played, so finishing an episode used to take the whole series off the row. Next-up
  * cards (services/nextUp.ts) fill that gap, ranked with the resumable ones by last play.
  */
-export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", nextUp = true, hidden = false, claimsFocus = false, onSettled }: ContinueWatchingRowProps) {
+export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", nextUp = true, hidden = false, claimsFocus = false, onSettled, initialItems, onLoaded }: ContinueWatchingRowProps) {
   const router = useRouter();
   const openItem = useOpenShelfItem();
-  const [hasItems, setHasItems] = useState(false);
-  const [items, setItems] = useState<ResumeItem[]>([]);
+  const [hasItems, setHasItems] = useState(() => (initialItems?.length ?? 0) > 0);
+  const [items, setItems] = useState<ResumeItem[]>(() => initialItems ?? []);
   // The next-up tail, held outside state so a reload can rebuild the full list in one pass
   // (resume cards + tail) instead of reading `items` back inside an updater.
   const nextUpRef = useRef<ResumeItem[]>([]);
@@ -117,7 +121,7 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
   const isScreenFocused = useIsFocused();
 
   // The painted list, the card the viewer left through, and the pending focus claim's slot.
-  const itemsRef = useRef<ResumeItem[]>([]);
+  const itemsRef = useRef<ResumeItem[]>(initialItems ?? []);
   const filledByServer = useRef(false);
   const fetchFailed = useRef(false);
   const anchorRef = useRef<FocusAnchor | null>(null);
@@ -165,12 +169,13 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
       setItems(incoming);
       setHasItems(incoming.length > 0);
       onSettled?.(incoming.length > 0);
+      if (filledByServer.current) onLoaded?.(incoming);
       const painted = incoming.map((entry) => ({ id: entry.video.Id, container: containerKey(entry.video) }));
       const { claimIndex: target, keepAnchor } = resolveFocusAnchor(anchorRef.current, painted, settled);
       if (!keepAnchor) anchorRef.current = null;
       if (IS_TV && target !== null) claimCard(target);
     },
-    [claimCard, onSettled],
+    [claimCard, onSettled, onLoaded],
   );
 
   // Reload each time the Library tab regains focus (e.g. after returning from the player),
@@ -188,6 +193,7 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
       // (resume list, then next-up resolution). Only the newest load may write, or a slow
       // earlier one lands its stale list on top of the fresh one.
       let latestLoad = 0;
+      if (itemsRef.current.length > 0) onSettled?.(true);
 
       const load = async (fromFocus: boolean) => {
         const loadId = ++latestLoad;

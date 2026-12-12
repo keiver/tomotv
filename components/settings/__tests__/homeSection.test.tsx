@@ -22,16 +22,16 @@ const chosen = (tree: TestRenderer.ReactTestRenderer) =>
 describe("HomeSection", () => {
   afterEach(() => updateUiPreferences({ homeLayout: DEFAULT_UI_PREFERENCES.homeLayout, homeFavorites: DEFAULT_UI_PREFERENCES.homeFavorites }));
 
-  it("lists the two layouts and the three favorites choices, Minimal and All in one row chosen at first", () => {
+  it("lists the two layouts and the three favorites choices, Jellyfin Home Sections and A row for each type first and chosen at first", () => {
     const tree = render();
     expect(rows(tree).map((row) => row.props.title)).toEqual([
-      t("appearance.homeMinimal"),
       t("appearance.homeJellyfin"),
-      t("appearance.favoritesTogether"),
+      t("appearance.homeMinimal"),
       t("appearance.favoritesByType"),
+      t("appearance.favoritesTogether"),
       t("appearance.favoritesHidden"),
     ]);
-    expect(chosen(tree)).toEqual([t("appearance.homeMinimal"), t("appearance.favoritesTogether")]);
+    expect(chosen(tree)).toEqual([t("appearance.homeJellyfin"), t("appearance.favoritesByType")]);
     act(() => tree.unmount());
   });
 
@@ -39,9 +39,9 @@ describe("HomeSection", () => {
     const tree = render();
     act(() => rows(tree)[1].props.onPress());
     act(() => rows(tree)[4].props.onPress());
-    expect(getUiPreferences().homeLayout).toBe("jellyfin");
+    expect(getUiPreferences().homeLayout).toBe("tomo");
     expect(getUiPreferences().homeFavorites).toBe("hidden");
-    expect(chosen(tree)).toEqual([t("appearance.homeJellyfin"), t("appearance.favoritesHidden")]);
+    expect(chosen(tree)).toEqual([t("appearance.homeMinimal"), t("appearance.favoritesHidden")]);
     act(() => tree.unmount());
   });
 });

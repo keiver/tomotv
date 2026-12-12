@@ -21,16 +21,18 @@ export interface HomeSetup {
   latestExcludes: string[];
 }
 
-export async function fetchHomeSetup(): Promise<HomeSetup> {
+/** A read that fails answers `known`'s part, the setup last read from this account, else Jellyfin's default. */
+export async function fetchHomeSetup(known?: HomeSetup): Promise<HomeSetup> {
   const config = await getConfig();
-  if (!config.server || !config.apiKey || !config.userId) return { sections: [...DEFAULT_HOME_SECTIONS], latestExcludes: [] };
+  const fallback = known ?? { sections: [...DEFAULT_HOME_SECTIONS], latestExcludes: [] };
+  if (!config.server || !config.apiKey || !config.userId) return fallback;
   const account = `${config.server}:${config.userId}`;
   const headers = { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) };
 
   const sections = cachedRequest(`homeSections:${account}`, async () => parseHomeSections((await getDisplayPreferences(SETTINGS_ID, SETTINGS_CLIENT)).CustomPrefs), CACHE.DEFAULT_TTL_MS).catch(
     (error) => {
       logger.warn("Home sections read failed", error, { service: "JellyfinAPI" });
-      return [...DEFAULT_HOME_SECTIONS];
+      return fallback.sections;
     },
   );
   const latestExcludes = cachedRequest(
@@ -45,7 +47,7 @@ export async function fetchHomeSetup(): Promise<HomeSetup> {
     CACHE.DEFAULT_TTL_MS,
   ).catch((error) => {
     logger.warn("Latest excludes read failed", error, { service: "JellyfinAPI" });
-    return [] as string[];
+    return fallback.latestExcludes;
   });
 
   return { sections: await sections, latestExcludes: await latestExcludes };
@@ -59,7 +61,7 @@ export async function fetchNextUpItems(limit = 24): Promise<JellyfinItem[] | nul
   const query = new URLSearchParams({
     userId: config.userId,
     Limit: String(limit),
-    Fields: "Path,MediaStreams,ImageTags,PrimaryImageAspectRatio,ParentId",
+    Fields: "Path,ImageTags,PrimaryImageAspectRatio,ParentId",
     EnableUserData: "true",
     EnableTotalRecordCount: "false",
     EnableResumable: "false",

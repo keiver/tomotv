@@ -937,7 +937,7 @@ export async function fetchLatestItems(limit = 20, parentId?: string): Promise<J
     ...(parentId ? { ParentId: parentId } : {}),
     Limit: String(limit),
     // ParentId is Fields-gated; the shelf's binge queue builds from SeriesId ?? ParentId.
-    Fields: "Path,MediaStreams,Genres,ProductionYear,ParentId,ImageTags,PrimaryImageAspectRatio,RecursiveItemCount",
+    Fields: "Path,Genres,ProductionYear,ParentId,ImageTags,PrimaryImageAspectRatio,RecursiveItemCount",
     EnableUserData: "true",
   });
 
