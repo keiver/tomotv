@@ -3000,8 +3000,8 @@ extension RemuxSession {
                 // The origin's own read is leased and judged as the first open's is.
                 let leased = inputUrl == config.inputUrl ? lease : nil
                 if leased != nil { originRead.install(on: fresh) }
-                // An input first opened untrimmed reopens untrimmed: a trimmed one numbers its streams differently.
-                let held = heldTrimmedSource()
+                // An input reopens the way it first opened: a trimmed master numbers its streams differently, and the feed keeps a media playlist it reads.
+                let held = heldTrimmedSource() ?? heldFeedSource()
                 let url = inputUrl == config.inputUrl && held != nil ? trimmedLiveSource(config.inputUrl, headers: config.httpHeaders) ?? held ?? inputUrl : inputUrl
                 var options = inputOpenOptions(headers: inputHeaders, reconnects: lease.map { !LiveConnectionBroker.shared.sharesUnknownOrigin($0) } ?? true)
                 var opening: UnsafeMutablePointer<AVFormatContext>? = fresh

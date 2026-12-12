@@ -1,7 +1,7 @@
 import Foundation
 
 extension RemuxSession {
-    /// The loopback URL of a live HLS master cut to its top variant and renditions, or nil to open the input as
+    /// The loopback URL of a live HLS master cut to its top variant and renditions (or of the feed's copy of a media playlist), or nil to open the input as
     /// given. The first read checks the master for DRM, and the variant beside the open; either fails the session.
     func trimmedLiveSource(_ urlString: String, headers: [String: String]) -> String? {
         // A request to a raw stream is one more connection the provider counts beside the open.
@@ -16,8 +16,17 @@ extension RemuxSession {
             fail("channel is DRM protected (\(system))")
             return nil
         }
-        guard text.contains("#EXT-X-STREAM-INF"),
-              let trimmed = LiveVariantPicker.trimmedMaster(text, base: (finalURL ?? url).absoluteString, audioLanguage: config.liveAudioLanguage),
+        guard text.contains("#EXT-X-STREAM-INF") else {
+            // A media playlist opened directly: the feed reads it when its first read names a discontinuity it can absorb.
+            guard firstRead, liveFeed() != nil || LiveHlsFeed.needsRestamp(text, playlist: LiveMediaPlaylist.parse(text, base: finalURL ?? url)) else { return nil }
+            stateLock.lock()
+            let feed = liveHlsFeed ?? LiveHlsFeed(headers: headers)
+            liveHlsFeed = feed
+            stateLock.unlock()
+            feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: url)
+            return "\(base)/\(LiveHlsFeed.videoId).m3u8"
+        }
+        guard let trimmed = LiveVariantPicker.trimmedMaster(text, base: (finalURL ?? url).absoluteString, audioLanguage: config.liveAudioLanguage),
               let variant = trimmed.split(separator: "\n").last.flatMap({ URL(string: String($0)) }) else { return nil }
         // Subtitle renditions stay out of what FFmpeg opens; the engine reads them itself.
         let subtitles = trimmed.split(separator: "\n").map(String.init).filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=SUBTITLES") }
@@ -228,7 +237,7 @@ extension RemuxSession {
         return ticks / 90_000 - local
     }
 
-    /// The session's live HLS client, nil unless the channel is live and served from a master playlist.
+    /// The session's live HLS client, nil unless the channel is live and its master, or its media playlist, is read through it.
     func liveFeed() -> LiveHlsFeed? {
         stateLock.lock()
         defer { stateLock.unlock() }
@@ -266,6 +275,13 @@ extension RemuxSession {
         defer { stateLock.unlock() }
         guard sourcePlaylist != nil, let base = loopbackBase else { return nil }
         return "\(base)/source.m3u8"
+    }
+
+    func heldFeedSource() -> String? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard sourcePlaylist == nil, liveHlsFeed != nil, let base = loopbackBase else { return nil }
+        return "\(base)/\(LiveHlsFeed.videoId).m3u8"
     }
 
     func sourcePlaylistResponse() -> LocalHTTPResponse {
