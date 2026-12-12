@@ -12,6 +12,9 @@ describe("uiPreferences", () => {
       serverTranscoding: "fileOnly",
       cardTheme: { id: "gold", name: "", accent: "#FFC312" },
       background: "artwork",
+      customBackground: null,
+      customBackgroundSource: null,
+      customBackgroundBlur: 0,
       showLyrics: true,
       findLyrics: true,
       listenForLyrics: true,
@@ -20,10 +23,19 @@ describe("uiPreferences", () => {
       saveSubtitles: true,
       autoSkip: { intro: false, recap: false, preview: false, commercial: true },
       cardSize: 1,
+      cardBadges: { count: true, index: true, live: true },
       photoFit: "whole",
+      homeLayout: "tomo",
+      homeFavorites: "together",
     });
     expect(getUiPreferences().devicePosters).toBe(true);
     expect(getUiPreferences().serverTranscoding).toBe("fileOnly");
+  });
+
+  it("reads the home layout and the favorites choice, and falls back on Tomo's rows and one favorites row otherwise", () => {
+    expect(parseUiPreferences(JSON.stringify({ homeLayout: "jellyfin", homeFavorites: "byType" }))).toEqual({ ...DEFAULT_UI_PREFERENCES, homeLayout: "jellyfin", homeFavorites: "byType" });
+    expect(parseUiPreferences(JSON.stringify({ homeFavorites: "hidden" })).homeFavorites).toBe("hidden");
+    expect(parseUiPreferences(JSON.stringify({ homeLayout: "web", homeFavorites: 3 }))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
   it("reads a version 1 document's When needed as Only for unsupported files, and keeps every other level and every version 2 choice", () => {
@@ -41,6 +53,43 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ cardSize: 0.5 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardSize: 9 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ cardSize: "1.5" }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads the picture canvas and its file name, and drops a name that is not a plain JPEG file name", () => {
+    expect(parseUiPreferences(JSON.stringify({ background: "custom", customBackground: "1700000000000.jpg" }))).toEqual({
+      ...DEFAULT_UI_PREFERENCES,
+      background: "custom",
+      customBackground: "1700000000000.jpg",
+    });
+    expect(parseUiPreferences(JSON.stringify({ customBackground: "../secret.jpg" }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackground: "picture.png" }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackground: 7 }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads where the server holds the picture, and drops one with a part that is missing or not safe in a URL", () => {
+    const source = { itemId: "m1", type: "Backdrop", index: 2, tag: "b1" };
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, name: "Film" } }))).toEqual({ ...DEFAULT_UI_PREFERENCES, customBackgroundSource: source });
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, itemId: "m1/../x" } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, tag: "b1&x=1" } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, type: "Logo" } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: { ...source, index: -1 } }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundSource: "m1" }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads the picture's blur as one of its four strengths, and falls back on sharp otherwise", () => {
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: 3 }))).toEqual({ ...DEFAULT_UI_PREFERENCES, customBackgroundBlur: 3 });
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: 4 }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: 1.5 }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ customBackgroundBlur: "2" }))).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("reads the card badges kind by kind, each on unless stored off, and an earlier document's single switch as all three", () => {
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: { index: false } })).cardBadges).toEqual({ count: true, index: false, live: true });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: { count: "no", live: false } })).cardBadges).toEqual({ count: true, index: true, live: false });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: false })).cardBadges).toEqual({ count: false, index: false, live: false });
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: true }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({ cardBadges: "no" }))).toEqual(DEFAULT_UI_PREFERENCES);
+    expect(parseUiPreferences(JSON.stringify({}))).toEqual(DEFAULT_UI_PREFERENCES);
   });
 
   it("reads how a photo rests as whole or fill, and falls back on whole otherwise", () => {

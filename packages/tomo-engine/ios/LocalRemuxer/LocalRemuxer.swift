@@ -315,6 +315,7 @@ class LocalRemuxer: RCTEventEmitter {
             track.codecs = raw["codecs"] as? String ?? ""
             track.bandwidth = raw["bandwidth"] as? Int ?? 0
             track.identity = raw["identity"] as? String ?? ""
+            track.isDefault = raw["isDefault"] as? Bool ?? false
             track.source = SourcePosition(raw["source"])
             guard raw["source"] == nil || track.source != nil else { return nil }
             return track

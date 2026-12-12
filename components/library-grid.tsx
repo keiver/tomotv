@@ -15,8 +15,10 @@ import { GRID, gridEdgePadding, itemSlotRatio, itemSlotShape, liveRowHeight, slo
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useLiveFrameViewport } from "@/hooks/useLiveFrameViewport";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { clearLiveFrameFocus, setLiveFrameFocus } from "@/services/liveFrames";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
 import { isFolder, signOut } from "@/services/jellyfinApi";
 import { FolderStackEntry, JellyfinItem } from "@/types/jellyfin";
@@ -27,7 +29,7 @@ import { cardResumeProgress } from "@/utils/resumeProgress";
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { findNodeHandle, FlatList, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { findNodeHandle, FlatList, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "@/services/i18n";
 
@@ -44,7 +46,7 @@ const CENTER_PAD = 40;
  * Fabric but is still the only way to target a specific view for nextFocus* in react-native-tvos.
  * Mirrors the helper in app/(tabs)/search.tsx.
  */
-function getNativeHandle(node: View | null): number | undefined {
+function getNativeHandle(node: ViewInstance | null): number | undefined {
   if (!node || !Platform.isTV) return undefined;
   const handle = findNodeHandle(node);
   return handle ?? undefined;
@@ -208,16 +210,16 @@ export function LibraryGrid({
   // only on the top row being the row that asks for it, which is the row the bar is next to.
   const [filtersButtonHandle, setFiltersButtonHandle] = useState<number | undefined>(undefined);
   // The node itself too: the focus recovery's fallback target when no card is mounted.
-  const filtersNodeRef = useRef<View | null>(null);
-  const handleFiltersButtonRef = useCallback((node: View | null) => {
+  const filtersNodeRef = useRef<ViewInstance | null>(null);
+  const handleFiltersButtonRef = useCallback((node: ViewInstance | null) => {
     filtersNodeRef.current = node;
     setFiltersButtonHandle(getNativeHandle(node));
   }, []);
 
   // Native node of the card the post-load focus handoff targets (TV folder variant only): the
   // first card, or `focusItemId`'s card once that item has loaded.
-  const focusCellRef = useRef<View | null>(null);
-  const handleFocusCellRef = useCallback((node: View | null) => {
+  const focusCellRef = useRef<ViewInstance | null>(null);
+  const handleFocusCellRef = useCallback((node: ViewInstance | null) => {
     focusCellRef.current = node;
   }, []);
   // Last card's native node, so the cards stranded above a PARTIAL last row have a Down target.
@@ -225,10 +227,10 @@ export function LibraryGrid({
   // card with empty space beneath it dead-ends; UICollectionView solves this for Apple's own grids,
   // a FlatList has to name the target itself. Same deterministic-handle approach as nextFocusUp.
   const [lastCardHandle, setLastCardHandle] = useState<number | undefined>(undefined);
-  const handleLastCellRef = useCallback((node: View | null) => setLastCardHandle(getNativeHandle(node)), []);
+  const handleLastCellRef = useCallback((node: ViewInstance | null) => setLastCardHandle(getNativeHandle(node)), []);
   // A card can be both the focus target and the last card; each role needs its own node.
   const handleFocusAndLastCellRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       focusCellRef.current = node;
       handleLastCellRef(node);
     },
@@ -282,7 +284,8 @@ export function LibraryGrid({
   // there, and padding the list by 210px created a phantom band of scrollable space below the last
   // row, which the focus engine then scrolled to reveal.
   const topClearance = topClearanceProp ?? (IS_TV ? 40 + insets.top : IS_PAD ? 28 : 16);
-  const bottomClearance = IS_TV ? 40 + insets.bottom : 20;
+  const miniPlayerInset = useMiniPlayerInset();
+  const bottomClearance = IS_TV ? 40 + insets.bottom : miniPlayerPadding(20, miniPlayerInset);
   // Edge padding subsumes the safe-area inset instead of stacking on top of it, so cards fill the
   // safe area (see gridEdgePadding). The home shelves derive their card widths the same way,
   // which is what keeps every screen on identical column boundaries.
@@ -869,7 +872,7 @@ export function LibraryGrid({
       ) : null}
       {leadContent}
     </View>
-  ) : null;
+  ) : undefined;
 
   const grid = (
     <CardZoomPinch>
@@ -983,20 +986,20 @@ const styles = StyleSheet.create({
     marginTop: 16,
     fontSize: 24,
     fontWeight: "700",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   errorText: {
     marginTop: 18,
     fontSize: 17,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
     lineHeight: 24,
   },
   emptyText: {
     marginTop: 16,
     fontSize: 20,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   footerLoading: {

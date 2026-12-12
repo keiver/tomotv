@@ -6,7 +6,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import React, { forwardRef, useEffect, useRef, useState } from "react";
-import { ActivityIndicator, Platform, StyleSheet, TextInput, View } from "react-native";
+import { ActivityIndicator, Platform, StyleSheet, View, type TextInputInstance, type ViewInstance } from "react-native";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 import { t } from "@/services/i18n";
 
@@ -17,7 +17,7 @@ const IS_TV = Platform.isTV;
 interface AddServerRowProps {
   serverUrl: string;
   setServerUrl: (v: string) => void;
-  serverUrlRef: React.RefObject<TextInput | null>;
+  serverUrlRef: React.RefObject<TextInputInstance | null>;
   isValidating: boolean;
   /** Resolve the typed address and advance the login flow. */
   onConnect: () => void;
@@ -54,7 +54,7 @@ interface AddServerRowProps {
  * an onLayout from a subtree that is hidden until the animation starts, so the
  * measurement never arrived and the CTA did nothing at all.
  */
-export const AddServerRow = forwardRef<View, AddServerRowProps>(function AddServerRow(
+export const AddServerRow = forwardRef<ViewInstance, AddServerRowProps>(function AddServerRow(
   { serverUrl, setServerUrl, serverUrlRef, isValidating, onConnect, onReveal, disabled = false, flushRight = false, onFocus, onBlur }: AddServerRowProps,
   ref,
 ) {

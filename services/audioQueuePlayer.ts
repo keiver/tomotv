@@ -155,7 +155,7 @@ export function subscribeToEvents(handlers: AudioQueueEventHandlers): () => void
   if (!isAudioQueuePlayerAvailable()) {
     return () => {};
   }
-  const emitter = new NativeEventEmitter(AudioQueuePlayer);
+  const emitter = new NativeEventEmitter<{ [E in keyof AudioQueueEventHandlers]: Parameters<AudioQueueEventHandlers[E]> }>(AudioQueuePlayer);
   const subscriptions = [
     emitter.addListener("onTrackChanged", handlers.onTrackChanged),
     emitter.addListener("onProgress", handlers.onProgress),

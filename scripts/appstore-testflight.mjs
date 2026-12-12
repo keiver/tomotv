@@ -10,7 +10,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readMetadata } from "./appstore/metadata.mjs";
+import { readListing } from "./appstore/listing.mjs";
 import { selectedPlatforms } from "./appstore/platforms.mjs";
 import { setWhatToTest, submitForExternalTesting } from "./appstore/testflight.mjs";
 
@@ -39,7 +39,7 @@ async function main() {
     group = groups.data.find((g) => g.attributes.name === EXTERNAL_GROUP && !g.attributes.isInternalGroup);
     if (!group) fail(`No external TestFlight group named ${EXTERNAL_GROUP}`);
   }
-  const english = readMetadata(ROOT, version)["en-US"] ?? {};
+  const english = readListing(ROOT, version)["en-US"] ?? {};
 
   const platformArg = process.argv.indexOf("--platform");
   for (const platform of selectedPlatforms(platformArg > 0 ? process.argv[platformArg + 1] : null)) {

@@ -5,7 +5,7 @@ import { ShowAllChannels } from "@/components/live-tv/show-all-channels";
 import { SfSymbolIcon } from "@/components/sf-symbol-icon";
 import { HeaderSearchReveal } from "@/components/header-search-reveal";
 import { COLORS } from "@/constants/colors";
-import { useLoadingActions } from "@/contexts/LoadingContext";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
 import { useLiveTvSearchRefresh } from "@/hooks/useLiveTvSearchRefresh";
@@ -35,7 +35,6 @@ const MIN_QUERY = 2;
 export default function ChannelsScreen() {
   const router = useRouter();
   const { accent } = useCardPalette();
-  const { showGlobalLoader } = useLoadingActions();
   const preferences = useLiveTvPreferences();
   useChannelFavoritesSync();
   const { wall, isLoading, isLoadingMore, hasMore, error, loadMore, retry } = useChannelWall(preferences);
@@ -78,10 +77,9 @@ export default function ChannelsScreen() {
 
   const tune = useCallback(
     (channel: JellyfinItem) => {
-      showGlobalLoader();
       router.push({ pathname: "/player", params: { videoId: channel.Id, videoName: channel.Name, live: "1" } });
     },
-    [router, showGlobalLoader],
+    [router],
   );
   // A search result follows the guide's rule: a channel or airing programme tunes, a later one opens its panel.
   const openResult = useOpenShelfItem();
@@ -215,12 +213,12 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   emptyText: {
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     fontSize: IS_TV ? 24 : 18,
     textAlign: "center",
   },
   hintText: {
-    color: COLORS.TEXT_TERTIARY,
+    ...BACKDROP_HEADING_TEXT,
     fontSize: IS_TV ? 20 : 15,
     textAlign: "center",
   },

@@ -40,6 +40,16 @@ export function getChapterImageUrl(itemId: string, chapterIndex: number, imageTa
   return `${getCachedConfig().server}/Items/${itemId}/Images/Chapter/${chapterIndex}?ApiKey=${getCachedConfig().apiKey}&maxWidth=${maxWidth}&quality=90&tag=${imageTag}`;
 }
 
+export type ItemImageType = "Primary" | "Backdrop" | "Thumb";
+
+/** One of an item's own pictures as a JPEG. `index` counts within the type: an item has several Backdrops. */
+export function getItemImageUrl(itemId: string, type: ItemImageType, index: number, imageTag: string, maxWidth: number): string {
+  if (!getCachedConfig().server || !getCachedConfig().apiKey) {
+    return "";
+  }
+  return `${getCachedConfig().server}/Items/${itemId}/Images/${type}/${index}?ApiKey=${getCachedConfig().apiKey}&maxWidth=${maxWidth}&quality=90&format=Jpg&tag=${imageTag}`;
+}
+
 /**
  * Get a full-screen image URL for a Photo item (the Primary image IS the photo)
  * Width is capped at 4K so multi-megapixel originals don't stall the Apple TV

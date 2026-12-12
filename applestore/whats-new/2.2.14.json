@@ -1,0 +1,190 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.14",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- Who's watching: the app opens on your saved accounts, with a Demo face when there are none",
+        "- Try Tomo TV's own demo library: space clips, music, books, photos and shows, free to use",
+        "- Skip intros, recaps, previews and commercials automatically, each one your choice",
+        "- Find and download subtitles from a video's info panel, on Apple TV right in the player",
+        "- Shift subtitle timing in half-second steps, or match the subtitles to the audio",
+        "- Sort any library by name, date added, release date, rating, runtime and more; your sort and filters are saved per library and follow your account",
+        "- Hide or rename a live channel from its info panel",
+        "- Lose the connection and Tomo says so and opens your Downloads",
+        "- Book reader: tap the edge of the page to turn it",
+        "- Pinch to make cards bigger or smaller",
+        "- Pick a card size under Appearance; Tomo remembers it",
+        "- Resuming a big 4K film no longer reads the whole file first",
+        "- Live TV: a channel held by a recording plays again as soon as the recording ends"
+      ],
+      "macOS": [
+        "- Who's watching: the app opens on your saved accounts, with a Demo face when there are none",
+        "- Try Tomo TV's own demo library: space clips, music, books, photos and shows, free to use",
+        "- Skip intros, recaps, previews and commercials automatically, each one your choice",
+        "- Find and download subtitles from a video's info panel, on Apple TV right in the player",
+        "- Shift subtitle timing in half-second steps, or match the subtitles to the audio",
+        "- Sort any library by name, date added, release date, rating, runtime and more; your sort and filters are saved per library and follow your account",
+        "- Hide or rename a live channel from its info panel",
+        "- Lose the connection and Tomo says so and opens your Downloads",
+        "- Book reader: tap the edge of the page to turn it",
+        "- On Mac the arrow keys turn pages in books and photos",
+        "- Pinch, or press Command-plus and Command-minus, to make cards bigger or smaller",
+        "- Pick a card size under Appearance; Tomo remembers it",
+        "- Resuming a big 4K film no longer reads the whole file first",
+        "- Live TV: a channel held by a recording plays again as soon as the recording ends"
+      ],
+      "tvOS": [
+        "- Who's watching: the app opens on your saved accounts, with a Demo face when there are none",
+        "- Try Tomo TV's own demo library: space clips, music, books, photos and shows, free to use",
+        "- Skip intros, recaps, previews and commercials automatically, each one your choice",
+        "- Find and download subtitles from a video's info panel, on Apple TV right in the player",
+        "- Shift subtitle timing in half-second steps, or match the subtitles to the audio",
+        "- Sort any library by name, date added, release date, rating, runtime and more; your sort and filters are saved per library and follow your account",
+        "- Hide or rename a live channel from its info panel",
+        "- Apple TV shows a skip button only for what you don't skip automatically",
+        "- Pick a card size under Appearance; Tomo remembers it",
+        "- Resuming a big 4K film no longer reads the whole file first",
+        "- Live TV: a channel held by a recording plays again as soon as the recording ends"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- Wer schaut?: die App startet mit deinen gespeicherten Konten, und mit einem Demo-Gesicht, wenn es noch keine gibt",
+        "- Probiere Tomo TVs eigene Demo-Bibliothek aus: Weltraumclips, Musik, Bücher, Fotos und Serien, frei nutzbar",
+        "- Intros, Rückblicke, Vorschauen und Werbung automatisch überspringen, jedes nach deiner Wahl",
+        "- Untertitel im Infobereich eines Videos suchen und laden, auf Apple TV direkt im Player",
+        "- Untertitel in halben Sekunden verschieben oder an die Tonspur anpassen",
+        "- Sortiere jede Bibliothek nach Name, Hinzugefügt, Erscheinungsdatum, Bewertung, Laufzeit und mehr; Sortierung und Filter bleiben pro Bibliothek gespeichert und folgen deinem Konto",
+        "- Blende einen Live-Kanal aus oder benenne ihn um, direkt in seinen Infos",
+        "- Fällt die Verbindung weg, sagt Tomo Bescheid und öffnet deine Downloads",
+        "- Lesen: tippe auf den Rand der Seite, um umzublättern",
+        "- Karten per Fingerzoom vergrößern oder verkleinern",
+        "- Wähle unter Darstellung eine Kartengröße; Tomo merkt sie sich",
+        "- Ein großer 4K-Film setzt fort, ohne vorher die ganze Datei zu lesen",
+        "- Live-TV: ein Kanal, den eine Aufnahme belegt, läuft wieder, sobald die Aufnahme endet"
+      ],
+      "macOS": [
+        "- Wer schaut?: die App startet mit deinen gespeicherten Konten, und mit einem Demo-Gesicht, wenn es noch keine gibt",
+        "- Probiere Tomo TVs eigene Demo-Bibliothek aus: Weltraumclips, Musik, Bücher, Fotos und Serien, frei nutzbar",
+        "- Intros, Rückblicke, Vorschauen und Werbung automatisch überspringen, jedes nach deiner Wahl",
+        "- Untertitel im Infobereich eines Videos suchen und laden, auf Apple TV direkt im Player",
+        "- Untertitel in halben Sekunden verschieben oder an die Tonspur anpassen",
+        "- Sortiere jede Bibliothek nach Name, Hinzugefügt, Erscheinungsdatum, Bewertung, Laufzeit und mehr; Sortierung und Filter bleiben pro Bibliothek gespeichert und folgen deinem Konto",
+        "- Blende einen Live-Kanal aus oder benenne ihn um, direkt in seinen Infos",
+        "- Fällt die Verbindung weg, sagt Tomo Bescheid und öffnet deine Downloads",
+        "- Lesen: tippe auf den Rand der Seite, um umzublättern",
+        "- Auf dem Mac blättern die Pfeiltasten durch Bücher und Fotos",
+        "- Karten per Fingerzoom oder mit Befehl-Plus und Befehl-Minus vergrößern oder verkleinern",
+        "- Wähle unter Darstellung eine Kartengröße; Tomo merkt sie sich",
+        "- Ein großer 4K-Film setzt fort, ohne vorher die ganze Datei zu lesen",
+        "- Live-TV: ein Kanal, den eine Aufnahme belegt, läuft wieder, sobald die Aufnahme endet"
+      ],
+      "tvOS": [
+        "- Wer schaut?: die App startet mit deinen gespeicherten Konten, und mit einem Demo-Gesicht, wenn es noch keine gibt",
+        "- Probiere Tomo TVs eigene Demo-Bibliothek aus: Weltraumclips, Musik, Bücher, Fotos und Serien, frei nutzbar",
+        "- Intros, Rückblicke, Vorschauen und Werbung automatisch überspringen, jedes nach deiner Wahl",
+        "- Untertitel im Infobereich eines Videos suchen und laden, auf Apple TV direkt im Player",
+        "- Untertitel in halben Sekunden verschieben oder an die Tonspur anpassen",
+        "- Sortiere jede Bibliothek nach Name, Hinzugefügt, Erscheinungsdatum, Bewertung, Laufzeit und mehr; Sortierung und Filter bleiben pro Bibliothek gespeichert und folgen deinem Konto",
+        "- Blende einen Live-Kanal aus oder benenne ihn um, direkt in seinen Infos",
+        "- Apple TV zeigt eine Überspringen-Taste nur für das, was du nicht automatisch überspringst",
+        "- Wähle unter Darstellung eine Kartengröße; Tomo merkt sie sich",
+        "- Ein großer 4K-Film setzt fort, ohne vorher die ganze Datei zu lesen",
+        "- Live-TV: ein Kanal, den eine Aufnahme belegt, läuft wieder, sobald die Aufnahme endet"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- Qui regarde ? : l'app s'ouvre sur vos comptes enregistrés, avec un visage Démo quand il n'y en a aucun",
+        "- Essayez la médiathèque de démo de Tomo TV : clips spatiaux, musique, livres, photos et séries, libres d'usage",
+        "- Passez automatiquement les intros, résumés, aperçus et publicités, chacun selon votre choix",
+        "- Cherchez et téléchargez des sous-titres depuis le panneau d'informations d'une vidéo, sur Apple TV directement dans le lecteur",
+        "- Décalez les sous-titres par demi-seconde, ou calez-les sur la bande-son",
+        "- Triez chaque médiathèque par nom, date d'ajout, date de sortie, note, durée et plus ; le tri et les filtres sont gardés par médiathèque et suivent votre compte",
+        "- Masquez ou renommez une chaîne en direct depuis ses infos",
+        "- Sans connexion, Tomo vous le dit et ouvre vos Téléchargements",
+        "- Lecture : touchez le bord de la page pour la tourner",
+        "- Pincez pour agrandir ou réduire les cartes",
+        "- Choisissez une taille de cartes dans Apparence ; Tomo s'en souvient",
+        "- Un grand film 4K reprend sans relire tout le fichier d'abord",
+        "- TV en direct : une chaîne retenue par un enregistrement se relance dès que l'enregistrement se termine"
+      ],
+      "macOS": [
+        "- Qui regarde ? : l'app s'ouvre sur vos comptes enregistrés, avec un visage Démo quand il n'y en a aucun",
+        "- Essayez la médiathèque de démo de Tomo TV : clips spatiaux, musique, livres, photos et séries, libres d'usage",
+        "- Passez automatiquement les intros, résumés, aperçus et publicités, chacun selon votre choix",
+        "- Cherchez et téléchargez des sous-titres depuis le panneau d'informations d'une vidéo, sur Apple TV directement dans le lecteur",
+        "- Décalez les sous-titres par demi-seconde, ou calez-les sur la bande-son",
+        "- Triez chaque médiathèque par nom, date d'ajout, date de sortie, note, durée et plus ; le tri et les filtres sont gardés par médiathèque et suivent votre compte",
+        "- Masquez ou renommez une chaîne en direct depuis ses infos",
+        "- Sans connexion, Tomo vous le dit et ouvre vos Téléchargements",
+        "- Lecture : touchez le bord de la page pour la tourner",
+        "- Sur Mac, les flèches tournent les pages des livres et des photos",
+        "- Pincez, ou appuyez sur Commande-plus et Commande-moins, pour agrandir ou réduire les cartes",
+        "- Choisissez une taille de cartes dans Apparence ; Tomo s'en souvient",
+        "- Un grand film 4K reprend sans relire tout le fichier d'abord",
+        "- TV en direct : une chaîne retenue par un enregistrement se relance dès que l'enregistrement se termine"
+      ],
+      "tvOS": [
+        "- Qui regarde ? : l'app s'ouvre sur vos comptes enregistrés, avec un visage Démo quand il n'y en a aucun",
+        "- Essayez la médiathèque de démo de Tomo TV : clips spatiaux, musique, livres, photos et séries, libres d'usage",
+        "- Passez automatiquement les intros, résumés, aperçus et publicités, chacun selon votre choix",
+        "- Cherchez et téléchargez des sous-titres depuis le panneau d'informations d'une vidéo, sur Apple TV directement dans le lecteur",
+        "- Décalez les sous-titres par demi-seconde, ou calez-les sur la bande-son",
+        "- Triez chaque médiathèque par nom, date d'ajout, date de sortie, note, durée et plus ; le tri et les filtres sont gardés par médiathèque et suivent votre compte",
+        "- Masquez ou renommez une chaîne en direct depuis ses infos",
+        "- Apple TV n'affiche un bouton Passer que pour ce que vous ne passez pas automatiquement",
+        "- Choisissez une taille de cartes dans Apparence ; Tomo s'en souvient",
+        "- Un grand film 4K reprend sans relire tout le fichier d'abord",
+        "- TV en direct : une chaîne retenue par un enregistrement se relance dès que l'enregistrement se termine"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- ¿Quién está viendo?: la app se abre con tus cuentas guardadas, y con una cara Demo cuando no hay ninguna",
+        "- Prueba la biblioteca de demostración de Tomo TV: clips del espacio, música, libros, fotos y series, de uso libre",
+        "- Salta intros, resúmenes, avances y comerciales automáticamente, cada uno a tu elección",
+        "- Busca y descarga subtítulos desde el panel de información, en el Apple TV directamente en el reproductor",
+        "- Desplaza los subtítulos de medio en medio segundo, o ajústalos al audio",
+        "- Ordena cualquier biblioteca por nombre, fecha de adición, fecha de estreno, valoración, duración y más; el orden y los filtros se guardan por biblioteca y siguen a tu cuenta",
+        "- Oculta o renombra un canal en vivo desde su información",
+        "- Sin conexión, Tomo te lo dice y abre tus Descargas",
+        "- Lectura: toca el borde de la página para pasarla",
+        "- Pellizca para agrandar o reducir las tarjetas",
+        "- Elige un tamaño de tarjetas en Apariencia; Tomo lo recuerda",
+        "- Una película 4K grande se reanuda sin leer antes todo el archivo",
+        "- TV en vivo: un canal retenido por una grabación vuelve a reproducirse en cuanto termina la grabación"
+      ],
+      "macOS": [
+        "- ¿Quién está viendo?: la app se abre con tus cuentas guardadas, y con una cara Demo cuando no hay ninguna",
+        "- Prueba la biblioteca de demostración de Tomo TV: clips del espacio, música, libros, fotos y series, de uso libre",
+        "- Salta intros, resúmenes, avances y comerciales automáticamente, cada uno a tu elección",
+        "- Busca y descarga subtítulos desde el panel de información, en el Apple TV directamente en el reproductor",
+        "- Desplaza los subtítulos de medio en medio segundo, o ajústalos al audio",
+        "- Ordena cualquier biblioteca por nombre, fecha de adición, fecha de estreno, valoración, duración y más; el orden y los filtros se guardan por biblioteca y siguen a tu cuenta",
+        "- Oculta o renombra un canal en vivo desde su información",
+        "- Sin conexión, Tomo te lo dice y abre tus Descargas",
+        "- Lectura: toca el borde de la página para pasarla",
+        "- En el Mac, las flechas pasan las páginas de libros y fotos",
+        "- Pellizca, o pulsa Comando-más y Comando-menos, para agrandar o reducir las tarjetas",
+        "- Elige un tamaño de tarjetas en Apariencia; Tomo lo recuerda",
+        "- Una película 4K grande se reanuda sin leer antes todo el archivo",
+        "- TV en vivo: un canal retenido por una grabación vuelve a reproducirse en cuanto termina la grabación"
+      ],
+      "tvOS": [
+        "- ¿Quién está viendo?: la app se abre con tus cuentas guardadas, y con una cara Demo cuando no hay ninguna",
+        "- Prueba la biblioteca de demostración de Tomo TV: clips del espacio, música, libros, fotos y series, de uso libre",
+        "- Salta intros, resúmenes, avances y comerciales automáticamente, cada uno a tu elección",
+        "- Busca y descarga subtítulos desde el panel de información, en el Apple TV directamente en el reproductor",
+        "- Desplaza los subtítulos de medio en medio segundo, o ajústalos al audio",
+        "- Ordena cualquier biblioteca por nombre, fecha de adición, fecha de estreno, valoración, duración y más; el orden y los filtros se guardan por biblioteca y siguen a tu cuenta",
+        "- Oculta o renombra un canal en vivo desde su información",
+        "- Apple TV muestra un botón de saltar solo para lo que no saltas automáticamente",
+        "- Elige un tamaño de tarjetas en Apariencia; Tomo lo recuerda",
+        "- Una película 4K grande se reanuda sin leer antes todo el archivo",
+        "- TV en vivo: un canal retenido por una grabación vuelve a reproducirse en cuanto termina la grabación"
+      ]
+    }
+  }
+}

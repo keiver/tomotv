@@ -1,15 +1,3 @@
-// Polyfill structuredClone for older Node versions
-// Standard Web API - proper polyfill pattern
-if (typeof global.structuredClone === "undefined") {
-  global.structuredClone = (obj) => JSON.parse(JSON.stringify(obj));
-}
-
-// WORKAROUND: Mock Expo's winter runtime globals for Jest
-// Expo 54+ uses a "winter" module system that requires these globals
-// This is a temporary hack until Expo provides official Jest support
-// See: https://github.com/expo/expo/tree/main/packages/expo/src/winter
-global.__ExpoImportMetaRegistry = {};
-
 // Mock @expo/metro-runtime to prevent native runtime from loading in Node
 jest.mock("@expo/metro-runtime", () => ({}));
 
@@ -36,7 +24,7 @@ jest.mock("expo-constants", () => ({
 
 // Mock react-native-reanimated: importing the real one boots react-native-worklets,
 // whose native half cannot initialize under Node, so any suite that transitively
-// pulls in an animated component fails to load. Its own shipped mock is no help —
+// pulls in an animated component fails to load. Its own shipped mock is no help:
 // react-native-reanimated/mock re-requires the real src/index and boots worklets
 // on the way in. Hand-rolled, covering exactly what the app imports; animated
 // values resolve to their target immediately, which is what a non-visual test

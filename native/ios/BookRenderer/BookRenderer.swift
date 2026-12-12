@@ -47,7 +47,11 @@ class BookRenderer: NSObject {
                     Self.close(oldest)
                 }
                 _ = scale
-                resolve(["token": token, "kind": book.kind.rawValue, "pages": book.pageCount, "title": book.title ?? NSNull()])
+                var result: [String: Any] = ["token": token, "kind": book.kind.rawValue, "pages": book.pageCount, "title": book.title ?? NSNull()]
+                if let text = book as? TextBook {
+                    result["positions"] = text.readingPositions.map(\.dictionary)
+                }
+                resolve(result)
             } catch let error as BookError {
                 reject(error.code, error.localizedDescription, error)
             } catch {
@@ -90,14 +94,26 @@ class BookRenderer: NSObject {
         }
         let fontSize = CGFloat(config["fontSize"] as? Double ?? 18)
         let currentPage = config["page"] as? Int ?? 0
+        let requestedAnchor = config["anchor"] as? NSDictionary
         Self.queue.async {
             guard let book = Self.books[token] as? TextBook else {
                 reject("closed", "Book \(token) is not an open text book", nil)
                 return
             }
-            let anchor = book.anchor(forPage: currentPage)
+            // JS retains this exact text offset until a real page turn. Re-anchoring at
+            // each landing page's beginning would drift backward with every font change.
+            let anchor: (chapter: Int, offset: Int)
+            if let chapter = requestedAnchor?["chapter"] as? Int,
+               let offset = requestedAnchor?["offset"] as? Int {
+                let position = book.position(forAnchor: (chapter, offset))
+                anchor = (position.chapter, position.offset)
+            } else {
+                anchor = book.anchor(forPage: currentPage)
+            }
             let page = book.relayout(pageSize: CGSize(width: width, height: height), fontSize: fontSize, anchor: anchor)
-            resolve(["pages": book.pageCount, "page": page])
+            resolve(["pages": book.pageCount, "page": page,
+                     "position": book.position(forAnchor: anchor).dictionary,
+                     "positions": book.readingPositions.map(\.dictionary)])
         }
     }
 

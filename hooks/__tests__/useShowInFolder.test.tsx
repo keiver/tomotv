@@ -1,5 +1,5 @@
 /**
- * Tests for useShowInFolder, "Show in Folder" on the info panel.
+ * Tests for useShowInFolder, "Show in folder" on the info panel.
  *
  * The ordering is the point. The panel is a ROOT route and the folder levels live in the tabs'
  * own stack, so a push queued in the same tick as the dismissal is resolved by expo-router

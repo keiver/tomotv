@@ -34,7 +34,7 @@ export function playbackMediaStreams(videoItem: JellyfinVideoItem): JellyfinMedi
   return videoItem.MediaStreams?.length ? videoItem.MediaStreams : (videoItem.MediaSources?.[0]?.MediaStreams ?? []);
 }
 
-export function audioCatalogue(videoItem: JellyfinVideoItem, preferredStreamIndex?: number): AudioCatalogueTrack[] {
+export function audioCatalogue(videoItem: JellyfinVideoItem): AudioCatalogueTrack[] {
   const mediaSourceId = videoItem.MediaSources?.[0]?.Id || videoItem.Id;
   const mediaStreams = playbackMediaStreams(videoItem);
   const streams = mediaStreams.filter((stream) => stream.Type === "Audio");
@@ -62,7 +62,5 @@ export function audioCatalogue(videoItem: JellyfinVideoItem, preferredStreamInde
     track.name = name;
     usedNames.add(name);
   }
-  return tracks.sort(
-    (left, right) => Number(right.index === preferredStreamIndex) - Number(left.index === preferredStreamIndex) || Number(right.stream.IsDefault === true) - Number(left.stream.IsDefault === true),
-  );
+  return tracks;
 }

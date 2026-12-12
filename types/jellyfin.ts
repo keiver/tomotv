@@ -1,5 +1,7 @@
 export interface JellyfinMediaStream {
   Codec: string;
+  /** The container's sample entry tag ("hev1", "hvc1", "avc1"), as Jellyfin's probe reads it. */
+  CodecTag?: string;
   Type: string;
   Width?: number;
   Height?: number;
@@ -220,6 +222,7 @@ export interface JellyfinVideoItem {
   ImageTags?: {
     Primary?: string;
     Logo?: string;
+    Thumb?: string;
   };
   BackdropImageTags?: string[];
   PrimaryImageAspectRatio?: number;

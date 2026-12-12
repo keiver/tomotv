@@ -6,6 +6,7 @@ import TestRenderer, { act } from "react-test-renderer";
 
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, left: 0, right: 86, bottom: 20 }) }));
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }), useFocusEffect: jest.fn() }));
+jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0, miniPlayerPadding: (own: number) => own }));
 // Never resolves, so the screen stays on its loading state.
 jest.mock("expo-secure-store", () => ({ getItemAsync: () => new Promise(() => {}) }));
 jest.mock("@/utils/logger", () => ({ logger: { error: jest.fn(), info: jest.fn(), debug: jest.fn(), warn: jest.fn() } }));
@@ -13,6 +14,7 @@ jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => n
 jest.mock("@/components/brand-corners", () => ({ BrandCorners: () => null }));
 jest.mock("@/components/loading-row", () => ({ LoadingRow: () => null }));
 jest.mock("@/components/settings/WhoIsWatchingScreen", () => ({ WhoIsWatchingScreen: () => null }));
+jest.mock("@/components/settings/DiagnosticsSection", () => ({ DiagnosticsSection: () => null }));
 jest.mock("@/services/jellyfinApi", () => ({
   getStoredUserName: jest.fn(async () => ""),
   getUserImageUrl: jest.fn(),

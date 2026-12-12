@@ -81,7 +81,7 @@ export function CardStand({ name, icon, focused, offline = false, mark, progress
             {/* The mark sits at the left edge and the name clears it on both sides, centred on TV. */}
             {lead ? <View style={[styles.leadSlot, zoom !== 1 && { gap: leadGap }]}>{lead}</View> : null}
             <View style={[styles.scrollSlot, lead ? { marginHorizontal: glyphSize + leadGap } : null]}>
-              <MarqueeText active={focused} style={StyleSheet.flatten([nameStyle, styles.scrollName])}>
+              <MarqueeText active={focused} style={StyleSheet.flatten([nameStyle, styles.scrollName])!}>
                 {name}
               </MarqueeText>
             </View>

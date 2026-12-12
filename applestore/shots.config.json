@@ -6,7 +6,8 @@
     "en": {},
     "de": {},
     "fr": {},
-    "es": {}
+    "es": {},
+    "ru": { "fonts": { "sub": ["ScienceGothic-SmBd.ttf"] } }
   },
   "devices": {
     "iphone": {},
@@ -36,6 +37,10 @@
         "es": {
           "title": "TU BIBLIOTECA\nJELLYFIN",
           "spec": "tv en vivo · películas · series · música"
+        },
+        "ru": {
+          "title": "ВАША МЕДИАТЕКА\nJELLYFIN",
+          "spec": "эфир · фильмы · сериалы · музыка"
         }
       }
     },
@@ -85,6 +90,15 @@
             "duo": { "spec": "airplay · audio · subtítulos" },
             "tv": { "title": "GRABA LO QUE\nESTÁ EN EL AIRE", "spec": "un clic · desde el reproductor" }
           }
+        },
+        "ru": {
+          "title": "ЗНАКОМЫЙ\nПЛЕЕР",
+          "spec": "картинка в картинке · субтитры",
+          "platforms": {
+            "iphone": { "spec": "airplay · аудио · субтитры" },
+            "duo": { "spec": "airplay · аудио · субтитры" },
+            "tv": { "title": "ЗАПИШИТЕ ТО,\nЧТО В ЭФИРЕ", "spec": "одно нажатие · из плеера" }
+          }
         }
       }
     },
@@ -112,6 +126,10 @@
         "es": {
           "title": "SIGUE DONDE\nLO DEJASTE",
           "spec": "en cada dispositivo"
+        },
+        "ru": {
+          "title": "ПРОДОЛЖИТЕ\nС ТОГО ЖЕ МЕСТА",
+          "spec": "на каждом устройстве"
         }
       }
     },
@@ -135,6 +153,10 @@
         "es": {
           "title": "TV EN VIVO\nCON GUÍA",
           "spec": "vistas en vivo · grupos · guías xmltv"
+        },
+        "ru": {
+          "title": "ЭФИР С ВАШЕГО\nТЮНЕРА",
+          "spec": "превью · группы · xmltv"
         }
       }
     },
@@ -158,6 +180,10 @@
         "es": {
           "title": "DESCARGA Y VE\nSIN CONEXIÓN",
           "spec": "un elemento o carpeta"
+        },
+        "ru": {
+          "title": "ЗАГРУЗИТЕ И\nСМОТРИТЕ ОФЛАЙН",
+          "spec": "элемент или целая папка"
         }
       }
     },
@@ -181,6 +207,10 @@
         "es": {
           "title": "ABRE EN LA\nCALIDAD JUSTA",
           "spec": "búfer mínimo"
+        },
+        "ru": {
+          "title": "ОТКРЫВАЕТ В\nНУЖНОМ КАЧЕСТВЕ",
+          "spec": "минимум буферизации"
         }
       }
     },
@@ -204,6 +234,10 @@
         "es": {
           "title": "ENCUENTRA TU\nSERVIDOR",
           "spec": "sin escribir nada"
+        },
+        "ru": {
+          "title": "НАХОДИТ ВАШ\nСЕРВЕР",
+          "spec": "ничего вводить не нужно"
         }
       }
     },
@@ -230,6 +264,10 @@
         "es": {
           "title": "BUSCA EN TODO\nTU SERVIDOR",
           "spec": "título, género, año"
+        },
+        "ru": {
+          "title": "ПОИСК ПО ВСЕМУ\nСЕРВЕРУ",
+          "spec": "название, жанр, год"
         }
       }
     },
@@ -259,6 +297,10 @@
         "es": {
           "title": "AFINA LA\nBÚSQUEDA",
           "spec": "género · año · favoritos"
+        },
+        "ru": {
+          "title": "СУЗЬТЕ\nПОИСК",
+          "spec": "жанр · год · избранное"
         }
       }
     }

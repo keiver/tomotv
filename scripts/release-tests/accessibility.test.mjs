@@ -1,67 +1,50 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import {
-  compareVersions,
-  createBody,
-  liveAnswers,
-  liveVersion,
-  offeredFeatures,
-  planDeclarations,
-  problems,
-  publishBody,
-  readAccessibility,
-  updateBody,
-  withVersion,
-} from "../appstore/accessibility.mjs";
+import { createBody, liveAnswers, liveVersion, offeredFeatures, planDeclarations, problems, publishBody, readAccessibility, updateBody } from "../appstore/accessibility.mjs";
 
 const FILE = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../appstore/accessibility.json");
+const SCRIPT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../appstore-accessibility.mjs");
 const answers = (family, value = false) => Object.fromEntries(offeredFeatures(family).map((feature) => [feature, value]));
 const entry = (value = false) => Object.fromEntries(["IPHONE", "IPAD", "MAC", "APPLE_TV"].map((family) => [family, answers(family, value)]));
 const declaration = (id, family, state, values) => ({ id, attributes: { deviceFamily: family, state, ...values } });
 const storeVersion = (versionString, appVersionState) => ({ attributes: { versionString, appVersionState } });
 
-test("the checked-in accessibility.json is valid and has an entry for every device Tomo ships", () => {
-  const record = readAccessibility(FILE);
-  for (const version of Object.keys(record)) assert.deepEqual(Object.keys(record[version]).sort(), ["APPLE_TV", "IPAD", "IPHONE", "MAC"]);
+test("the checked-in accessibility.json is valid and has answers for every device Tomo ships", () => {
+  assert.deepEqual(Object.keys(readAccessibility(FILE)).sort(), ["APPLE_TV", "IPAD", "IPHONE", "MAC"]);
 });
 
 test("a valid record has no problems", () => {
-  assert.deepEqual(problems({ "2.2.15": entry(), "2.2.16": entry(true) }), []);
+  assert.deepEqual(problems(entry()), []);
+  assert.deepEqual(problems(entry(true)), []);
 });
 
-test("a bad version key, an unknown device, an unknown feature, a non-boolean and a missing feature are each reported", () => {
-  assert.match(problems({ latest: entry() })[0], /latest: not an app version/);
-  assert.match(problems({ "2.2.15": { ANDROID: {} } })[0], /ANDROID: not a device family Tomo ships/);
-  assert.match(problems({ "2.2.15": { IPHONE: { ...answers("IPHONE"), supportsBraille: true } } })[0], /supportsBraille: not an Apple accessibility feature/);
-  assert.match(problems({ "2.2.15": { IPHONE: { ...answers("IPHONE"), supportsCaptions: "yes" } } })[0], /supportsCaptions: must be true or false/);
+test("an unknown device, an unknown feature, a non-boolean, a missing feature and a missing device are each reported", () => {
+  assert.match(problems({ ...entry(), ANDROID: {} })[0], /ANDROID: not a device family Tomo ships/);
+  assert.match(problems({ ...entry(), constructor: {} })[0], /constructor: not a device family Tomo ships/);
+  assert.match(problems({ ...entry(), "2.2.15": entry() })[0], /2\.2\.15: not a device family Tomo ships/);
+  assert.match(problems({ ...entry(), IPHONE: { ...answers("IPHONE"), supportsBraille: true } })[0], /supportsBraille: not an Apple accessibility feature/);
+  assert.match(problems({ ...entry(), IPHONE: { ...answers("IPHONE"), supportsCaptions: "yes" } })[0], /supportsCaptions: must be true or false/);
   const { supportsCaptions, ...rest } = answers("IPHONE");
   assert.equal(supportsCaptions, false);
-  assert.match(problems({ "2.2.15": { IPHONE: rest } })[0], /2\.2\.15\.IPHONE\.supportsCaptions: missing/);
-  assert.match(problems({})[0], /no version is recorded/);
+  assert.match(problems({ ...entry(), IPHONE: rest })[0], /^IPHONE\.supportsCaptions: missing/);
+  const { MAC, ...noMac } = entry();
+  assert.ok(MAC);
+  assert.deepEqual(problems(noMac), ["MAC: missing"]);
 });
 
 test("Voice Control on Apple TV and Larger Text on Mac are refused", () => {
-  assert.match(problems({ "2.2.15": { APPLE_TV: { ...answers("APPLE_TV"), supportsVoiceControl: true } } })[0], /Apple does not offer this feature on APPLE_TV/);
-  assert.match(problems({ "2.2.15": { MAC: { ...answers("MAC"), supportsLargerText: false } } })[0], /Apple does not offer this feature on MAC/);
+  assert.match(problems({ ...entry(), APPLE_TV: { ...answers("APPLE_TV"), supportsVoiceControl: true } })[0], /Apple does not offer this feature on APPLE_TV/);
+  assert.match(problems({ ...entry(), MAC: { ...answers("MAC"), supportsLargerText: false } })[0], /Apple does not offer this feature on MAC/);
 });
 
-test("versions compare by number, not as text", () => {
-  assert.ok(compareVersions("2.2.10", "2.2.9") > 0);
-  assert.ok(compareVersions("2.3", "2.2.15") > 0);
-  assert.equal(compareVersions("2.2.15", "2.2.15"), 0);
-});
-
-test("a new version starts as a copy of the newest entry, and an existing one is left as it is", () => {
-  const record = { "2.2.9": entry(false), "2.2.10": entry(true) };
-  const { record: next, copiedFrom } = withVersion(record, "2.2.11");
-  assert.equal(copiedFrom, "2.2.10");
-  assert.deepEqual(next["2.2.11"], record["2.2.10"]);
-  next["2.2.11"].IPHONE.supportsCaptions = false;
-  assert.equal(record["2.2.10"].IPHONE.supportsCaptions, true, "the copy is its own object");
-  assert.deepEqual(withVersion(record, "2.2.10"), { record, copiedFrom: null });
+test("an option the script does not know stops it before it reads the store", () => {
+  const run = spawnSync(process.execPath, [SCRIPT, "--prepare"], { encoding: "utf8" });
+  assert.equal(run.status, 1);
+  assert.match(run.stderr, /Unknown option --prepare/);
 });
 
 test("the live version is the one ready for distribution", () => {
@@ -69,18 +52,15 @@ test("the live version is the one ready for distribution", () => {
   assert.equal(liveVersion([storeVersion("1.0", "PREPARE_FOR_SUBMISSION")]), null);
 });
 
-test("each device gets the entry of its own platform's live version, and nothing when that version has none", () => {
-  const record = { "2.2.14": entry(true) };
-  const devices = liveAnswers(record, { IOS: "2.2.14", MAC_OS: "2.2.11", TV_OS: "2.2.14" });
-  assert.deepEqual(
-    devices.map((device) => [device.family, device.version, !!device.answers]),
-    [
-      ["IPHONE", "2.2.14", true],
-      ["IPAD", "2.2.14", true],
-      ["MAC", "2.2.11", false],
-      ["APPLE_TV", "2.2.14", true],
-    ],
-  );
+test("each device gets its answers whatever version is live, and nothing while its platform has no live version", () => {
+  const record = entry(true);
+  const devices = liveAnswers(record, { IOS: "2.2.14", MAC_OS: "2.2.11" });
+  assert.deepEqual(devices, [
+    { family: "IPHONE", answers: record.IPHONE },
+    { family: "IPAD", answers: record.IPAD },
+    { family: "MAC", answers: record.MAC },
+    { family: "APPLE_TV", answers: null },
+  ]);
   assert.equal(
     liveAnswers(record, {}).every((device) => device.answers === null),
     true,

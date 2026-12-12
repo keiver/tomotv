@@ -60,7 +60,7 @@ AVKit enables the tvOS PiP button off `-[AVPlayerController isPictureInPicturePo
 
 ## Note: Pushing a Tab-Nested Route From a Root Screen Duplicates (tabs) (August 2026)
 
-`router.push("/[folderId]")` while a ROOT route (e.g. /video-info) is focused does not descend into the library stack: expo-router's `findDivergentState` compares the action against the root stack's FOCUSED route, the names differ, and the PUSH targets the root navigator — StackRouter PUSH always appends a new instance, so a duplicate `(tabs)` lands on top of the root stack with its own fresh library stack. Menu then can't walk the folder levels (the parent folder lives in a sibling navigator instance) and the tab bar claims the press. This is why Show in Folder pops the info panel on BOTH platforms before pushing; the hook's awaited ancestor fetch guarantees the pushes run after the pop commits. Rule: only push tab-nested routes while `(tabs)` is the focused root route — pop any root screen first.
+`router.push("/[folderId]")` while a ROOT route (e.g. /video-info) is focused does not descend into the library stack: expo-router's `findDivergentState` compares the action against the root stack's FOCUSED route, the names differ, and the PUSH targets the root navigator — StackRouter PUSH always appends a new instance, so a duplicate `(tabs)` lands on top of the root stack with its own fresh library stack. Menu then can't walk the folder levels (the parent folder lives in a sibling navigator instance) and the tab bar claims the press. This is why Show in folder pops the info panel on BOTH platforms before pushing; the hook's awaited ancestor fetch guarantees the pushes run after the pop commits. Rule: only push tab-nested routes while `(tabs)` is the focused root route — pop any root screen first.
 
 ## Note: AVKit Pauses the Player on Dismissal, and Only tvOS Can Hear It Coming (August 2026)
 
@@ -2182,7 +2182,7 @@ those files, so nothing regresses.
 - `hooks/useVideoPlayback.ts` (ordinal resolution, gated on the engine lane)
 - `native/ios/LocalRemuxer/Remuxer.swift` (FORCED, LANGUAGE, CLOSED-CAPTIONS, variant attributes)
 - `native/ios/MultiAudioResourceLoader/HLSManifestGenerator.swift` and `HLSManifestParser.swift`
-- `components/image-subtitle-overlay.tsx`, `patches/react-native-video+6.19.2.patch`
+- `components/image-subtitle-overlay.tsx`, `patches/react-native-video+6.20.0.patch`
 - `scripts/playback-regression.mjs`, `test/playback/manifest.json`
 
 ## Test Fixtures Ate the Owner's Own Jellyfin (August 2026)

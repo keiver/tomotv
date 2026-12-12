@@ -1,5 +1,5 @@
 import { RecordingPulse } from "@/components/live-tv/recording-pulse";
-import { SfSymbolIcon } from "@/components/sf-symbol-icon";
+import { READER_CHROME_TINT, RemoteHintPill } from "@/components/remote-hint-pill";
 import { CARD_CHROME, CARD_FOCUS, RAISED_EDGE, STAND_HEIGHT } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
@@ -21,7 +21,6 @@ const IS_TV = Platform.isTV;
 /** The channel's name: a thin square label half the height of a card's name tab. */
 const LABEL_HEIGHT = STAND_HEIGHT / 2;
 const LABEL_TEXT = IS_TV ? 12 : 8;
-const HINT_TEXT = 20;
 
 interface MultiviewTileProps {
   channel: JellyfinItem;
@@ -90,7 +89,7 @@ function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible,
       hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
       accessibilityLabel={[cleanLabel(channel.Name ?? ""), airing].filter(Boolean).join(", ")}
-      style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }, ringed && [styles.focused, { shadowColor: accent }]]}>
+      style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]}>
       {overlay ? null : frame ? null : logo ? (
         <Image source={logo} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
       ) : (
@@ -130,12 +129,7 @@ function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible,
           {[cleanLabel(channel.Name ?? ""), main ? airing : null].filter(Boolean).join(" · ")}
         </Text>
       </View>
-      {hint && focused ? (
-        <View style={[styles.hint, { backgroundColor: accent }]} pointerEvents="none" testID="multiview-tile-hint">
-          <SfSymbolIcon name="playpause.fill" size={HINT_TEXT} color={ink} />
-          <Text style={[styles.hintText, { color: ink }]}>{hint}</Text>
-        </View>
-      ) : null}
+      {hint && focused ? <RemoteHintPill symbol="playpause.fill" label={hint} tintColor={READER_CHROME_TINT} style={styles.hint} /> : null}
     </TouchableOpacity>
   );
 }
@@ -186,7 +180,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   spinner: {
-    transform: [{ scale: IS_TV ? 0.45 : 0.3 }],
+    transform: [{ scale: IS_TV ? 0.22 : 0.3 }],
   },
   labelText: {
     flexShrink: 1,
@@ -197,11 +191,6 @@ const styles = StyleSheet.create({
   focusRing: {
     ...StyleSheet.absoluteFill,
     borderWidth: CARD_FOCUS.BORDER_WIDTH_FOCUSED,
-  },
-  focused: {
-    shadowOffset: { width: 0, height: 0 },
-    shadowOpacity: CARD_FOCUS.GLOW_OPACITY,
-    shadowRadius: IS_TV ? CARD_FOCUS.GLOW_RADIUS.tv : CARD_FOCUS.GLOW_RADIUS.phone,
   },
   logo: {
     position: "absolute",
@@ -229,19 +218,9 @@ const styles = StyleSheet.create({
     fontSize: IS_TV ? 22 : 12,
   },
   hint: {
-    position: "absolute",
+    top: "auto",
     right: 12,
     bottom: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 8,
-  },
-  hintText: {
-    fontSize: HINT_TEXT,
-    fontWeight: "600",
   },
   glyph: {
     alignItems: "center",

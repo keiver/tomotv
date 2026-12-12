@@ -40,6 +40,32 @@ describe("subscribeNetworkPath", () => {
     expect(listener).toHaveBeenCalledTimes(2);
   });
 
+  it("gives a listener that joins later the path already reported", () => {
+    const mod = load({});
+    const first = jest.fn();
+    const unsubscribeFirst = mod.subscribeNetworkPath(first);
+    DeviceEventEmitter.emit("onNetworkPath", { available: false });
+
+    const second = jest.fn();
+    const unsubscribeSecond = mod.subscribeNetworkPath(second);
+
+    expect(second.mock.calls).toEqual([[false]]);
+    unsubscribeFirst();
+    unsubscribeSecond();
+  });
+
+  it("forgets the path once nobody listens, as the native monitor does", () => {
+    const mod = load({});
+    mod.subscribeNetworkPath(jest.fn())();
+    DeviceEventEmitter.emit("onNetworkPath", { available: false });
+
+    const later = jest.fn();
+    const unsubscribe = mod.subscribeNetworkPath(later);
+
+    expect(later).not.toHaveBeenCalled();
+    unsubscribe();
+  });
+
   it("never calls the listener without the native module", () => {
     const listener = jest.fn();
     load(undefined).subscribeNetworkPath(listener)();

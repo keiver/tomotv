@@ -119,12 +119,36 @@
       "playlist": "lista de reproducción",
       "picture in picture": "Imagen dentro de imagen",
       "diagnostics": "Diagnóstico"
+    },
+    "ru": {
+      "library": "медиатека",
+      "movies": "фильмы",
+      "shows": "сериалы",
+      "music": "музыка",
+      "subtitles": "субтитры",
+      "transcoding": "перекодирование",
+      "to transcode": "перекодировать",
+      "continue watching": "Продолжить просмотр",
+      "folder": "папка",
+      "artist": "исполнитель",
+      "quality": "качество",
+      "year": "год",
+      "genre": "жанр",
+      "favorites": "избранное",
+      "Live TV": "Эфир",
+      "guide": "телепрограмма",
+      "server": "сервер",
+      "decoder": "декодер",
+      "playlist": "плейлист",
+      "picture in picture": "картинка в картинке",
+      "diagnostics": "диагностика"
     }
   },
   "register": {
     "de": "du",
     "fr": "vous",
-    "es": "tú"
+    "es": "tú",
+    "ru": "вы"
   },
   "pronouns": {
     "comment": "How the reader is addressed. `avoid` is both a prompt rule and the check: a capitalised entry is matched as written, a lowercase one either way.",
@@ -139,6 +163,10 @@
     "es": {
       "use": ["tú", "tu", "tus", "ti"],
       "avoid": ["usted", "ustedes", "vosotros", "su servidor"]
+    },
+    "ru": {
+      "use": ["вы", "ваш", "ваша", "ваше", "ваши", "вам", "вас", "вами"],
+      "avoid": ["ты", "тебя", "твой", "твоя", "твоё", "твои", "тебе"]
     }
   }
 }

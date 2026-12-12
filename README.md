@@ -1,4 +1,4 @@
-# Tomo TV, a Jellyfin Client
+# Tomo TV, an Open Media Player
 
 [![License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Tests](https://github.com/keiver/tomotv/actions/workflows/test-pr.yml/badge.svg)](https://github.com/keiver/tomotv/actions/workflows/test-pr.yml)
@@ -11,6 +11,11 @@ original quality in Apple's own player, with an on-device FFmpeg engine doing th
 format work the server would otherwise transcode: MKV and AVI, Dolby Vision,
 Dolby Atmos, PGS subtitles and Live TV. Built with React Native (react-native-tvos)
 and Expo.
+
+Until 3.0.0 the App Store name was "Tomo TV, a Jellyfin Client". App Review rejected
+that name under guideline 4.1(c), which bars another developer's brand in an app's
+name, and the App Review Board upheld the rejection. From 3.0.0 the name is "Tomo TV,
+an Open Media Player". The app still connects to Jellyfin servers.
 
 <p align="center">
   <a href="https://apps.apple.com/us/app/tomo-tv/id6755077888">
@@ -124,7 +129,7 @@ merge to `main` publishes it (`.github/workflows/publish-packages.yml`).
 Tomo TV runs on tvOS, iOS and iPadOS 16.4 or later, and on macOS 13.4 or later (Apple
 Silicon and Intel). What it supports on each is in [FEATURES.md](FEATURES.md).
 
-You need a Jellyfin server (10.10 or later for Skip Intro), Node.js 18 or later,
+You need a Jellyfin server (10.10 or later for Skip Intro), Node.js 22.13 or later,
 and Xcode 26 or later. CocoaPods is installed through Homebrew if missing.
 
 ```bash
@@ -183,7 +188,7 @@ services/
   downloads/            offline store
   books/                book formats and reading position
   lyrics/               lrclib.net lookup, timing lyrics to what the device heard, saving them to the server
-  i18n/                 strings: en, de, fr, es
+  i18n/                 strings: en, de, fr, es, ru
 packages/
   tomo-engine/          @keiver/tomo-engine
     ios/LocalRemuxer/   the engine: remux, transcode, loopback server, subtitles, Dolby Vision, live
@@ -259,7 +264,7 @@ studio.blender.org, under CC BY 4.0. Rights concerns go to
 
 ## A Note on AI
 
-I use Claude and other AI tools for drafting code and documentation.
+I use AI tools for drafting code and documentation.
 Architecture and decisions are mine. Blame me for any shady code.
 
 ## License

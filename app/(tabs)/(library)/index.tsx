@@ -1,7 +1,6 @@
 import { HomeShelves } from "@/components/home-shelves";
 import { WhoIsWatchingScreen } from "@/components/settings/WhoIsWatchingScreen";
 import { useAuth } from "@/contexts/AuthContext";
-import { useLoadingActions } from "@/contexts/LoadingContext";
 import { useFolderContents } from "@/hooks/useFolderContents";
 import { isFolder } from "@/services/jellyfinApi";
 import { FolderStackEntry, JellyfinItem } from "@/types/jellyfin";
@@ -17,7 +16,6 @@ import { t } from "@/services/i18n";
  */
 function LibrariesRootScreen() {
   const router = useRouter();
-  const { showGlobalLoader } = useLoadingActions();
   const { items, isLoading, error, refresh } = useFolderContents(null);
 
   const handleItemPress = useCallback(
@@ -35,11 +33,10 @@ function LibrariesRootScreen() {
         });
       } else {
         // At the libraries root: play standalone (no queue).
-        showGlobalLoader();
         router.push({ pathname: "/player", params: { videoId: item.Id, videoName: item.Name } });
       }
     },
-    [router, showGlobalLoader],
+    [router],
   );
 
   return <HomeShelves libraries={items} isLoading={isLoading} error={error} onRetry={refresh} onLibraryPress={handleItemPress} />;

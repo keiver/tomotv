@@ -12,6 +12,12 @@ final class LiveConnectionBrokerTests: XCTestCase {
         XCTAssertEqual(LiveConnectionBroker.key(forURL: "not a url"), "-")
     }
 
+    func testAKeyFromAUrlIsLowercaseWithAnIPv6HostInBrackets() {
+        XCTAssertEqual(LiveConnectionBroker.key(forURL: "http://Provider.Example:8080/live/one.m3u8"), "provider.example:8080")
+        XCTAssertEqual(LiveConnectionBroker.key(forURL: "http://[2001:DB8::1]:8080/live/one.m3u8"), "[2001:db8::1]:8080")
+        XCTAssertEqual(LiveConnectionBroker.key(forURL: "http://[2001:db8::1]/live/one.m3u8"), "[2001:db8::1]")
+    }
+
     func testAnUnbudgetedKeyAdmitsEveryReader() {
         let broker = LiveConnectionBroker()
         let leases = (0 ..< 5).compactMap { _ in broker.tryAcquire(key: "k", priority: .sweep, onRevoke: {}) }

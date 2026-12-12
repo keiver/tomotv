@@ -4,7 +4,7 @@
  * No dependency: react-native's own SettingsManager carries the device's
  * AppleLocale and AppleLanguages, which is what expo-localization reads too.
  * The tag is reduced to its base ("de-DE" and "de-AT" are both "de"), because
- * the store lists one German, one French and one Spanish.
+ * the store lists one German, one French, one Spanish and one Russian.
  *
  * The viewer's pick in Settings wins over the device; without one the device decides. Both are
  * read synchronously at import, so the first frame is already in the right language, and a pick
@@ -16,11 +16,11 @@ import { logger } from "@/utils/logger";
 
 import { catalogues, en, type StringKey } from "./strings";
 
-export const SUPPORTED_LOCALES = ["en", "de", "fr", "es"] as const;
+export const SUPPORTED_LOCALES = ["en", "de", "fr", "es", "ru"] as const;
 export type Locale = (typeof SUPPORTED_LOCALES)[number];
 
 /** Each language in its own words, the way a picker lists them. */
-export const LANGUAGE_NAMES: Record<Locale, string> = { en: "English", de: "Deutsch", fr: "Français", es: "Español" };
+export const LANGUAGE_NAMES: Record<Locale, string> = { en: "English", de: "Deutsch", fr: "Français", es: "Español", ru: "Русский" };
 
 export const LANGUAGE_KEY = "app_language";
 

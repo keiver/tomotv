@@ -266,7 +266,7 @@ describe("Multiview", () => {
     mount();
     const sessions = mockSetLiveTiles.mock.calls.length;
     act(() => spots()[0].onSelect("c10"));
-    expect(mockLoader).toHaveBeenCalledTimes(1);
+    expect(mockLoader).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/player", params: { videoId: "c10", videoName: "Channel 10", live: "1" } });
     expect(mockPlayer.open).not.toHaveBeenCalled();
     expect(spots()).toHaveLength(4);
@@ -278,6 +278,20 @@ describe("Multiview", () => {
   it("shows an empty spot as a plus that opens the channel picker for that spot", () => {
     store({ layout: "bigTwo", spots: ["c5", "c6", null], chosen: ["c5"] });
     mount();
+    const empty = tree.root.findAllByType(MultiviewEmptySpot);
+    expect(empty).toHaveLength(1);
+    act(() => empty[0].props.onPress());
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/multiview-pick", params: { spot: "2" } });
+  });
+
+  it("shows a spot whose stored channel is in neither the list nor the programme read as a plus, once both have come back", async () => {
+    store({ layout: "bigTwo", spots: ["c5", "c6", "gone"], chosen: ["c5"] });
+    mount();
+    expect(tree.root.findAllByType(MultiviewEmptySpot)).toHaveLength(0);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
     const empty = tree.root.findAllByType(MultiviewEmptySpot);
     expect(empty).toHaveLength(1);
     act(() => empty[0].props.onPress());

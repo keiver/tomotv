@@ -305,14 +305,14 @@ Non-fatal validation warnings emitted as events (not crashes).
 
 ## 7. Dependency Security
 
-### Current Status (January 2026)
+### Current Status (December 2026)
 
 **Security-Critical Packages:**
 
-- `expo-secure-store@15.0.7` - ✅ Current
-- `react-native-video@6.x` - ✅ Current
-- `react@19.1.0` - ✅ Latest
-- `react-native-tvos@0.81.4-0` - ✅ Maintained fork
+- `expo-secure-store@58.0.x` - ✅ Current
+- `react-native-video@6.20.0` - ✅ Current
+- `react@19.3.0` - ✅ Current
+- `react-native-tvos@0.88.1-0` - ✅ Maintained fork
 
 **Known Issues:**
 

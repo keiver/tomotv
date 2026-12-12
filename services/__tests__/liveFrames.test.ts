@@ -40,6 +40,7 @@ jest.mock("react-native", () => {
   return {
     Platform: { OS: "ios", isTV: true, select: (spec: { ios?: unknown; default?: unknown }) => spec.ios ?? spec.default },
     AppState,
+    NativeComponentRegistry: { get: (name: string) => name },
     NativeEventEmitter,
     NativeModules: {
       LocalRemuxer: {

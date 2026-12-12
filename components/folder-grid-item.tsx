@@ -22,6 +22,7 @@ import { useCardNavProgress } from "@/hooks/useCardNavProgress";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useFolderPreview } from "@/hooks/useFolderPreview";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { useViewItemCount } from "@/hooks/useViewItemCount";
 import { folderPosterSource } from "@/services/itemArtwork";
 import { locale, t } from "@/services/i18n";
@@ -120,6 +121,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
   );
 
   const zoom = useCardZoom();
+  const { cardBadges } = useUiPreferences();
   // What the server gives the folder. With nothing, the card shows a collage of its first videos.
   const posterHeight = cardPosterHeight(cardHeight, IS_TV, PixelRatio.get(), zoom);
   const thumbnailSource = useMemo(() => folderPosterSource(folder, posterHeight), [folder, posterHeight]);
@@ -211,7 +213,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
             </View>
           )}
 
-          {itemCount != null ? <CardCornerNotch segments={[{ label: itemCount.toLocaleString(locale()) }]} focused={focused} /> : null}
+          {cardBadges.count && itemCount != null ? <CardCornerNotch segments={[{ label: itemCount.toLocaleString(locale()) }]} focused={focused} /> : null}
 
           {recording ? (
             <View style={styles.recBadge} pointerEvents="none">

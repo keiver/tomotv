@@ -8,10 +8,19 @@
  */
 
 jest.mock("expo-file-system", () => require("./fakeFileSystem"));
+let mockManifestWriteFails = false;
+jest.mock("expo-file-system/legacy", () => ({
+  writeAsStringAsync: async (uri: string, content: string) => {
+    if (mockManifestWriteFails) throw new Error("no space left on device");
+    const { File: FakeFile } = require("./fakeFileSystem");
+    new FakeFile(uri).write(content);
+  },
+}));
 
 const mockRepackage = jest.fn();
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios", isTV: false },
   NativeModules: {
     FileAttributes: { setExcludedFromBackup: jest.fn(async () => null) },
@@ -36,10 +45,10 @@ jest.mock("@/services/localRemux", () => ({ requestPosterFrame: jest.fn(async ()
 jest.mock("@/services/jellyfin/subtitles", () => ({ getRemoteSubtitleUrl: jest.fn(() => "https://jf/sub"), getTextSubtitleStreams: jest.fn(() => []) }));
 jest.mock("@/services/lyrics/pipeline", () => ({ networkLyrics: jest.fn(async () => null) }));
 
-import { Paths } from "expo-file-system";
+import { File, Paths } from "expo-file-system";
 import { downloadManager, HEAL_SETTLE_MS } from "@/services/downloads/manager";
 import { manifestEntry, resetManifestCache } from "@/services/downloads/manifest";
-import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile } from "@/services/downloads/paths";
+import { ensureDownloadsRoot, ensureItemDirectory, manifestFile, mediaFile, repackagedFile, resolveItemFile, retaggedFile } from "@/services/downloads/paths";
 import { setPlaybackHold } from "@/services/playbackHold";
 import { fakeFs } from "./fakeFileSystem";
 
@@ -81,6 +90,7 @@ describe("heal sweep", () => {
     jest.useFakeTimers();
     jest.clearAllMocks();
     fakeFs.clear();
+    mockManifestWriteFails = false;
     resetManifestCache();
     (downloadManager as any).hydrated = false;
     (downloadManager as any).hydrating = null;
@@ -205,6 +215,69 @@ describe("heal sweep", () => {
     expect(entry?.fileUri).toBe(repackagedFile(ITEM).uri);
   });
 
+  it("deletes the source only once the manifest on disk names the rewrap", async () => {
+    await seedReadyMkv();
+    mockRepackage.mockImplementation(async () => {
+      repackagedFile(ITEM).write("rewrapped");
+      return { repackaged: true, subtitleStreamIndices: [] };
+    });
+    const onDiskAtDelete: string[] = [];
+    const remove = jest.spyOn(File.prototype, "delete").mockImplementation(function (this: File) {
+      if (this.uri === mediaFile(ITEM, "mkv").uri) onDiskAtDelete.push(JSON.parse(manifestFile().textSync())[ITEM].fileUri);
+      fakeFs.delete(this.uri);
+    });
+
+    await downloadManager.hydrate();
+    await settle();
+    remove.mockRestore();
+
+    expect(onDiskAtDelete).toEqual([repackagedFile(ITEM).uri]);
+    expect(mediaFile(ITEM, "mkv").exists).toBe(false);
+    expect(manifestEntry(ITEM)?.replacedFileUri).toBeUndefined();
+  });
+
+  it("keeps the source when the manifest naming the rewrap could not be written, and the next launch plays", async () => {
+    await seedReadyMkv();
+    mockRepackage.mockImplementation(async () => {
+      repackagedFile(ITEM).write("rewrapped");
+      return { repackaged: true, subtitleStreamIndices: [] };
+    });
+    mockManifestWriteFails = true;
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(mediaFile(ITEM, "mkv").exists).toBe(true);
+    expect(manifestEntry(ITEM)?.fileUri).toBe(repackagedFile(ITEM).uri);
+
+    // The app dies here: the manifest on disk still names the mkv.
+    mockManifestWriteFails = false;
+    resetManifestCache();
+    (downloadManager as any).hydrated = false;
+    (downloadManager as any).hydrating = null;
+    await downloadManager.hydrate();
+    expect(mediaFile(ITEM, "mkv").exists).toBe(true);
+    await settle();
+
+    // The sweep rewraps it again, and with the manifest written the source goes.
+    expect(manifestEntry(ITEM)?.state).toBe("ready");
+    expect(resolveItemFile(ITEM, manifestEntry(ITEM)?.fileUri).exists).toBe(true);
+    expect(mediaFile(ITEM, "mkv").exists).toBe(false);
+  });
+
+  it("removes the source a rewrap left behind when the app died after saving it", async () => {
+    await seedReadyMkv({ fileUri: repackagedFile(ITEM).uri, repackaged: true, replacedFileUri: mediaFile(ITEM, "mkv").uri });
+    repackagedFile(ITEM).write("rewrapped");
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(mediaFile(ITEM, "mkv").exists).toBe(false);
+    expect(repackagedFile(ITEM).exists).toBe(true);
+    expect(manifestEntry(ITEM)?.state).toBe("ready");
+    expect(manifestEntry(ITEM)?.replacedFileUri).toBeUndefined();
+  });
+
   it("counts a decline this build could undo, and leaves the file playable", async () => {
     await seedReadyMkv();
     mockRepackage.mockResolvedValue({ repackaged: false, reason: "this build has no mov_text encoder", permanent: false });
@@ -283,5 +356,56 @@ describe("heal sweep", () => {
     await settle();
 
     expect(mockRepackage).not.toHaveBeenCalled();
+  });
+
+  /** A launch that finds one finished MP4 holding hev1 video. */
+  async function seedHev1Mp4(state: string): Promise<void> {
+    await ensureDownloadsRoot();
+    ensureItemDirectory(ITEM);
+    mediaFile(ITEM, "mp4").write("0123456789");
+    manifestFile().write(
+      JSON.stringify({
+        [ITEM]: {
+          itemId: ITEM,
+          fileUri: mediaFile(ITEM, "mp4").uri,
+          artworkUri: null,
+          bytesWritten: 10,
+          totalBytes: 10,
+          state,
+          addedAt: 1,
+          repackageAttempts: 1,
+          item: { Id: ITEM, Name: "Held", MediaSources: [{ Container: "mov,mp4,m4a,3gp,3g2,mj2" }], MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hev1", Index: 0 }] },
+        },
+      }),
+    );
+    resetManifestCache();
+  }
+
+  it("rewrites an mp4 download holding hev1 video", async () => {
+    await seedHev1Mp4("ready");
+    mockRepackage.mockImplementation(async () => {
+      retaggedFile(ITEM).write("retagged");
+      return { repackaged: true, subtitleStreamIndices: [] };
+    });
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(mockRepackage).toHaveBeenCalledTimes(1);
+    expect(manifestEntry(ITEM)?.fileUri).toBe(retaggedFile(ITEM).uri);
+    expect(manifestEntry(ITEM)?.repackaged).toBe(true);
+  });
+
+  it("clears a half-written hev1 rewrap at hydrate", async () => {
+    await seedHev1Mp4("repackaging");
+    retaggedFile(ITEM).write("half");
+    mockRepackage.mockResolvedValue({ repackaged: false, reason: "test", permanent: true });
+
+    await downloadManager.hydrate();
+    await settle();
+
+    expect(retaggedFile(ITEM).exists).toBe(false);
+    expect(mediaFile(ITEM, "mp4").exists).toBe(true);
+    expect(manifestEntry(ITEM)?.state).toBe("ready");
   });
 });

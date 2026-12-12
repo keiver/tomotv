@@ -12,7 +12,7 @@ export async function shareLog(text: string, fileName: string): Promise<void> {
   const directory = new Directory(Paths.cache, SHARE_DIR);
   if (!directory.exists) directory.create({ intermediates: true });
   const file = new File(directory, fileName);
-  file.write(text);
+  file.writeSync(text);
   await Share.share({ url: file.uri, title: fileName });
 }
 

@@ -1,7 +1,10 @@
 import { setLiveFramesActive, setLiveFrameViewable, type LiveFrameSurface } from "@/services/liveFrames";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Platform, type ViewabilityConfig, type ViewToken } from "react-native";
+import { Platform, type FlatListProps, type ListViewToken } from "react-native";
+
+export type ViewToken<T> = Omit<ListViewToken, "item"> & { item: T };
+type ViewabilityConfig = NonNullable<FlatListProps<unknown>["viewabilityConfig"]>;
 
 /**
  * Held a beat, so a fling past a row never asks for its frame. On a phone any visible pixel counts; on TV only a

@@ -26,4 +26,17 @@ describe("PlaybackSection", () => {
     expect(mockPush.mock.calls).toEqual([["/skip-settings"], ["/lyrics-settings"], ["/subtitle-settings"]]);
     act(() => tree.unmount());
   });
+
+  it("hides Subtitles signed out", () => {
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(<PlaybackSection signedIn={false} />);
+    });
+    const rows = tree.root.findAllByType(ListRow);
+    expect(rows.map((row) => ({ title: row.props.title, isFirst: !!row.props.isFirst, isLast: !!row.props.isLast }))).toEqual([
+      { title: t("settings.skipAutomatically"), isFirst: true, isLast: false },
+      { title: t("detail.lyrics"), isFirst: false, isLast: true },
+    ]);
+    act(() => tree.unmount());
+  });
 });

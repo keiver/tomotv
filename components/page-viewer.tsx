@@ -1,6 +1,9 @@
 import { GlassActionCluster, type GlassAction } from "@/components/glass-action-cluster";
+import { GlassIconButton } from "@/components/glass-icon-button";
+import { PageTurnControls } from "@/components/page-turn-controls";
 import { leavingByPan } from "@/components/dismiss-pan";
 import { COLORS } from "@/constants/colors";
+import { useCardPalette } from "@/hooks/useCardPalette";
 import { claimMacContextKeys, subscribeMacKeyCommand } from "@/services/macKeyCommands";
 import { subscribeRemoteDoubleTouch } from "@/services/remoteTouch";
 import { t } from "@/services/i18n";
@@ -27,6 +30,8 @@ const CHROME_HIDE_DELAY_MS = 2600;
 const CHROME_FADE_MS = 260;
 /** The cluster's gap from the safe area, the same on both axes. */
 const CHROME_INSET = 20;
+/** TV side arrows: from the screen edge, inside a text page's 8% side margin. */
+const TV_PAGE_CONTROL_INSET = 32;
 // Drag-to-navigate: commit the step past this fraction of the screen, or on a flick
 // faster than this (pt/s) in the reveal direction.
 const DRAG_COMMIT_FRACTION = 0.35;
@@ -140,11 +145,17 @@ export interface PageViewerProps {
   onSelect?: () => void;
   /** TV play/pause. Absent with zoomMode "image", play/pause cycles the zoom levels. */
   onPlayPause?: () => void;
-  /** Cluster actions after Close. */
+  /** Cluster actions after Close. With none, Close is a plain glass button and there is no menu. */
   actions?: GlassAction[];
+  /** Touch only: a control drawn at the top right of the chrome. */
+  topRight?: React.ReactNode;
+  /** Side arrows fade with the chrome; on TV they are visual hints only. */
+  showPageControls?: boolean;
   triggerLabel: string;
   /** Pills and bars drawn above the pages; on touch they fade with the chrome. */
   overlay?: React.ReactNode;
+  /** TV only: drawn in the layer that fades with the page controls. */
+  tvHint?: React.ReactNode;
   /** "image": pinch, double tap, remote and ⌘ zoom; "none": pages never zoom. */
   zoomMode: "image" | "none";
   /** A zoom came to rest at a whole level (1 = reset); a caller can swap in a sharper render. */
@@ -157,6 +168,8 @@ export interface PageViewerProps {
   aspectAt?: (index: number) => number | undefined;
   /** Keep the chrome up, and its auto-hide off, while the owner is busy (a text relayout). */
   holdChrome?: boolean;
+  /** Pause user page turns while the owner repaginates; goTo can still land the new layout. */
+  navigationDisabled?: boolean;
   /** A tap inside this fraction of the width at either edge steps the page; absent, a tap only wakes the chrome. */
   edgeTapFraction?: number;
   /** Focus holder and step zones for VoiceOver. */
@@ -193,14 +206,18 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
     onSelect,
     onPlayPause,
     actions,
+    topRight,
+    showPageControls = false,
     triggerLabel,
     overlay,
+    tvHint,
     zoomMode,
     onZoomSettled,
     restFit,
     onRestFitChange,
     aspectAt,
     holdChrome = false,
+    navigationDisabled = false,
     edgeTapFraction = 0,
     accessibilityLabel,
     accessibilityHint,
@@ -209,6 +226,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
     keyOwner,
   } = props;
   const insets = useSafeAreaInsets();
+  const { accent } = useCardPalette();
   const reducedMotion = useReducedMotion();
 
   const [buffers, setBuffers] = useState<BufferState>({ index: initialIndex, pageA: initialIndex, pageB: null, frontIsA: true, mode: "slide", transitionId: 0, interactive: false });
@@ -354,19 +372,19 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
   );
 
   useEffect(() => {
-    if (Platform.isTV) return;
+    if (Platform.isTV && !showPageControls) return;
     armChromeHide();
     return () => {
       if (chromeHideTimer.current) clearTimeout(chromeHideTimer.current);
     };
-  }, [armChromeHide]);
+  }, [armChromeHide, showPageControls]);
 
   // A hold shows the chrome and parks the idle clock; releasing it restarts the clock.
   useEffect(() => {
     holdSV.set(holdChrome);
-    if (Platform.isTV) return;
+    if (Platform.isTV && !showPageControls) return;
     revealChrome();
-  }, [holdChrome, holdSV, revealChrome]);
+  }, [holdChrome, holdSV, revealChrome, showPageControls]);
 
   const settleZoom = useCallback((level: number) => {
     zoomLevelRef.current = level;
@@ -426,11 +444,12 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
 
   const goStep = useCallback(
     (delta: 1 | -1, mode?: PageTransition) => {
+      if (navigationDisabled) return;
       const next = indexRef.current + delta;
       if (next < 0 || next >= pagesRef.current) return;
       stepTo(next, delta, mode ?? (reducedMotion ? "fade" : "slide"));
     },
-    [stepTo, reducedMotion],
+    [stepTo, reducedMotion, navigationDisabled],
   );
 
   // ── Zoom ────────────────────────────────────────────────────────────────────────────────
@@ -602,6 +621,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
 
   const beginDrag = useCallback(
     (direction: 1 | -1) => {
+      if (navigationDisabled) return;
       if (progress.get() !== 1) return; // a transition is still running; ignore this drag
       const next = indexRef.current + direction;
       if (next < 0 || next >= pagesRef.current) return;
@@ -610,7 +630,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
       dragDirSV.set(direction);
       stepTo(next, direction, "slide", true);
     },
-    [progress, dragDirSV, stepTo],
+    [progress, dragDirSV, stepTo, navigationDisabled],
   );
 
   // JS-side bookkeeping after a canceled drag's UI-thread buffer flip-back.
@@ -649,7 +669,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
   // The gesture callbacks run on pan events, never during render; react-hooks/refs can't see
   // through RNGH's builder and flags the ref-reading JS handlers they dispatch to.
   const panGesture = React.useMemo(() => {
-    const pan = Gesture.Pan();
+    const pan = Gesture.Pan().enabled(!navigationDisabled);
     // Drag-to-navigate is horizontal only; a zoomed page pans in both axes from the first pixel.
     if (!zoomed) pan.activeOffsetX([-12, 12]).failOffsetY([-16, 16]);
     return pan
@@ -681,7 +701,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
         if (panMode.get() === 1) return;
         runOnJS(handleDragEnd)(e.translationX, e.velocityX);
       });
-  }, [zoomed, beginDrag, handleDragEnd, dragReady, dragDirSV, progress, panMode, zoomScale, zoomTx, zoomTy, savedTx, savedTy, revealChrome, viewportW, viewportH, coverX, coverY]);
+  }, [zoomed, beginDrag, handleDragEnd, dragReady, dragDirSV, progress, panMode, zoomScale, zoomTx, zoomTy, savedTx, savedTy, revealChrome, viewportW, viewportH, coverX, coverY, navigationDisabled]);
 
   // Drag down to leave, on the same rule the player's own dismiss uses (leavingByPan): past a
   // distance, or a flick that also covered ground. Vertical only, so it and the horizontal step
@@ -758,6 +778,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
   useTVEventHandler(
     useCallback(
       (evt: { eventType: string }) => {
+        if (showPageControls) revealChrome();
         const zoomedIn = zoomLevelRef.current > 1;
         if (evt.eventType === "right" || evt.eventType === "swipeRight") {
           if (zoomedIn) panBy(-1, 0);
@@ -778,7 +799,7 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
           else if (zoomMode === "image") cycleZoom();
         }
       },
-      [goStep, panBy, keyZoom, onPlayPause, zoomMode, cycleZoom],
+      [goStep, panBy, keyZoom, onPlayPause, zoomMode, cycleZoom, showPageControls, revealChrome],
     ),
   );
 
@@ -863,6 +884,25 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
     </>
   );
 
+  const pageControls = showPageControls ? (
+    <PageTurnControls
+      previousLabel={previousLabel}
+      nextLabel={nextLabel}
+      canGoBack={buffers.index > 0 && !holdChrome && !navigationDisabled}
+      canGoForward={buffers.index < pages - 1 && !holdChrome && !navigationDisabled}
+      onPrevious={() => {
+        revealChrome();
+        goStep(-1);
+      }}
+      onNext={() => {
+        revealChrome();
+        goStep(1);
+      }}
+      left={Platform.isTV ? TV_PAGE_CONTROL_INSET : insets.left + CHROME_INSET}
+      right={Platform.isTV ? TV_PAGE_CONTROL_INSET : insets.right + CHROME_INSET}
+    />
+  ) : null;
+
   // TV navigates by remote; the gesture tree (and RNGH's root view, mounted nowhere else in
   // the app) exists only on touch platforms.
   if (Platform.isTV) {
@@ -877,11 +917,20 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
           style={[StyleSheet.absoluteFill, styles.focusHolder]}
           isTVSelectable={true}
           hasTVPreferredFocus={true}
-          onPress={onSelect}
+          onPress={() => {
+            if (showPageControls) revealChrome();
+            onSelect?.();
+          }}
           accessibilityRole="button"
           accessibilityLabel={accessibilityLabel}
           accessibilityHint={accessibilityHint}
         />
+        {showPageControls && (
+          <Animated.View style={[StyleSheet.absoluteFill, styles.readerChrome, chromeStyle]} pointerEvents="none" accessibilityElementsHidden={!chromeVisible}>
+            {pageControls}
+            {tvHint}
+          </Animated.View>
+        )}
         {overlay}
       </View>
     );
@@ -900,33 +949,53 @@ export const PageViewer = forwardRef<PageViewerHandle, PageViewerProps>(function
                 straight through them to the pan. */}
             <View
               style={[styles.tapZone, styles.tapZoneLeft]}
-              accessible
+              accessible={!showPageControls || !chromeVisible}
+              accessibilityElementsHidden={showPageControls && chromeVisible}
+              importantForAccessibility={showPageControls && chromeVisible ? "no-hide-descendants" : "auto"}
               accessibilityRole="button"
               accessibilityLabel={previousLabel}
-              accessibilityState={{ disabled: buffers.index === 0 }}
+              accessibilityState={{ disabled: navigationDisabled || buffers.index === 0 }}
               onAccessibilityTap={() => goStep(-1)}
             />
             <View
               style={[styles.tapZone, styles.tapZoneRight]}
-              accessible
+              accessible={!showPageControls || !chromeVisible}
+              accessibilityElementsHidden={showPageControls && chromeVisible}
+              importantForAccessibility={showPageControls && chromeVisible ? "no-hide-descendants" : "auto"}
               accessibilityRole="button"
               accessibilityLabel={nextLabel}
-              accessibilityState={{ disabled: buffers.index >= pages - 1 }}
+              accessibilityState={{ disabled: navigationDisabled || buffers.index >= pages - 1 }}
               onAccessibilityTap={() => goStep(1)}
             />
           </Animated.View>
         </GestureDetector>
         {/* box-none so the fade layer itself is never a touch target: a press that misses both
             buttons still reaches the gesture detector underneath. */}
-        <Animated.View style={[StyleSheet.absoluteFill, chromeStyle]} pointerEvents={chromeVisible ? "box-none" : "none"}>
-          <GlassActionCluster
-            style={[styles.chromeCluster, { top: insets.top + CHROME_INSET, left: insets.left + CHROME_INSET }]}
-            triggerIcon="ellipsis-horizontal"
-            triggerLabel={triggerLabel}
-            expanded={actionsOpen}
-            onExpandedChange={setActionsExpanded}
-            actions={[{ key: "close", icon: "close", label: t("common.close"), onPress: onLeave }, ...(actions ?? [])]}
-          />
+        <Animated.View
+          style={[StyleSheet.absoluteFill, chromeStyle]}
+          pointerEvents={chromeVisible ? "box-none" : "none"}
+          accessibilityElementsHidden={!chromeVisible}
+          importantForAccessibility={chromeVisible ? "auto" : "no-hide-descendants"}>
+          {pageControls}
+          {actions?.length ? (
+            <GlassActionCluster
+              style={[styles.chromeCluster, { top: insets.top + CHROME_INSET, left: insets.left + CHROME_INSET }]}
+              triggerIcon="ellipsis-horizontal"
+              triggerLabel={triggerLabel}
+              expanded={actionsOpen}
+              onExpandedChange={setActionsExpanded}
+              actions={[{ key: "close", icon: "close", label: t("common.close"), onPress: onLeave }, ...actions]}
+            />
+          ) : (
+            <GlassIconButton
+              style={[styles.chromeCluster, { top: insets.top + CHROME_INSET, left: insets.left + CHROME_INSET }]}
+              icon="close"
+              color={accent}
+              onPress={onLeave}
+              accessibilityLabel={t("common.close")}
+            />
+          )}
+          {topRight ? <View style={[styles.chromeCluster, { top: insets.top + CHROME_INSET, right: insets.right + CHROME_INSET }]}>{topRight}</View> : null}
           {overlay}
         </Animated.View>
       </View>
@@ -1017,6 +1086,9 @@ const styles = StyleSheet.create({
   },
   focusHolder: {
     zIndex: 5,
+  },
+  readerChrome: {
+    zIndex: 10,
   },
   tapZone: {
     position: "absolute",

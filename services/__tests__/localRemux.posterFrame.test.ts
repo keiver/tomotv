@@ -9,6 +9,7 @@ const mockClearFramePool = jest.fn();
 const mockLocalMediaUri = jest.fn((_id: string): string | null => null);
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios", isTV: true },
   NativeModules: {
     LocalRemuxer: {

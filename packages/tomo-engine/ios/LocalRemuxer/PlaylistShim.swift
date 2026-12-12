@@ -33,6 +33,9 @@ final class PlaylistShim {
     /// Init segment URLs discovered in the media playlists, by the iN index they hand AVPlayer.
     private var initUrls: [Int: URL] = [:]
     private var nextInit = 0
+    /// Inits whose video entries are retagged, and the segment holding the resume point of each init's playlist.
+    private var retaggedInits: Set<Int> = []
+    private var resumeSegments: [Int: URL] = [:]
     /// VOD playlists are immutable; serve every refetch from the first fetch.
     private var masterCache: String?
     private var mediaCache: [Int: String] = [:]
@@ -64,6 +67,29 @@ final class PlaylistShim {
 
     private func fetchText(_ url: URL) -> String? {
         fetchData(url).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// Asks for `url` and returns once its response headers arrive; the body is not taken.
+    private func awaitHeaders(_ url: URL) {
+        let waiter = HeaderWaiter()
+        let task = URLSession.shared.dataTask(with: URLRequest(url: url, timeoutInterval: 20))
+        task.delegate = waiter
+        task.resume()
+        _ = waiter.arrived.wait(timeout: .now() + 25)
+        task.cancel()
+    }
+
+    private final class HeaderWaiter: NSObject, URLSessionDataDelegate {
+        let arrived = DispatchSemaphore(value: 0)
+
+        func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            completionHandler(.cancel)
+            arrived.signal()
+        }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+            arrived.signal()
+        }
     }
 
     /// The master with every child playlist URI (variant lines and
@@ -114,8 +140,8 @@ final class PlaylistShim {
         return .data(Data(rewritten.utf8), contentType: Self.m3u8)
     }
 
-    /// Media playlist pN: EXT-X-START injected for a resume, segment URIs absolute, and with
-    /// `sdrInit` the EXT-X-MAP URI of an SDR-declared variant pointed at this shim's iN.mp4.
+    /// Media playlist pN: EXT-X-START injected for a resume, segment URIs absolute, and the EXT-X-MAP
+    /// URI pointed at this shim's iN.mp4 for a resume or an SDR-declared variant under `sdrInit`.
     func mediaResponse(_ n: Int) -> LocalHTTPResponse {
         lock.lock()
         let cached = mediaCache[n]
@@ -127,19 +153,24 @@ final class PlaylistShim {
             NSLog("[PlaylistShim] media playlist %d fetch failed", n)
             return .notFound
         }
+        let resumes = startOffsetSeconds > 0
         var inits: [Int: URL] = [:]
         var out: [String] = []
+        var elapsed = 0.0
+        var duration = 0.0
+        var resumeSegment: URL?
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             let line = String(raw).trimmingCharacters(in: .whitespaces)
             if line == "#EXTM3U" {
                 out.append(line)
-                if startOffsetSeconds > 0 {
+                if resumes {
                     out.append(String(format: "#EXT-X-START:TIME-OFFSET=%.3f,PRECISE=NO", startOffsetSeconds))
                 }
             } else if line.isEmpty || line.hasPrefix("#") {
+                if line.hasPrefix("#EXTINF:") { duration = Double(line.dropFirst(8).prefix { $0 != "," }) ?? 0 }
                 out.append(Self.rewriteUriAttribute(line) { raw in
                     guard let absolute = URL(string: raw, relativeTo: remote)?.absoluteURL else { return nil }
-                    guard retag, line.hasPrefix("#EXT-X-MAP") else { return absolute.absoluteString }
+                    guard retag || resumes, line.hasPrefix("#EXT-X-MAP") else { return absolute.absoluteString }
                     lock.lock()
                     let index = nextInit
                     nextInit += 1
@@ -148,6 +179,8 @@ final class PlaylistShim {
                     return "i\(index).mp4"
                 })
             } else if let absolute = URL(string: line, relativeTo: remote)?.absoluteURL {
+                if resumes, resumeSegment == nil, elapsed + duration > startOffsetSeconds { resumeSegment = absolute }
+                elapsed += duration
                 out.append(absolute.absoluteString)
             } else {
                 out.append(line)
@@ -157,6 +190,8 @@ final class PlaylistShim {
         lock.lock()
         mediaCache[n] = rewritten
         initUrls.merge(inits) { _, new in new }
+        if retag { retaggedInits.formUnion(inits.keys) }
+        if let resumeSegment { for index in inits.keys { resumeSegments[index] = resumeSegment } }
         lock.unlock()
         return .data(Data(rewritten.utf8), contentType: Self.m3u8)
     }
@@ -168,18 +203,22 @@ final class PlaylistShim {
         return value == "PQ" || value == "HLG"
     }
 
-    /// Init segment iN: the server's, with every video entry retagged BT.709.
+    /// Init segment iN: the server's, with every video entry retagged BT.709 for an SDR variant under `sdrInit`.
+    /// A resume asks the server for the segment holding the resume point first.
     func initResponse(_ n: Int) -> LocalHTTPResponse {
         lock.lock()
         let cached = initCache[n]
         let remote = initUrls[n]
+        let retag = retaggedInits.contains(n)
+        let resumeSegment = resumeSegments[n]
         lock.unlock()
         if let cached { return .data(cached, contentType: Self.mp4) }
+        if let resumeSegment { awaitHeaders(resumeSegment) }
         guard let remote, let data = fetchData(remote) else {
             NSLog("[PlaylistShim] init segment %d fetch failed", n)
             return .notFound
         }
-        let retagged = InitSegmentSdr.normalise(data)
+        let retagged = retag ? InitSegmentSdr.normalise(data) : nil
         NSLog("[PlaylistShim] init segment %d: %@", n, retagged == nil ? "served as it came" : "colour retagged BT.709 to match the SDR variant")
         let served = retagged ?? data
         lock.lock()

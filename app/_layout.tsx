@@ -28,6 +28,7 @@ import { useCardPalette } from "@/hooks/useCardPalette";
 import { PlayQueueProvider } from "@/contexts/PlayQueueContext";
 import { registerMultiAudioPlugin } from "@/services/multiAudioLoader";
 import { applyScreenshotSizeLockAtLaunch } from "@/services/screenshotSizeLock";
+import { notifyScreenAppeared } from "@/services/screenAppeared";
 import { videoDecodeSupport } from "@/services/localRemux";
 import { watchRecordingHolds } from "@/services/recordingHold";
 import { startShelfChannelEdits } from "@/services/topShelfChannelEdits";
@@ -37,6 +38,12 @@ import { t } from "@/services/i18n";
 import { LocaleBoundary } from "@/components/locale-boundary";
 import { useLocale } from "@/hooks/useLocale";
 
+const ROOT_SCREEN_LISTENERS = {
+  transitionEnd: (event: { data: { closing: boolean } }) => {
+    if (!event.data.closing) notifyScreenAppeared();
+  },
+};
+
 /**
  * LogBox off, both platforms.
  *
@@ -45,7 +52,7 @@ import { useLocale } from "@/hooks/useLocale";
  *
  * `ignoreAllLogs()` alone is not enough, and was also only applied on TV before. It sets
  * LogBoxData's `isDisabled`, which suppresses the notification toasts and nothing else:
- * `LogBoxInspectorContainer.render()` (react-native 0.85) never reads that flag, so an
+ * `LogBoxInspectorContainer.render()` (react-native 0.88) never reads that flag, so an
  * uncaught error still takes over the whole screen. React Native offers no switch for that
  * screen. On tvOS it is worse than useless: it claims focus, and the remote cannot reliably
  * get out of it.
@@ -201,13 +208,11 @@ function RootLayoutInner() {
                   native tab bar on screen to steal focus on tvOS. Both share this one provider. */}
             <LibraryFiltersProvider>
               <ThemeProvider value={navigationTheme}>
-                <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.BACKGROUND } }} screenLayout={localeScreenLayout}>
-                  <Stack.Protected guard={showTabs}>
+                <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.BACKGROUND } }} screenLayout={localeScreenLayout} screenListeners={ROOT_SCREEN_LISTENERS}>
+                  <Stack.Protected guard={showTabs} redirectTo="/who-is-watching">
                     <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   </Stack.Protected>
-                  {/* Declared first after the tabs: the stack's first remaining route is what an
-                      emptied stack lands on when the tabs leave it. Nothing lies beneath it, so Menu
-                      and back leave the app, as at any root. */}
+                  {/* Nothing lies beneath it, so Menu and back leave the app, as at any root. */}
                   <Stack.Screen name="who-is-watching" options={{ headerShown: false, gestureEnabled: false, animation: Platform.isTV ? "fade" : "default" }} />
                   {/* Folder browsing is a ROOT route, not nested in (tabs): a route inside the tabs
                       leaves the native tab bar on screen, and on tvOS the focus engine hands it focus
@@ -653,6 +658,22 @@ function RootLayoutInner() {
                             headerTitle: t("settings.appearance"),
                             headerTitleStyle: { color: COLORS.TEXT_PRIMARY },
                             headerBackTitle: t("settings.title"),
+                            animation: "fade",
+                          }
+                    }
+                  />
+                  <Stack.Screen
+                    name="background-pick"
+                    options={
+                      Platform.isTV
+                        ? { headerShown: false, animation: "fade" }
+                        : {
+                            headerShown: true,
+                            headerTransparent: true,
+                            headerShadowVisible: false,
+                            headerTitle: t("appearance.backgroundPickTitle"),
+                            headerTitleStyle: { color: COLORS.TEXT_PRIMARY },
+                            headerBackTitle: t("settings.appearance"),
                             animation: "fade",
                           }
                     }

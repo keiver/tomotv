@@ -549,10 +549,10 @@ export async function fetchFavoriteIds(parentId?: string): Promise<Set<string>> 
  * Full favorite items for the home tab's Favorites shelf, newest additions first (Jellyfin has
  * no date-favorited sort). Same recursive `Filters=IsFavorite` no-ParentId shape as
  * fetchFavoriteIds (the reliable one), plus container kinds so a favorited Series or album
- * shows as one navigable card. Deliberately uncached: a heart toggle must show on the next
- * fetch. Non-critical display data: never throws, null on failure.
+ * shows as one navigable card; `types` narrows the row to those kinds. Deliberately uncached: a
+ * heart toggle must show on the next fetch. Non-critical display data: never throws, null on failure.
  */
-export async function fetchFavoriteItems(limit = 20): Promise<JellyfinItem[] | null> {
+export async function fetchFavoriteItems(limit = 20, types?: readonly string[]): Promise<JellyfinItem[] | null> {
   const config = await getConfig();
 
   if (!config.server || !config.apiKey || !config.userId) {
@@ -562,7 +562,7 @@ export async function fetchFavoriteItems(limit = 20): Promise<JellyfinItem[] | n
   const query = new URLSearchParams({
     Recursive: "true",
     Filters: "IsFavorite",
-    IncludeItemTypes: [...PLAYABLE_ITEM_TYPES, "Series", "MusicAlbum", "BoxSet"].join(","),
+    IncludeItemTypes: (types ?? [...PLAYABLE_ITEM_TYPES, "Series", "MusicAlbum", "BoxSet"]).join(","),
     Fields: "Path,MediaStreams,Genres,ProductionYear,ParentId,ImageTags,PrimaryImageAspectRatio",
     EnableUserData: "true",
     Limit: String(limit),

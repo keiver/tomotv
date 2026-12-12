@@ -1,7 +1,6 @@
 import { MultiviewEmptySpot } from "@/components/live-tv/multiview-empty-spot";
 import { MultiviewTile } from "@/components/live-tv/multiview-tile";
 import { COLORS } from "@/constants/colors";
-import { useLoadingActions } from "@/contexts/LoadingContext";
 import { PinnedCornerButtons } from "@/components/live-tv/pinned-corner-buttons";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useChannelWall } from "@/hooks/useChannelWall";
@@ -34,7 +33,7 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, useTVEventHandler, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, useTVEventHandler, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -57,7 +56,7 @@ export default function MultiviewScreen() {
   const { channelId, channelName } = useLocalSearchParams<{ channelId?: string; channelName?: string }>();
   const preferences = useLiveTvPreferences();
   const arrangement = preferences.multiview;
-  const { wall } = useChannelWall(preferences);
+  const { wall, isLoading: wallLoading } = useChannelWall(preferences);
   const isFocused = useIsFocused();
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
@@ -93,6 +92,7 @@ export default function MultiviewScreen() {
   const spotIds = useMemo(() => arrangement.spots.filter((id): id is string => !!id), [arrangement.spots]);
   const [airing, setAiring] = useState<Map<string, JellyfinItem>>(new Map());
   const spotKey = spotIds.join(",");
+  const [readKey, setReadKey] = useState("");
   const stale = spotIds.some((id) => {
     const program = airing.get(id)?.CurrentProgram;
     return !program || programTimes(program).endMs <= nowMs;
@@ -104,7 +104,10 @@ export default function MultiviewScreen() {
       .then((items) => {
         if (current) setAiring(new Map(items.map((item) => [item.Id, item])));
       })
-      .catch((error) => logger.warn("Multiview programmes unread", error, { screen: "Multiview" }));
+      .catch((error) => logger.warn("Multiview programmes unread", error, { screen: "Multiview" }))
+      .finally(() => {
+        if (current) setReadKey(spotKey);
+      });
     return () => {
       current = false;
     };
@@ -157,17 +160,15 @@ export default function MultiviewScreen() {
   const openLayouts = useCallback(() => router.push({ pathname: "/multiview-layout", params: soundId ? { sound: soundId } : {} }), [router, soundId]);
   // Apple TV: the player route takes the spot's live session. iPhone, iPad and Mac: the same player goes to AVKit's presented player.
   const { open: presentSound } = player;
-  const { showGlobalLoader } = useLoadingActions();
   const soundName = soundChannel?.Name;
   const openFull = useCallback(() => {
     if (Platform.isTV) {
       if (!soundId) return;
-      showGlobalLoader();
       router.push({ pathname: "/player", params: { videoId: soundId, videoName: soundName, live: "1" } });
       return;
     }
     presentSound();
-  }, [router, presentSound, showGlobalLoader, soundId, soundName]);
+  }, [router, presentSound, soundId, soundName]);
   const select = useCallback(
     (index: number) => {
       const id = arrangement.spots[index];
@@ -241,7 +242,7 @@ export default function MultiviewScreen() {
   const [stageY, setStageY] = useState(0);
   const onStageScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => setStageY(event.nativeEvent.contentOffset.y);
   // The stage's top-left corner in the window, where the player's frame is measured from.
-  const containerRef = useRef<View>(null);
+  const containerRef = useRef<ViewInstance>(null);
   const [stageOrigin, setStageOrigin] = useState<{ x: number; y: number } | null>(null);
   const measureStage = useCallback(() => {
     containerRef.current?.measureInWindow((x, y) => setStageOrigin((prev) => (prev && prev.x === x + insets.left && prev.y === y + headerHeight ? prev : { x: x + insets.left, y: y + headerHeight })));
@@ -349,7 +350,8 @@ export default function MultiviewScreen() {
   const spots = spotRects.map((rect, index) => {
     const id = arrangement.spots[index];
     const channel = id ? byId.get(id) : undefined;
-    if (!id) return <MultiviewEmptySpot key={`empty-${index}`} rect={rect} onPress={() => pick(index)} />;
+    const lost = !!id && !channel && !wallLoading && readKey === spotKey;
+    if (!id || lost) return <MultiviewEmptySpot key={`empty-${index}`} rect={rect} onPress={() => pick(index)} />;
     if (!channel) return null;
     const inPlayer = !IS_TV && index === sound;
     return (

@@ -428,6 +428,21 @@ describe("waiting for the provider to free its stream", () => {
     expect(reservation?.free).toBe(true);
   });
 
+  it("keeps waiting through a failed account read at a set limit of 1 once the provider has answered in the same wait", async () => {
+    (providerStreamsInUse as jest.Mock).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValueOnce(null).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValue({ active: 0, max: 1 });
+    let reservation: Awaited<ReturnType<typeof reserveForRecording>> | undefined;
+    void reserveForRecording("ch-a").then((result) => (reservation = result));
+    await jest.advanceTimersByTimeAsync(600);
+    expect(reservation).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(reservation?.free).toBe(true);
+  });
+
+  it("starts at once when the account read fails and the provider has never answered", async () => {
+    expect((await reserveForRecording("ch-a"))?.free).toBe(true);
+    expect(providerStreamsInUse).toHaveBeenCalledTimes(1);
+  });
+
   it("gives up without a timer when the viewer cancels or the span ends, and lets the provider go", async () => {
     (providerStreamsInUse as jest.Mock).mockResolvedValue({ active: 1, max: 1 });
     const cancel = new AbortController();

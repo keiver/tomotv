@@ -13,6 +13,8 @@ const CIRCLE = IS_TV ? 104 : 66;
 const SLOT = CIRCLE + (IS_TV ? 24 : 10);
 const ICON = IS_TV ? 46 : 28;
 const LABEL = IS_TV ? 19 : 11;
+/** Narrower than the slot, so a short two-word caption wraps onto its second line. */
+const LABEL_WIDTH = IS_TV ? 102 : 62;
 const REST_FILL = withAlpha(COLORS.TEXT_PRIMARY, 0.14);
 /** Extra space between the toggles and the actions after them. */
 const GROUP_GAP = IS_TV ? 40 : 14;
@@ -24,6 +26,8 @@ const MESSAGE_MS = 2200;
 interface InfoActionRowProps {
   isFavorite?: boolean;
   isPlayed?: boolean;
+  /** A book: the played toggle says read where it says watched. */
+  read?: boolean;
   /** Progress was cleared while this panel has been open, so the snapshot is still restorable. */
   cleared?: boolean;
   /** Resolve false when the write did not land, so the caption reports what happened. Omit where no favorite is readable. */
@@ -44,9 +48,8 @@ interface InfoActionRowProps {
 
 export type InfoExtraAction = {
   key: string;
+  /** What the press does, shown under the circle. */
   label: string;
-  /** One word inside the circle. */
-  word: string;
   destructive?: boolean;
   onPress: () => void;
 } & ({ icon: keyof typeof Ionicons.glyphMap; symbol?: never } | { /** An SF Symbol name, drawn in place of an Ionicon. */ symbol: string; icon?: never });
@@ -66,8 +69,7 @@ interface ToggleCircle {
   icon: string;
   offIcon: string;
   selected: boolean;
-  word: string;
-  accessibilityLabel: string;
+  label: string;
   /** The write the press makes; `done` is what the caption reports when it lands. */
   run: () => boolean | Promise<boolean>;
   done: string;
@@ -79,7 +81,7 @@ interface ToggleCircle {
  *
  * One bare arrow throughout, always lit: the button is the circle, so a ringed glyph draws a
  * ring inside a ring, and a dim rest state would read as unavailable on an action that is not
- * a toggle. State lives in the caption.
+ * a toggle. State lives in the label.
  */
 const downloadCopy = (): Record<DownloadCircleState, { label: string; done: string }> => ({
   none: { label: t("info.download"), done: "" },
@@ -92,16 +94,16 @@ const downloadCopy = (): Record<DownloadCircleState, { label: string; done: stri
 
 /**
  * The panel's secondary controls: one circle per control, toggles first, each holding its
- * icon with its word underneath, and a caption under the row. Only the focused circle is filled.
+ * icon with what its next press does underneath. Only the focused circle is filled.
  *
- * On tvOS the caption names what the focused control's next press will do; on both platforms a
- * press replaces it with what just happened.
+ * The caption under the row is empty until a press, then reports what just happened.
  */
 type ActionKey = "favorite" | "watched" | "progress" | "download" | "stop" | `extra:${string}`;
 
 export function InfoActionRow({
   isFavorite = false,
   isPlayed = false,
+  read = false,
   cleared = false,
   onToggleFavorite,
   onToggleWatched,
@@ -137,23 +139,10 @@ export function InfoActionRow({
 
   // Labels state the press, not the noun, so the caption reads the same way the row acts.
   const favoriteLabel = isFavorite ? t("info.removeFavorite") : t("info.addFavorite");
-  const watchedLabel = isPlayed ? t("info.markUnwatched") : t("info.markWatched");
+  const watchedLabel = read ? (isPlayed ? t("info.markUnread") : t("info.markRead")) : isPlayed ? t("info.markUnwatched") : t("info.markWatched");
+  const watchedDone = read ? (isPlayed ? t("info.markedUnread") : t("info.markedRead")) : isPlayed ? t("info.markedUnwatched") : t("info.markedWatched");
   const progressLabel = cleared ? t("info.restoreProgress") : t("info.clearProgress");
   const download = downloadCopy()[downloadState ?? "none"];
-  const focusLabel =
-    focused === "favorite"
-      ? favoriteLabel
-      : focused === "watched"
-        ? watchedLabel
-        : focused === "progress"
-          ? progressLabel
-          : focused === "download"
-            ? download.label
-            : focused === "stop"
-              ? stopSpent
-                ? ""
-                : t("liveTv.stopRecording")
-              : (extras.find((extra) => focused === `extra:${extra.key}`)?.label ?? "");
 
   // Awaited: reporting before the write lands claims a success the server can still refuse,
   // and a glyph this small cannot contradict the caption afterwards.
@@ -173,9 +162,9 @@ export function InfoActionRow({
   const circleFor = (key: ActionKey, alarm = false) => ({ ...circleStyle, backgroundColor: focused === key ? (alarm ? COLORS.DESTRUCTIVE : accent) : REST_FILL });
   // Actions carry the pill CTA's border; toggles never do.
   const actionFor = (key: ActionKey, alarm = false) => ({ ...circleFor(key, alarm), borderWidth: BUTTON_BORDER_WIDTH, borderColor: alarm ? COLORS.DESTRUCTIVE : accent });
-  const wordFor = (key: ActionKey, word: string) => (
-    <Text style={[styles.label, { maxWidth: fitted.slot - 4 }, focused === key && styles.labelFocused]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-      {word}
+  const labelFor = (key: ActionKey, label: string) => (
+    <Text style={[styles.label, { maxWidth: Math.min(LABEL_WIDTH, fitted.slot - 4) }, focused === key && styles.labelFocused]} numberOfLines={2} adjustsFontSizeToFit minimumFontScale={0.6}>
+      {label}
     </Text>
   );
 
@@ -187,8 +176,7 @@ export function InfoActionRow({
             icon: "heart.fill",
             offIcon: "heart.slash",
             selected: isFavorite,
-            word: t("info.word.favorite"),
-            accessibilityLabel: favoriteLabel,
+            label: favoriteLabel,
             run: onToggleFavorite,
             done: isFavorite ? t("info.removedFavorite") : t("info.addedFavorite"),
           },
@@ -201,10 +189,9 @@ export function InfoActionRow({
             icon: "eye.fill",
             offIcon: "eye.slash",
             selected: isPlayed,
-            word: t("info.word.watched"),
-            accessibilityLabel: watchedLabel,
+            label: watchedLabel,
             run: onToggleWatched,
-            done: isPlayed ? t("info.markedUnwatched") : t("info.markedWatched"),
+            done: watchedDone,
           },
         ]
       : []),
@@ -216,8 +203,7 @@ export function InfoActionRow({
             icon: "bookmark.fill",
             offIcon: "bookmark.slash",
             selected: !cleared,
-            word: t("info.word.progress"),
-            accessibilityLabel: progressLabel,
+            label: progressLabel,
             run: onToggleProgress,
             done: cleared ? t("info.progressRestored") : t("info.progressCleared"),
           },
@@ -243,13 +229,13 @@ export function InfoActionRow({
               variant="secondary"
               style={circleFor(toggle.key)}
               icon={symbol(toggle.key, toggle.selected ? toggle.icon : toggle.offIcon)}
-              accessibilityLabel={toggle.accessibilityLabel}
+              accessibilityLabel={toggle.label}
               accessibilityState={{ selected: toggle.selected }}
               onFocus={() => setFocused(toggle.key)}
               onBlur={() => blur(toggle.key)}
               onPress={press(toggle.run, toggle.done)}
             />
-            {wordFor(toggle.key, toggle.word)}
+            {labelFor(toggle.key, toggle.label)}
           </View>
         ))}
         {(!!onStopRecording || stopSpent) && (
@@ -266,12 +252,12 @@ export function InfoActionRow({
               onBlur={() => blur("stop")}
               onPress={onStopRecording ? press(onStopRecording, t("liveTv.recordingStopped")) : undefined}
             />
-            {wordFor("stop", t("info.word.stop"))}
+            {labelFor("stop", t("liveTv.stopRecording"))}
           </View>
         )}
         {!!onToggleDownload && !!downloadState && (
           // Always lit: this is an action, not a toggle. Every state it renders in is a press
-          // worth making, "none" most of all. Failure takes the ink; the caption carries state.
+          // worth making, "none" most of all. Failure takes the ink; the label carries state.
           <View style={actionSlot("download")}>
             <FocusableButton
               variant="secondary"
@@ -283,7 +269,7 @@ export function InfoActionRow({
               onBlur={() => blur("download")}
               onPress={press(onToggleDownload, download.done)}
             />
-            {wordFor("download", t("info.word.download"))}
+            {labelFor("download", download.label)}
           </View>
         )}
         {extras.map((extra) => {
@@ -299,18 +285,18 @@ export function InfoActionRow({
                 onBlur={() => blur(key)}
                 onPress={extra.onPress}
               />
-              {wordFor(key, extra.word)}
+              {labelFor(key, extra.label)}
             </View>
           );
         })}
       </View>
-      {/* Height is reserved, so the panel never reflows as focus enters and leaves the row. */}
+      {/* Height is reserved, so the panel never reflows when a report comes and goes. */}
       <Text
         style={[styles.caption, message && (message.failed ? styles.captionFailed : styles.captionStatus)]}
         numberOfLines={1}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants">
-        {message?.text || focusLabel}
+        {message?.text}
       </Text>
     </View>
   );
@@ -363,7 +349,6 @@ const styles = StyleSheet.create({
     color: COLORS.TEXT_SECONDARY,
     textAlign: "center",
   },
-  // A report of something that just happened, not the name of what focus is on.
   captionStatus: {
     color: COLORS.SUCCESS,
   },

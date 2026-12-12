@@ -1,5 +1,5 @@
 import { GlassButton } from "@/components/glass-button";
-import { COLORS } from "@/constants/colors";
+import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import { Platform, StyleSheet, View } from "react-native";
 
@@ -13,8 +13,9 @@ interface DurationChipsProps<V extends number> {
   focusSelected?: boolean;
 }
 
-/** One row of glass duration pills inside a section card; the chosen one wears the focus tint and the settings tick. */
+/** One row of glass duration pills inside a section card; the chosen one is ringed and ticked in the accent. */
 export function DurationChips<V extends number>({ options, selected, onSelect, focusSelected = false }: DurationChipsProps<V>) {
+  const { accent } = useCardPalette();
   return (
     <View style={styles.row} collapsable={false}>
       {options.map((option) => {
@@ -24,7 +25,7 @@ export function DurationChips<V extends number>({ options, selected, onSelect, f
             key={option.value}
             title={option.label}
             selected={isSelected}
-            icon={isSelected ? <Ionicons name="checkmark" size={IS_TV ? 26 : 15} color={COLORS.SUCCESS} /> : undefined}
+            icon={isSelected ? <Ionicons name="checkmark" size={IS_TV ? 26 : 15} color={accent} /> : undefined}
             accessibilityState={{ selected: isSelected }}
             hasTVPreferredFocus={focusSelected && isSelected}
             onPress={() => onSelect(option.value)}

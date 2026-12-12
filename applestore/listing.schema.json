@@ -1,0 +1,31 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "App Store listing copy",
+  "description": "The stable store listing, one entry per App Store locale. Read by scripts/appstore/listing.mjs. Single-line fields are strings; description is an array of lines joined with a newline on read.",
+  "type": "object",
+  "required": ["locales"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "locales": {
+      "type": "object",
+      "description": "Keyed by App Store locale, for example en-US or ru.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["name", "subtitle", "promotionalText", "keywords", "description"],
+        "additionalProperties": false,
+        "properties": {
+          "name": { "type": "string", "description": "App Name, 30 characters max." },
+          "subtitle": { "type": "string", "description": "Subtitle, 30 characters max." },
+          "promotionalText": { "type": "string", "description": "Promotional Text, 170 characters max." },
+          "keywords": { "type": "string", "description": "Comma-separated keywords, 100 bytes max." },
+          "description": {
+            "type": "array",
+            "description": "Lines of the Description, 4000 characters max joined. Blank lines are empty strings.",
+            "items": { "type": "string" }
+          }
+        }
+      }
+    }
+  }
+}

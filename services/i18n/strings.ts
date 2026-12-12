@@ -13,6 +13,7 @@ import deCatalogue from "./locales/de.json";
 import enCatalogue from "./locales/en.json";
 import esCatalogue from "./locales/es.json";
 import frCatalogue from "./locales/fr.json";
+import ruCatalogue from "./locales/ru.json";
 
 export const en = enCatalogue;
 
@@ -22,5 +23,6 @@ export type Catalogue = Partial<Record<StringKey, string>>;
 export const de: Catalogue = deCatalogue;
 export const fr: Catalogue = frCatalogue;
 export const es: Catalogue = esCatalogue;
+export const ru: Catalogue = ruCatalogue;
 
-export const catalogues: Record<string, Catalogue> = { en, de, fr, es };
+export const catalogues: Record<string, Catalogue> = { en, de, fr, es, ru };

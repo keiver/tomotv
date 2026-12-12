@@ -11,6 +11,7 @@ jest.mock("expo-file-system", () => require("./fakeFileSystem"));
 const mockFetch = jest.fn();
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios", isTV: false },
   NativeModules: { FileAttributes: { setExcludedFromBackup: jest.fn(async () => null) } },
   AppState: { addEventListener: jest.fn(() => ({ remove: jest.fn() })) },
@@ -25,7 +26,7 @@ jest.mock("@/services/jellyfin/session", () => ({
 jest.mock("@/services/jellyfin/http", () => ({ fetchWithTimeout: (...args: unknown[]) => mockFetch(...args) }));
 
 import { fetchVideoDetails } from "@/services/jellyfin/items";
-import { recordLocalPosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { manifestEntry, putEntry, resetManifestCache } from "@/services/downloads/manifest";
 import { ensureItemDirectory, mediaFile } from "@/services/downloads/paths";
 import { fakeFs } from "./fakeFileSystem";
@@ -93,6 +94,50 @@ describe("a held item never waits on the server", () => {
     expect(entry?.item.UserData?.Played).toBe(true);
     // Nothing is owed to the server, so no replay is queued.
     expect(entry?.pendingProgress).toBeUndefined();
+  });
+
+  it("drops the position held for the server once the server took a newer one", () => {
+    seedReady(0);
+    recordOfflinePosition(ITEM, 0, true);
+    expect(manifestEntry(ITEM)?.pendingProgress).toBeDefined();
+
+    clearOfflinePosition(ITEM);
+
+    expect(manifestEntry(ITEM)?.pendingProgress).toBeUndefined();
+  });
+
+  it("marks a finished download watched and holds nothing once the server took it", async () => {
+    seedReady(500);
+    recordOfflinePosition(ITEM, 500, false);
+    mockFetch.mockResolvedValue({ ok: true, status: 204 });
+
+    await recordFinished(ITEM);
+
+    expect(manifestEntry(ITEM)?.item.UserData).toMatchObject({ PlaybackPositionTicks: 0, Played: true });
+    expect(manifestEntry(ITEM)?.pendingProgress).toBeUndefined();
+    expect(JSON.parse(mockFetch.mock.calls[0][1].body)).toEqual({ PlaybackPositionTicks: 0, Played: true });
+  });
+
+  it("holds the watched mark of a finished download while the server cannot be reached", async () => {
+    seedReady(500);
+
+    await recordFinished(ITEM);
+
+    expect(manifestEntry(ITEM)?.item.UserData).toMatchObject({ PlaybackPositionTicks: 0, Played: true });
+    expect(manifestEntry(ITEM)?.pendingProgress).toMatchObject({ ticks: 0, played: true });
+  });
+
+  it("asks the server nothing when the finished item is not downloaded", async () => {
+    await recordFinished("not-downloaded");
+
+    expect(mockFetch).not.toHaveBeenCalled();
+  });
+
+  it("stamps when a local position was saved", () => {
+    seedReady(0);
+    const before = Date.now();
+    recordLocalPosition(ITEM, 999, false);
+    expect(Date.parse(manifestEntry(ITEM)?.item.UserData?.LastPlayedDate ?? "")).toBeGreaterThanOrEqual(before - 1000);
   });
 
   it("still asks the server for something that is not downloaded", async () => {

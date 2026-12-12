@@ -44,6 +44,23 @@ describe("preferredAudioStreamIndex", () => {
     expect(preferredAudioStreamIndex(commentaryFirst, "en")).toBe(2);
   });
 
+  it("leaves the file's default track when that track carries no language, though a later track is in the stored one", () => {
+    const untaggedMainThenCommentary = [
+      { Index: 1, Language: "und", IsDefault: true },
+      { Index: 8, Language: "eng", IsDefault: false },
+    ];
+    expect(preferredAudioStreamIndex(untaggedMainThenCommentary, "en")).toBeNull();
+    expect(
+      preferredAudioStreamIndex(
+        [
+          { Index: 1, Language: "" },
+          { Index: 8, Language: "eng" },
+        ],
+        "en",
+      ),
+    ).toBeNull();
+  });
+
   it("takes the first match when none is flagged default", () => {
     expect(
       preferredAudioStreamIndex(

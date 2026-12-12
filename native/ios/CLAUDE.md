@@ -14,7 +14,7 @@ Tomo's own native modules. Each one is a folder here, copied into the generated 
 1. Create `native/ios/<Name>/` with its `.swift` and `.m` files.
 2. Create `plugins/with<Name>.js`: a file list and one call to `withNativeModuleFiles` from `plugins/nativeModuleFiles.js`. `plugins/withNetworkInfo.js` is the whole pattern.
 3. Add `./plugins/with<Name>` to `app.json`.
-4. Add `native/ios/<Name>` to the native module list in the root `CLAUDE.md`.
+4. Add `<Name>` under "What each folder is" below.
 5. Run `npx jest __tests__/claudeMd.test.ts scripts/__tests__/nativeModulePlugins.test.js`.
 
 ## What each folder is
@@ -23,8 +23,11 @@ Tomo's own native modules. Each one is a folder here, copied into the generated 
 - `NetworkInfo`: the device's own IPv4 address and netmask.
 - `DeviceEnvironment`: which kind of host the app runs on.
 - `MacKeyCommands`: the Mac's hardware keys and double click; `plugins/withMacKeyCommands.js` also installs its root view controller.
+- `MacTabBar`: records the Catalyst tabs' window toolbar and releases that exact toolbar when the host is torn down.
 - `FileAttributes`: the do-not-back-up flag on downloads.
 - `RemoteTouch`: two touches on the Apple TV remote's surface.
+- `ImagePicker`: the system photo picker for one image (iPhone, iPad, Mac).
+- `ImageWriter`: an image file rewritten as a JPEG at a given size and blur.
 - `AudioQueuePlayer`, `BookRenderer`, `LyricsListener`, `SubtitleSearch`, `TunerGroups`, `TopShelf`, `TopShelfReload`: each its own feature, named by its folder.
 
 Swift tests live in `native/ios/Tests/`, built through `native/ios/Package.swift`.

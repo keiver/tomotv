@@ -721,6 +721,19 @@ export async function fetchRecordings(): Promise<{ items: JellyfinItem[]; total?
   return { items: withoutRefusedRecordings((json.Items ?? []) as JellyfinItem[]), total: json.TotalRecordCount };
 }
 
+/** The recordings being written now, for a home row: null on failure, never a throw. */
+export async function fetchActiveRecordings(limit = 12): Promise<JellyfinItem[] | null> {
+  try {
+    const query = await userQuery({ isInProgress: "true", limit: String(limit), enableImages: "true", enableUserData: "true", fields: "PrimaryImageAspectRatio", enableTotalRecordCount: "false" });
+    const response = await liveTvRequest(`/LiveTv/Recordings?${query}`, {}, API_TIMEOUTS.QUICK);
+    const json = (await response.json()) as { Items?: JellyfinItem[] };
+    return withoutRefusedRecordings(json.Items ?? []);
+  } catch (error) {
+    logger.warn("Failed to fetch active recordings", error, { service: "LiveTv" });
+    return null;
+  }
+}
+
 /** The recording a timer is writing now; null while it has none. */
 export async function fetchInProgressRecording(timerId: string): Promise<JellyfinItem | null> {
   const response = await liveTvRequest(`/LiveTv/Recordings?${await userQuery({ isInProgress: "true" })}`, {}, API_TIMEOUTS.QUICK);

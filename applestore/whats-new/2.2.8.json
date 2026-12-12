@@ -1,0 +1,62 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.8",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- Audio and subtitle choices are saved to your Jellyfin account, so every device uses them",
+        "- Live TV on iPhone: drag the new glass knob to resize the channel column",
+        "- A refreshed app icon",
+        "- Audio and subtitle picks no longer reset when you return to the app",
+        "- Subtitles no longer turn off when a file labels its language differently"
+      ],
+      "tvOS": [
+        "- Audio and subtitle choices are saved to your Jellyfin account, so every device uses them",
+        "- Audio and subtitle picks no longer reset when you return to the app",
+        "- Subtitles no longer turn off when a file labels its language differently"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- Audio- und Untertitelwahl werden in deinem Jellyfin-Konto gespeichert und gelten auf jedem Gerät",
+        "- Live-TV auf dem iPhone: Zieh den neuen Glasregler, um die Senderspalte anzupassen",
+        "- Ein überarbeitetes App-Symbol",
+        "- Gewählte Tonspur und Untertitel bleiben erhalten, wenn du zur App zurückkehrst",
+        "- Untertitel schalten sich nicht mehr ab, wenn eine Datei die Sprache anders bezeichnet"
+      ],
+      "tvOS": [
+        "- Audio- und Untertitelwahl werden in deinem Jellyfin-Konto gespeichert und gelten auf jedem Gerät",
+        "- Gewählte Tonspur und Untertitel bleiben erhalten, wenn du zur App zurückkehrst",
+        "- Untertitel schalten sich nicht mehr ab, wenn eine Datei die Sprache anders bezeichnet"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- Vos choix d'audio et de sous-titres sont enregistrés dans votre compte Jellyfin et s'appliquent sur tous vos appareils",
+        "- TV en direct sur iPhone : faites glisser le nouveau curseur en verre pour redimensionner la colonne des chaînes",
+        "- Une icône d'app rafraîchie",
+        "- La piste audio et les sous-titres choisis ne changent plus quand vous revenez dans l'app",
+        "- Les sous-titres ne se désactivent plus quand un fichier nomme la langue autrement"
+      ],
+      "tvOS": [
+        "- Vos choix d'audio et de sous-titres sont enregistrés dans votre compte Jellyfin et s'appliquent sur tous vos appareils",
+        "- La piste audio et les sous-titres choisis ne changent plus quand vous revenez dans l'app",
+        "- Les sous-titres ne se désactivent plus quand un fichier nomme la langue autrement"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- Tus opciones de audio y subtítulos se guardan en tu cuenta de Jellyfin y se usan en todos tus dispositivos",
+        "- TV en vivo en iPhone: arrastra el nuevo control de cristal para cambiar el ancho de la columna de canales",
+        "- Un icono de la app renovado",
+        "- La pista de audio y los subtítulos elegidos ya no cambian al volver a la app",
+        "- Los subtítulos ya no se desactivan cuando un archivo nombra el idioma de otra forma"
+      ],
+      "tvOS": [
+        "- Tus opciones de audio y subtítulos se guardan en tu cuenta de Jellyfin y se usan en todos tus dispositivos",
+        "- La pista de audio y los subtítulos elegidos ya no cambian al volver a la app",
+        "- Los subtítulos ya no se desactivan cuando un archivo nombra el idioma de otra forma"
+      ]
+    }
+  }
+}

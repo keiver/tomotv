@@ -45,7 +45,7 @@ function render() {
 }
 
 describe("the Demo credits screen", () => {
-  const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   beforeEach(() => openURL.mockClear());
 
   it("lists one row per item under its library heading in one card: the maker below the title, the licence's short name at the edge, no trailing glyph, no licence rows off TV", () => {

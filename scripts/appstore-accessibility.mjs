@@ -1,25 +1,23 @@
 #!/usr/bin/env node
 /**
- * Accessibility Nutrition Labels from scripts/appstore/accessibility.json, which keeps one
- * entry per app version. The store gets, per device, the entry of the version live on that
- * device's platform; a live version without an entry is skipped.
+ * Accessibility Nutrition Labels from scripts/appstore/accessibility.json, which holds the
+ * answers for each device. The store is made to match the file; a device whose platform has
+ * no live version is skipped.
  *
  * Usage:
  *   npm run meta:a11y -- --check       check the file offline, then stop
- *   npm run meta:a11y -- --prepare     give app.json's version an entry (a copy of the newest when missing), offline
  *   npm run meta:a11y -- --dry-run     print the plan, write nothing
  *   npm run meta:a11y                  create or update the drafts
  *   npm run meta:a11y -- --publish     also publish every draft the store does not show yet
  *
- * `npm run archive -- <build> --upload` runs --prepare before building and --publish after
- * the listing text. Apple publishes only for devices with a live version.
+ * `npm run archive -- <build> --upload` runs --check before building and --publish after
+ * the listing text.
  */
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
-import { createBody, liveAnswers, liveVersion, planDeclarations, publishBody, readAccessibility, summary, updateBody, withVersion } from "./appstore/accessibility.mjs";
+import { createBody, liveAnswers, liveVersion, planDeclarations, publishBody, readAccessibility, summary, updateBody } from "./appstore/accessibility.mjs";
 import { PLATFORMS, platformVersions } from "./appstore/platforms.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -30,7 +28,6 @@ const args = process.argv.slice(2);
 const flag = (n) => args.includes(n);
 const DRY = flag("--dry-run");
 const CHECK = flag("--check");
-const PREPARE = flag("--prepare");
 const PUBLISH = flag("--publish");
 
 function fail(msg) {
@@ -38,9 +35,8 @@ function fail(msg) {
   process.exit(1);
 }
 
-function printEntry(version, entry) {
-  for (const [family, answers] of Object.entries(entry)) console.log(`  ${version} ${family}: ${summary(answers)}`);
-}
+const unknown = args.filter((arg) => !["--dry-run", "--check", "--publish"].includes(arg));
+if (unknown.length) fail(`Unknown option ${unknown.join(", ")}. Use --check, --dry-run or --publish.`);
 
 async function main() {
   let record;
@@ -50,18 +46,8 @@ async function main() {
     fail(error.message);
   }
   if (CHECK) {
-    for (const [version, entry] of Object.entries(record)) printEntry(version, entry);
+    for (const [family, answers] of Object.entries(record)) console.log(`  ${family}: ${summary(answers)}`);
     return console.log("\n✓ accessibility.json is valid");
-  }
-  if (PREPARE) {
-    const version = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
-    const prepared = withVersion(record, version);
-    if (prepared.copiedFrom) {
-      fs.writeFileSync(FILE, `${JSON.stringify(prepared.record, null, 2)}\n`);
-      console.log(`  ${version} had no accessibility entry: copied ${prepared.copiedFrom}'s. Re-check it for this release and commit the file.`);
-    }
-    printEntry(version, prepared.record[version]);
-    return;
   }
 
   const api = client(ascEnv(ROOT));
@@ -77,13 +63,13 @@ async function main() {
   console.log(`\nApp Store Connect: ${BUNDLE_ID}${DRY ? " (dry run)" : ""}`);
   for (const device of devices) {
     if (!device.answers) {
-      console.log(`  ${device.family}: ${device.version ? `${device.version} live, no entry` : "no live version"}, skipped`);
+      console.log(`  ${device.family}: no live version, skipped`);
       continue;
     }
     const step = steps.find((s) => s.family === device.family);
     const what = step.write === "create" ? "create a draft" : step.write === "update" ? `update the draft (${step.changed.join(", ")})` : "draft matches";
     const shown = step.publish ? (PUBLISH ? ", then publish" : ", not published yet") : ", already on the store";
-    console.log(`  ${device.family}: ${device.version} live: ${summary(device.answers)}; ${what}${shown}`);
+    console.log(`  ${device.family}: ${summary(device.answers)}; ${what}${shown}`);
   }
   if (DRY) return console.log("\n--dry-run: nothing written");
 

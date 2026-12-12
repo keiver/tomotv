@@ -1,7 +1,7 @@
 import { hasMoreBelow } from "@/components/settings/MoreBelowHint";
 import { settingsStyles } from "@/components/settings/styles";
 import React, { useCallback, useRef, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance, type StyleProp, type ViewStyle } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -37,7 +37,7 @@ interface SectionListCardProps<T> {
  * so tvOS focus can walk the whole list and the height cap is honoured.
  */
 export function SectionListCard<T>({ groups, keyExtractor, renderRow, footer, style, listStyle }: SectionListCardProps<T>) {
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
 
   // Scroll metrics and row bounds live in refs; state holds only the booleans and the
   // hint's row, so a focus step or scroll frame that changes nothing re-renders nothing.

@@ -1,7 +1,7 @@
 import Foundation
 
 extension RemuxSession {
-    /// The loopback URL of a live HLS master cut to its top variant and renditions, or nil to open the input as
+    /// The loopback URL of a live HLS master cut to its top variant and renditions (or of the feed's copy of a media playlist), or nil to open the input as
     /// given. The first read checks the master for DRM, and the variant beside the open; either fails the session.
     func trimmedLiveSource(_ urlString: String, headers: [String: String]) -> String? {
         // A request to a raw stream is one more connection the provider counts beside the open.
@@ -16,16 +16,18 @@ extension RemuxSession {
             fail("channel is DRM protected (\(system))")
             return nil
         }
-        guard text.contains("#EXT-X-STREAM-INF"),
-              let trimmed = LiveVariantPicker.trimmedMaster(text, base: (finalURL ?? url).absoluteString, audioLanguage: config.liveAudioLanguage),
-              let variant = trimmed.split(separator: "\n").last.flatMap({ URL(string: String($0)) }) else { return nil }
-        if firstRead {
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard case .status(let code, _, let body) = EndpointProbe.request(variant, headers: headers, keepBody: true, timeout: 5),
-                      (200..<300).contains(code), let system = body.flatMap({ String(data: $0, encoding: .utf8) }).flatMap(LiveVariantPicker.drmKeyFormat) else { return }
-                self?.fail("channel is DRM protected (\(system))")
-            }
+        guard text.contains("#EXT-X-STREAM-INF") else {
+            // A media playlist opened directly: the feed reads it when its first read names a discontinuity it can absorb.
+            guard firstRead, liveFeed() != nil || LiveHlsFeed.needsRestamp(text, playlist: LiveMediaPlaylist.parse(text, base: finalURL ?? url)) else { return nil }
+            stateLock.lock()
+            let feed = liveHlsFeed ?? LiveHlsFeed(headers: headers)
+            liveHlsFeed = feed
+            stateLock.unlock()
+            feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: url)
+            return "\(base)/\(LiveHlsFeed.videoId).m3u8"
         }
+        guard let trimmed = LiveVariantPicker.trimmedMaster(text, base: (finalURL ?? url).absoluteString, audioLanguage: config.liveAudioLanguage),
+              let variant = trimmed.split(separator: "\n").last.flatMap({ URL(string: String($0)) }) else { return nil }
         // Subtitle renditions stay out of what FFmpeg opens; the engine reads them itself.
         let subtitles = trimmed.split(separator: "\n").map(String.init).filter { $0.hasPrefix("#EXT-X-MEDIA:") && $0.contains("TYPE=SUBTITLES") }
         let opened = trimmed.split(separator: "\n").map(String.init).filter { !subtitles.contains($0) }
@@ -39,8 +41,34 @@ extension RemuxSession {
         let identity = { (rendition: String) in
             ["GROUP-ID", "NAME", "LANGUAGE", "ASSOC-LANGUAGE", "FORCED", "CHARACTERISTICS"].map { LiveVariantPicker.attribute($0, in: rendition) }
         }
+        if firstRead {
+            // The variant's DRM read must not hold up the trim; a protected channel fails the session
+            // in the background.
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard case .status(let code, _, let body) = EndpointProbe.request(variant, headers: headers, keepBody: true, timeout: 5),
+                      (200..<300).contains(code), let system = body.flatMap({ String(data: $0, encoding: .utf8) }).flatMap(LiveVariantPicker.drmKeyFormat) else { return }
+                self?.fail("channel is DRM protected (\(system))")
+            }
+            // The engine's own HLS client, from the master alone (no read): it owns the chain only for a
+            // playlist that carries a discontinuity, from the read that first shows one, and otherwise serves the
+            // origin's playlist through, so a channel that does not need it is unaffected.
+            stateLock.lock()
+            liveHlsFeed = LiveHlsFeed(headers: headers)
+            stateLock.unlock()
+        }
+        // Renew the feed's rendition URLs every read, so a reopened master's new URLs take effect.
+        let stored: String
+        if let feed = liveFeed() {
+            let feedMaster = Self.loopbackMaster(opened)
+            feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: variant)
+            feed.setVideoCarriesAudio(feedMaster.videoCarriesAudio)
+            for rendition in feedMaster.audio { feed.addRendition(id: rendition.id, sourceURL: rendition.url) }
+            stored = feedMaster.playlist
+        } else {
+            stored = opened
+        }
         stateLock.lock()
-        sourcePlaylist = opened
+        sourcePlaylist = stored
         if firstRead {
             liveSubtitleRenditions = refreshed
         } else {
@@ -137,7 +165,7 @@ extension RemuxSession {
     /// clock unwrapped to the turn nearest the video's.
     func liveSourceCues(_ vtt: String) -> [TextSubtitleCue] {
         stateLock.lock()
-        let videoSource = sessionAnchorSeconds.map { $0 + (liveSegmentStarts.values.max() ?? 0) }
+        let videoSource = (liveSourceAnchorSeconds ?? sessionAnchorSeconds).map { $0 + (liveSegmentStarts.values.max() ?? 0) }
         stateLock.unlock()
         guard let videoSource else { return [] }
         let cues = Self.webVttCues(vtt)
@@ -153,7 +181,7 @@ extension RemuxSession {
     func placeLiveCues(_ cues: [TextSubtitleCue], streamIndex: Int32) -> [TextSubtitleCue] {
         stateLock.lock()
         let decoder = textSubtitles[streamIndex]
-        let anchor = sessionAnchorSeconds
+        let anchor = liveSourceAnchorSeconds ?? sessionAnchorSeconds
         let opened = liveGenerationStarts.keys.max().flatMap { liveSegmentStarts[$0] } ?? liveSegmentStarts.values.min()
         let newest = liveSegmentStarts.values.max()
         stateLock.unlock()
@@ -209,12 +237,51 @@ extension RemuxSession {
         return ticks / 90_000 - local
     }
 
+    /// The session's live HLS client, nil unless the channel is live and its master, or its media playlist, is read through it.
+    func liveFeed() -> LiveHlsFeed? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        return liveHlsFeed
+    }
+
+    /// The trimmed master with its video variant pointed at `lv.m3u8` and each audio rendition at
+    /// `la{N}.m3u8` in document order, paired with the loopback id and provider URL of each. The
+    /// master and the feed's renditions are numbered in this one pass, so they cannot disagree.
+    static func loopbackMaster(_ opened: String) -> (playlist: String, audio: [(id: String, url: URL)], videoCarriesAudio: Bool) {
+        var lines = opened.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        var audio: [(id: String, url: URL)] = []
+        var audioIndex = 0
+        var listed = 0
+        for index in lines.indices {
+            let line = lines[index]
+            guard line.hasPrefix("#EXT-X-MEDIA:"), line.contains("TYPE=AUDIO") else { continue }
+            listed += 1
+            guard let uri = LiveVariantPicker.attribute("URI", in: String(line.dropFirst("#EXT-X-MEDIA:".count))) else { continue }
+            let id = "la\(audioIndex)"
+            audioIndex += 1
+            lines[index] = line.replacingOccurrences(of: "\"\(uri)\"", with: "\"\(id).m3u8\"")
+            if let url = URL(string: uri) { audio.append((id: id, url: url)) }
+        }
+        if let variant = lines.lastIndex(where: { !$0.isEmpty && !$0.hasPrefix("#") }) {
+            lines[variant] = "\(LiveHlsFeed.videoId).m3u8"
+        }
+        // An audio rendition without a URI is carried in the variant's own playlist (RFC 8216 4.3.4.2.1).
+        return (lines.joined(separator: "\n"), audio, listed == 0 || listed > audioIndex)
+    }
+
     /// The loopback URL of the trimmed master an earlier read built, or nil when none was built.
     func heldTrimmedSource() -> String? {
         stateLock.lock()
         defer { stateLock.unlock() }
         guard sourcePlaylist != nil, let base = loopbackBase else { return nil }
         return "\(base)/source.m3u8"
+    }
+
+    func heldFeedSource() -> String? {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        guard sourcePlaylist == nil, liveHlsFeed != nil, let base = loopbackBase else { return nil }
+        return "\(base)/\(LiveHlsFeed.videoId).m3u8"
     }
 
     func sourcePlaylistResponse() -> LocalHTTPResponse {

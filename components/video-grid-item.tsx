@@ -3,6 +3,7 @@ import { CardCornerNotch } from "@/components/card-corner-notch";
 import { CardNavProgress } from "@/components/card-nav-progress";
 import { CardStand, STAND_NAME_TEXT } from "@/components/card-stand";
 import { LevelBars } from "@/components/level-bars";
+import { GRID_LINE } from "@/components/live-tv/guide-cell";
 import { LiveClip } from "@/components/live-tv/live-clip";
 import { LiveFreshnessBadge } from "@/components/live-tv/live-freshness-badge";
 import { CARD_CHROME, CARD_DEPTH, CARD_FOCUS, cardPosterHeight, cardSlotRatio, DESIGN, GRID, RAISED_EDGE, slotColumns, STAND_HEIGHT, STAND_ROW_ROOM, type SlotOrientation } from "@/constants/app";
@@ -14,13 +15,14 @@ import { useItemPoster } from "@/hooks/useItemPoster";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useIsNowPlaying, useNowPlayingVideo, useOpenNowPlaying } from "@/hooks/useNowPlaying";
 import { useNowPlayingProgress } from "@/hooks/useNowPlayingProgress";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
 import { showsChannelLogo } from "@/services/itemArtwork";
-import { isAudioItem, isBook } from "@/services/jellyfinApi";
 import { LIVE_FRAME_TRANSITION_MS, type LiveFrame } from "@/services/liveFrames";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatClock, formatDayLabel } from "@/utils/guide";
+import { itemGlyph } from "@/utils/itemGlyph";
 import { namedAction } from "@/utils/namedAction";
 import { formatIndexBadge } from "@/utils/seasonEpisode";
 import { Ionicons } from "@expo/vector-icons";
@@ -216,6 +218,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   );
 
   const zoom = useCardZoom();
+  const { cardBadges } = useUiPreferences();
   // The server poster, or the keyframe the engine makes for a card the server left blank.
   const posterSource = useItemPoster(video, cardPosterHeight(cardHeight, IS_TV, PixelRatio.get(), zoom), { deferWhileVideo: true });
 
@@ -279,12 +282,13 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   const watchedPercent = hasProgress ? Math.round(Math.min(Math.max(progressPercent, 0), 1) * 100) : 0;
   const nowPlayingProgress = useNowPlayingProgress(video, nowPlayingAudio ? "audio" : nowPlayingVideo.active ? "video" : null, progressPercent, nowPlayingVideo.playing);
   const standProgress = nowPlaying ? nowPlayingProgress.fraction : hasProgress ? watchedPercent / 100 : isWatched(video) ? 1 : null;
-  // A logo card has no picture to age: NOW when the title names the airing programme, else the channel and its number.
+  // A logo card has no picture to age: NOW when the title names the airing programme, else a TV mark and the channel's number.
   const logoTab = isChannel && !liveCard && !offlinePill && !recording && !liveFrame;
   const channelNow = logoTab && !!airingName;
   const channelNumber = video.ChannelNumber?.trim();
-  const channelTab = channelNumber ? t("liveTv.channelNumber").replace("{number}", channelNumber) : t("liveTv.channel");
-  const artBadge = channelNow ? [{ label: t("liveTv.now") }] : logoTab ? [{ label: channelTab }] : isChannel ? null : badgeSegments;
+  const channelTab: BadgeSegment = channelNumber ? { icon: "tv", label: channelNumber } : { icon: "tv" };
+  const artBadge = channelNow ? [{ label: t("liveTv.now") }] : logoTab ? [channelTab] : isChannel ? null : badgeSegments;
+  const notchShown = isChannel || video.Type === "Program" ? cardBadges.live : cardBadges.index;
   // One mark before the name: the playing bars, else a passed icon, else the favorite heart (a channel's is passed in).
   const nameIcon = leadingMark ?? (isChannel ? titleIcon : showsFavoriteHeart(video) ? "heart" : undefined);
   const metaMark = nowPlaying
@@ -360,11 +364,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
             // No artwork: a glyph for the item's kind on the dark card fill. The title
             // lives in the line under the card, same as postered cards.
             <View style={styles.placeholderPoster}>
-              <Ionicons
-                name={isChannel ? "tv-outline" : (titleIcon ?? (isAudioItem(video) ? "musical-note-outline" : isBook(video) ? "book-outline" : "tv-outline"))}
-                size={IS_TV ? 90 : 56}
-                color="rgba(255, 255, 255, 0.45)"
-              />
+              <Ionicons name={isChannel ? "tv-outline" : (titleIcon ?? itemGlyph(video))} size={IS_TV ? 90 : 56} color="rgba(255, 255, 255, 0.45)" />
             </View>
           )}
 
@@ -375,7 +375,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
             </View>
           ) : null}
 
-          {offlinePill || (isChannel && (recording || (liveFrame ? liveMark : liveCard && airingName))) ? (
+          {cardBadges.live && (offlinePill || (isChannel && (recording || (liveFrame ? liveMark : liveCard && airingName)))) ? (
             <View style={[styles.indexBadge, liveCard && styles.indexBadgeChannel]} pointerEvents="none">
               {offlinePill ? (
                 // A fact pill, not a broadcast mark: red stays for LIVE and REC.
@@ -389,9 +389,9 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
               ) : null}
             </View>
           ) : null}
-          {artBadge && !offlinePill ? <CardCornerNotch segments={artBadge} tone={video.Type === "Program" || channelNow ? "live" : "plain"} focused={focused} /> : null}
-          {/* The lit edge, on top so the art sits under it */}
-          <View style={[styles.borderOverlay, focused && styles.borderOverlayFocused, square && styles.square, (standed || !liveCard) && styles.squareBottom]} pointerEvents="none" />
+          {notchShown && artBadge && !offlinePill ? <CardCornerNotch segments={artBadge} tone={video.Type === "Program" || channelNow ? "live" : "plain"} focused={focused} /> : null}
+          {/* The lit edge, on top so the art sits under it; a square guide card takes the program grid's line instead. */}
+          <View style={[styles.borderOverlay, focused && styles.borderOverlayFocused, square && styles.gridEdge, (standed || !liveCard) && styles.squareBottom]} pointerEvents="none" />
         </View>
         {/* Inside the card, under the picture's slot: the glow wraps both and the picture keeps its size. */}
         {standed ? (
@@ -575,6 +575,12 @@ const styles = StyleSheet.create({
   },
   square: {
     borderRadius: 0,
+  },
+  gridEdge: {
+    borderRadius: 0,
+    boxShadow: "none",
+    borderLeftWidth: 1,
+    borderColor: GRID_LINE,
   },
   squareBottom: {
     borderBottomLeftRadius: 0,

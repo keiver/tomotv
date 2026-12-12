@@ -21,8 +21,14 @@ export interface UiPreferences {
   serverTranscoding: ServerTranscoding;
   /** A copy of the chosen theme, so the cards draw it from the first frame, offline, or after it was deleted elsewhere. */
   cardTheme: CardTheme;
-  /** The canvas behind every screen: folder artwork over the light, the theme's tint on it, or the clear light alone. */
+  /** The canvas behind every screen: folder artwork over the light, the theme's tint on it, the clear light alone, or the viewer's picture. */
   background: BackgroundMode;
+  /** The viewer's picture: its file name in the device's background folder. */
+  customBackground: string | null;
+  /** Where the server holds the viewer's picture; null for one that came from Photos. */
+  customBackgroundSource: BackgroundSource | null;
+  /** How strongly the viewer's picture is blurred: 0 is sharp. */
+  customBackgroundBlur: BackgroundBlur;
   /** The music player follows a song's lyrics. */
   showLyrics: boolean;
   /** A song the server has no lyrics for is looked up on lrclib.net. */
@@ -39,18 +45,45 @@ export interface UiPreferences {
   autoSkip: AutoSkip;
   /** Every card's size as a share of its own, written by the Appearance stepper, a pinch or the Mac keys. */
   cardSize: number;
+  /** Which marks cards wear in their picture's top left corner. */
+  cardBadges: CardBadges;
   /** How a photo rests in the viewer: all of it, or scaled to cover the screen. */
   photoFit: PhotoFit;
+  /** Home's rows: Tomo's own, or the sections and order the account set in Jellyfin. */
+  homeLayout: HomeLayout;
+  /** Favorites on Home: one row, a row per kind, or none. */
+  homeFavorites: HomeFavorites;
 }
 
 export type PhotoFit = "whole" | "fill";
 
-export type BackgroundMode = "clear" | "accent" | "artwork";
-export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear"];
+export type HomeLayout = "tomo" | "jellyfin";
+export const HOME_LAYOUTS: readonly HomeLayout[] = ["tomo", "jellyfin"];
+export type HomeFavorites = "together" | "byType" | "hidden";
+export const HOME_FAVORITES: readonly HomeFavorites[] = ["together", "byType", "hidden"];
+
+export type BackgroundMode = "clear" | "accent" | "artwork" | "custom";
+export const BACKGROUND_MODES: readonly BackgroundMode[] = ["artwork", "accent", "clear", "custom"];
+const BACKGROUND_FILE_NAME = /^[\w-]+\.jpg$/;
+export interface BackgroundSource {
+  itemId: string;
+  type: "Primary" | "Backdrop" | "Thumb";
+  index: number;
+  tag: string;
+}
+const BACKGROUND_SOURCE_TYPES: readonly BackgroundSource["type"][] = ["Primary", "Backdrop", "Thumb"];
+const URL_SAFE = /^[\w-]+$/;
+export type BackgroundBlur = 0 | 1 | 2 | 3;
+export const BACKGROUND_BLURS: readonly BackgroundBlur[] = [0, 1, 2, 3];
 
 export type AutoSkipKind = "intro" | "recap" | "preview" | "commercial";
 export const AUTO_SKIP_KINDS: readonly AutoSkipKind[] = ["intro", "recap", "preview", "commercial"];
 export type AutoSkip = Record<AutoSkipKind, boolean>;
+
+/** A folder's item count, an episode or track number, and a channel or programme's mark (NOW, LIVE, REC, offline, a start time, a channel number). */
+export type CardBadgeKind = "count" | "index" | "live";
+export const CARD_BADGE_KINDS: readonly CardBadgeKind[] = ["count", "index", "live"];
+export type CardBadges = Record<CardBadgeKind, boolean>;
 
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   version: 2,
@@ -58,6 +91,9 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   serverTranscoding: "fileOnly",
   cardTheme: DEFAULT_CARD_THEME,
   background: "artwork",
+  customBackground: null,
+  customBackgroundSource: null,
+  customBackgroundBlur: 0,
   showLyrics: true,
   findLyrics: true,
   listenForLyrics: true,
@@ -66,7 +102,10 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   saveSubtitles: true,
   autoSkip: { intro: false, recap: false, preview: false, commercial: true },
   cardSize: 1,
+  cardBadges: { count: true, index: true, live: true },
   photoFit: "whole",
+  homeLayout: "tomo",
+  homeFavorites: "together",
 };
 
 /** Before this document carried autoSkip, the commercial switch lived in the live TV preferences. */
@@ -86,6 +125,25 @@ function parseAutoSkip(raw: unknown, legacyCommercial: boolean | undefined): Aut
     if (typeof source[kind] === "boolean") parsed[kind] = source[kind] as boolean;
   }
   return parsed;
+}
+
+/** A lone boolean is the single switch an earlier document stored: it sets every kind. */
+function parseCardBadges(raw: unknown): CardBadges {
+  if (typeof raw === "boolean") return { count: raw, index: raw, live: raw };
+  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const parsed = { ...DEFAULT_UI_PREFERENCES.cardBadges };
+  for (const kind of CARD_BADGE_KINDS) {
+    if (typeof source[kind] === "boolean") parsed[kind] = source[kind] as boolean;
+  }
+  return parsed;
+}
+
+function parseBackgroundSource(raw: unknown): BackgroundSource | null {
+  const source = raw && typeof raw === "object" ? (raw as Record<string, unknown>) : {};
+  const { itemId, type, index, tag } = source;
+  if (typeof itemId !== "string" || !URL_SAFE.test(itemId) || typeof tag !== "string" || !URL_SAFE.test(tag)) return null;
+  if (!BACKGROUND_SOURCE_TYPES.includes(type as BackgroundSource["type"]) || typeof index !== "number" || !Number.isInteger(index) || index < 0) return null;
+  return { itemId, type: type as BackgroundSource["type"], index, tag };
 }
 
 /**
@@ -118,6 +176,9 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
       : source.background === "tomo" || source.folderTint === false
         ? "clear"
         : DEFAULT_UI_PREFERENCES.background,
+    customBackground: typeof source.customBackground === "string" && BACKGROUND_FILE_NAME.test(source.customBackground) ? source.customBackground : null,
+    customBackgroundSource: parseBackgroundSource(source.customBackgroundSource),
+    customBackgroundBlur: BACKGROUND_BLURS.includes(source.customBackgroundBlur as BackgroundBlur) ? (source.customBackgroundBlur as BackgroundBlur) : DEFAULT_UI_PREFERENCES.customBackgroundBlur,
     showLyrics: typeof source.showLyrics === "boolean" ? source.showLyrics : DEFAULT_UI_PREFERENCES.showLyrics,
     findLyrics: typeof source.findLyrics === "boolean" ? source.findLyrics : DEFAULT_UI_PREFERENCES.findLyrics,
     listenForLyrics: typeof source.listenForLyrics === "boolean" ? source.listenForLyrics : DEFAULT_UI_PREFERENCES.listenForLyrics,
@@ -129,7 +190,10 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
       typeof source.cardSize === "number" && Number.isFinite(source.cardSize) && source.cardSize >= GRID.CARD_ZOOM_MIN && source.cardSize <= GRID.CARD_ZOOM_MAX
         ? source.cardSize
         : DEFAULT_UI_PREFERENCES.cardSize,
+    cardBadges: parseCardBadges(source.cardBadges),
     photoFit: source.photoFit === "fill" || source.photoFit === "whole" ? source.photoFit : DEFAULT_UI_PREFERENCES.photoFit,
+    homeLayout: HOME_LAYOUTS.includes(source.homeLayout as HomeLayout) ? (source.homeLayout as HomeLayout) : DEFAULT_UI_PREFERENCES.homeLayout,
+    homeFavorites: HOME_FAVORITES.includes(source.homeFavorites as HomeFavorites) ? (source.homeFavorites as HomeFavorites) : DEFAULT_UI_PREFERENCES.homeFavorites,
   };
 }
 

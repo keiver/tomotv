@@ -18,6 +18,7 @@ jest.mock("@/hooks/useFinishLogin", () => ({ useFinishLogin: () => mockFinishLog
 const mockSelect = { continueAs: jest.fn(), accountOptions: jest.fn(), activatingServerId: null as string | null, activatingUserId: null as string | null };
 jest.mock("@/hooks/useSelectSavedServer", () => ({ useSelectSavedServer: () => mockSelect }));
 const mockPush = jest.fn();
+jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0, miniPlayerPadding: (own: number) => own }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useFocusEffect: (effect: () => void) => {
@@ -151,5 +152,21 @@ describe("WhoIsWatchingScreen", () => {
     const renderer = await render();
     cells(renderer)[1].onPress();
     expect(mockPush).toHaveBeenCalledWith("/connect/servers");
+  });
+
+  it("draws the sections it is given", async () => {
+    mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [], accountsByServer: {} });
+    function Section() {
+      return null;
+    }
+    let renderer!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      renderer = TestRenderer.create(
+        <WhoIsWatchingScreen>
+          <Section />
+        </WhoIsWatchingScreen>,
+      );
+    });
+    expect(renderer.root.findAllByType(Section)).toHaveLength(1);
   });
 });

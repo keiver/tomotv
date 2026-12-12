@@ -2,7 +2,7 @@
 
 **Last Updated:** August 7, 2026 (added Automated Playback Regression Suite; test videos merged into TNN library)
 **Current Coverage:** 51.1% overall
-**Test Framework:** Jest 29.7.0 with react-test-renderer
+**Test Framework:** Jest 30.5.x with react-test-renderer
 **Target Coverage:** 80% (industry standard for production apps)
 
 ## Quick Reference

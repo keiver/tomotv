@@ -275,6 +275,33 @@ describe("audioPlayerManager", () => {
       expect(mockStart).toHaveBeenLastCalledWith(expect.objectContaining({ ItemId: "b", PlaySessionId: "session-2" }));
     });
 
+    it("records the finish of a track that plays to the end, and holds no watched mark itself", async () => {
+      const offline = jest.requireActual("../downloads/offlineProgress") as typeof import("../downloads/offlineProgress");
+      const finished = jest.spyOn(offline, "recordFinished").mockResolvedValue();
+      const held = jest.spyOn(offline, "recordOfflinePosition").mockImplementation(() => {});
+      await startAndOpenFirstTrack();
+
+      mockHandlers!.onTrackChanged({ index: 1, trackId: "b", previousIndex: 0, previousTrackId: "a", previousPosition: 180, natural: true });
+      await flush();
+
+      expect(finished).toHaveBeenCalledWith("a");
+      expect(held).not.toHaveBeenCalled();
+      finished.mockRestore();
+      held.mockRestore();
+    });
+
+    it("drops the position held for the server when a skip's save reaches it", async () => {
+      const offline = jest.requireActual("../downloads/offlineProgress") as typeof import("../downloads/offlineProgress");
+      const cleared = jest.spyOn(offline, "clearOfflinePosition").mockImplementation(() => {});
+      await startAndOpenFirstTrack();
+
+      mockHandlers!.onTrackChanged({ index: 1, trackId: "b", previousIndex: 0, previousTrackId: "a", previousPosition: 42, natural: false });
+      await flush();
+
+      expect(cleared).toHaveBeenCalledWith("a");
+      cleared.mockRestore();
+    });
+
     it("manual skip: Stopped at the skip position, persists resume, no played mark", async () => {
       await startAndOpenFirstTrack();
 

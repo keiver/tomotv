@@ -73,6 +73,10 @@ describe("errorClassification", () => {
       expect(classifyPlaybackError(new Error("Recording has no video"))).toBe(PlaybackErrorType.EMPTY_RECORDING);
       expect(classifyPlaybackError(new Error("This recording has no video signal yet"))).not.toBe(PlaybackErrorType.EMPTY_RECORDING);
     });
+
+    it("names a downloaded file this device cannot play", () => {
+      expect(classifyPlaybackError(new Error("Downloaded file has no lane on this device"))).toBe(PlaybackErrorType.DOWNLOAD_UNPLAYABLE);
+    });
   });
 
   describe("getPlaybackErrorMessage", () => {

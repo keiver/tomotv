@@ -39,6 +39,18 @@ extension RemuxSession {
            let generation = Int(name.dropFirst(6).dropLast(4)) {
             return initResponse(generation: generation)
         }
+        // Live HLS feed: the engine's own client serves the re-stamped video ("lv") and audio
+        // ("la{N}") media playlists and their segments, so FFmpeg demuxes one continuous input.
+        if name.hasPrefix("lv") || name.hasPrefix("la"), let feed = liveFeed() {
+            if name.hasSuffix(".m3u8"), let data = feed.mediaPlaylistResponse(id: String(name.dropLast(5))) {
+                return .data(data, contentType: m3u8)
+            }
+            if name.hasSuffix(".ts"), let dash = name.lastIndex(of: "-"),
+               let sequence = Int(name[name.index(after: dash)...].dropLast(3)) {
+                guard let data = feed.segmentResponse(id: String(name[..<dash]), mediaSequence: sequence) else { return .notFound }
+                return .data(data, contentType: "video/mp2t")
+            }
+        }
         // "master{N}.m3u8": the master re-served after a subtitle swap, under a name AVPlayer has not read.
         if name.hasPrefix("master"), name.hasSuffix(".m3u8"), Int(name.dropFirst(6).dropLast(5)) != nil {
             return .data(Data(masterPlaylist().utf8), contentType: m3u8)

@@ -46,7 +46,14 @@ export async function replaceScreenshots(api, { libraryId, localizationId, group
     await api.delete(`/v1/appAssetLibraryPlacements/${placement.id}`);
     const image = placement.relationships?.image?.data?.id;
     if (image && (await api.get(`/v1/appAssetLibraryImages/${image}/placements?limit=1`)).data.length === 0) {
-      await api.delete(`/v1/appAssetLibraryImages/${image}`);
+      // An image from a version already submitted for review returns 409 on delete; the placement
+      // is gone, so leave the orphan in the library and carry on.
+      try {
+        await api.delete(`/v1/appAssetLibraryImages/${image}`);
+      } catch (e) {
+        if (!e.message.includes("HTTP 409")) throw e;
+        console.log(`  · kept orphan image ${image}: locked by a submitted version, cannot delete`);
+      }
     }
   }
 

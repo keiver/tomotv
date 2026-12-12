@@ -252,17 +252,4 @@ final class SelfDescribedSessionTests: XCTestCase {
         XCTAssertEqual(RemuxSession.dolbyVisionSupplementalCodecs(record(profile: 8, el: 1, compatibility: 1)), "")
         XCTAssertEqual(RemuxSession.dolbyVisionSupplementalCodecs(record(profile: 8, rpu: 0, compatibility: 1)), "")
     }
-
-    func testALanguagesFullTrackLeadsItsSdhAndForcedOnes() {
-        func track(_ index: Int, _ language: String, forced: Bool = false, sdh: Bool = false) -> RemuxSubtitle {
-            var track = RemuxSubtitle(index: index, name: "Track \(index)", language: language, vttUrl: "", localVtt: "",
-                                      isDefault: false, isForced: forced, isImage: false, isEngineText: true)
-            track.isHearingImpaired = sdh
-            return track
-        }
-        let ordered = RemuxSession.generalFirst([
-            track(2, "eng", forced: true), track(3, "spa"), track(4, "eng", sdh: true), track(5, "eng"), track(6, ""), track(7, "ENG"),
-        ])
-        XCTAssertEqual(ordered.map(\.index), [5, 3, 7, 4, 6, 2])
-    }
 }

@@ -5,7 +5,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
-import { Platform, StyleSheet, TextInput, TextInputProps, View } from "react-native";
+import { Platform, StyleSheet, type TextInputInstance, TextInputProps, View } from "react-native";
 import Animated, { Easing, runOnJS, useAnimatedStyle, useReducedMotion, useSharedValue, withTiming } from "react-native-reanimated";
 
 const DURATION = 260;
@@ -50,7 +50,7 @@ export const RollingFieldRow = forwardRef<RollingFieldRowHandle, RollingFieldRow
   // precedes its first focus can't be read as the user leaving.
   const editedOnce = useRef(false);
   const { accent } = useCardPalette();
-  const fieldRef = useRef<TextInput>(null);
+  const fieldRef = useRef<TextInputInstance>(null);
 
   const progress = useSharedValue(0);
   const reducedMotion = useReducedMotion();

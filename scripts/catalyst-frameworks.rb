@@ -1,11 +1,14 @@
-# React Native's dependency tarballs flatten the Catalyst framework's symlinks.
-# Repair the embedded copy before CocoaPods strips architectures and signs it.
+# Repairs the embedded Catalyst copy before CocoaPods strips architectures and signs it.
 module TomoCatalystFrameworks
-  MARKER = '# TomoTV: restore Catalyst framework symlinks'.freeze
+  MARKER = '# TomoTV: repair Catalyst framework layout'.freeze
   HOOK = <<~'SH'.freeze
-    # TomoTV: restore Catalyst framework symlinks
-    if [[ "${EFFECTIVE_PLATFORM_NAME:-}" == "-maccatalyst" && "$(basename "$1")" == "ReactNativeDependencies.framework" ]]; then
-      /usr/bin/python3 "${PODS_ROOT}/../../scripts/fix-catalyst-framework.py" "${destination}/ReactNativeDependencies.framework"
+    # TomoTV: repair Catalyst framework layout
+    if [[ "${EFFECTIVE_PLATFORM_NAME:-}" == "-maccatalyst" ]]; then
+      case "$(basename "$1")" in
+        React.framework|ReactNativeDependencies.framework)
+          /usr/bin/python3 "${PODS_ROOT}/../../scripts/fix-catalyst-framework.py" "${destination}/$(basename "$1")"
+          ;;
+      esac
     fi
 
   SH

@@ -336,9 +336,11 @@ async function waitForSlot(channelId: string, originKey: string, stillWanted: ()
 async function waitForProviderFree(channelId: string, stillWanted: () => boolean): Promise<void> {
   const row = playlistChannelById(channelId);
   if (!row) return;
+  let answered = false;
   while (stillWanted()) {
     const streams = await providerStreamsInUse(row.streamUrl, row.headers);
-    if (streams ? streams.active < streams.max : !statedLimits.has(row.originKey)) return;
+    if (streams ? streams.active < streams.max : !answered && !statedLimits.has(row.originKey)) return;
+    answered = true;
     await wait(POLL_MS);
   }
 }

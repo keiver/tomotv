@@ -7,13 +7,14 @@ import { APP_ABOUT_LINE, APP_BUILD_LABEL } from "@/constants/app";
 import { BUNDLED_PACKAGES, BUNDLED_PACKAGES_DECLARED_ONLY } from "@/constants/bundled-licenses";
 import { COLORS } from "@/constants/colors";
 import { CREDITS, LGPL3_NOTE, LGPL_SOURCE_NOTICE, LICENSE_TEXTS, type Credit } from "@/constants/licenses";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { toggleScreenshotSizeLock } from "@/services/screenshotSizeLock";
 import { APP_PLATFORM, IS_MAC } from "@/utils/hostEnvironment";
 import { licenseParagraphs } from "@/utils/licenseParagraphs";
 import { useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import React, { useCallback, useRef, useState } from "react";
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "@/services/i18n";
 
@@ -58,7 +59,7 @@ export default function LicensesScreen() {
   // tvOS refuses a focus update leaving a ScrollView that is scrolled even slightly
   // (RCTScrollViewComponentView.shouldUpdateFocusInContext), so Down off the list's last
   // focusable would only scroll it. Pin the offset to the end there and focus can leave.
-  const creditsRef = useRef<ScrollView>(null);
+  const creditsRef = useRef<ScrollViewInstance>(null);
   const pinListToBottom = useCallback(() => {
     creditsRef.current?.scrollToEnd({ animated: false });
   }, []);
@@ -118,13 +119,13 @@ export default function LicensesScreen() {
             {__DEV__ ? <AccountPill label="DEV" onGold={false} tag={{ tint: COLORS.SUCCESS }} /> : null}
             {IS_MAC ? (
               <Pressable onLongPress={toggleSizeLock}>
-                <AccountPill label={APP_PLATFORM} onGold={false} />
+                <AccountPill label={APP_PLATFORM} onGold={false} onBackdrop />
               </Pressable>
             ) : (
-              <AccountPill label={APP_PLATFORM} onGold={false} />
+              <AccountPill label={APP_PLATFORM} onGold={false} onBackdrop />
             )}
-            <AccountPill label={`v${APP_BUILD_LABEL}`} onGold={false} />
-            <AccountPill label={APP_ABOUT_LINE} onGold={false} />
+            <AccountPill label={`v${APP_BUILD_LABEL}`} onGold={false} onBackdrop />
+            <AccountPill label={APP_ABOUT_LINE} onGold={false} onBackdrop />
           </View>
           <Text style={screenStyles.intro}>{t("licenses.engineStandsOn")}</Text>
 
@@ -166,7 +167,7 @@ const screenStyles = StyleSheet.create({
   },
   intro: {
     fontSize: IS_TV ? 22 : 14,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     lineHeight: IS_TV ? 30 : 20,
     marginBottom: IS_TV ? 28 : 18,
     marginHorizontal: IS_TV ? 16 : 8,

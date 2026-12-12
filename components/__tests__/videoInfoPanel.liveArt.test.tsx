@@ -140,12 +140,14 @@ describe("Video info panel: a channel's live picture", () => {
     expect(band.props.cornerRadius).toBe(require("@/components/pad-sheet").PAD_CARD_RADIUS);
   });
 
-  it("keeps the brand face when no picture was grabbed", async () => {
+  it("shows the channel glyph and no image when no picture was grabbed", async () => {
     mockFrame = undefined;
     mockClip = undefined;
     const tree = await mount();
     expect(shownSources(tree)).not.toContainEqual(frame);
-    expect(tree.root.findAllByType(Image)).toHaveLength(1);
+    expect(tree.root.findAllByType(Image)).toHaveLength(0);
+    const { Ionicons } = jest.requireMock("@expo/vector-icons") as { Ionicons: React.ComponentType<{ name: string; size: number }> };
+    expect(tree.root.findAllByType(Ionicons).filter((node) => node.props.name === "tv-outline" && node.props.size === 88)).toHaveLength(1);
   });
 
   it("names when the picture was seen after the channel number", async () => {

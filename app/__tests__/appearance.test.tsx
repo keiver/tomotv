@@ -3,7 +3,8 @@
  * a long press asks before removing it, and removing the chosen one returns the cards to gold.
  */
 import AppearanceScreen from "@/app/appearance";
-import { CardSizeSection } from "@/components/settings/CardSizeSection";
+import { CardsSection } from "@/components/settings/CardsSection";
+import { DurationSlider } from "@/components/settings/DurationSlider";
 import { DEFAULT_CARD_THEME } from "@/services/cardTheme";
 import { deleteTheme } from "@/services/themeLibrary";
 import { getUiPreferences, updateUiPreferences } from "@/services/uiPreferences";
@@ -19,10 +20,13 @@ let mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => mockInsets }));
 jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => null }));
 jest.mock("@/components/settings/SectionFooter", () => ({ SectionFooter: ({ children }: { children: React.ReactNode }) => children }));
-jest.mock("@/components/settings/CardSizeSection", () => ({ CardSizeSection: () => null }));
+jest.mock("@/components/settings/CardsSection", () => ({ CardsSection: () => null }));
+jest.mock("@/components/settings/DurationSlider", () => ({ DurationSlider: () => null }));
 jest.mock("@/hooks/useSavedThemes", () => ({ useSavedThemes: () => ({ themes: [{ id: "t1", name: "Sea", accent: "#12CBC4" }], pending: [], status: "ready" }) }));
 jest.mock("@/services/themeLibrary", () => ({ deleteTheme: jest.fn(async () => undefined), themeSaveInFlight: () => false }));
 jest.mock("@/utils/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
+let mockConnected = true;
+jest.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ isConnected: mockConnected, isReady: true }) }));
 
 function render() {
   let tree!: TestRenderer.ReactTestRenderer;
@@ -40,7 +44,44 @@ const seaRow = (tree: TestRenderer.ReactTestRenderer) => cells(tree).filter((nod
 describe("Appearance", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork" });
+    updateUiPreferences({ cardTheme: DEFAULT_CARD_THEME, background: "artwork", customBackgroundBlur: 0 });
+  });
+
+  it("offers the blur strengths under the Picture row only while a picture is the background, and sets the one chosen", () => {
+    const tree = render();
+    expect(tree.root.findAllByType(DurationSlider)).toHaveLength(0);
+    act(() => updateUiPreferences({ background: "custom" }));
+    const blur = () => tree.root.findByType(DurationSlider).props;
+    expect(blur().options.map((option: { label: string }) => option.label)).toEqual(["Off", "Light", "Medium", "Strong"]);
+    expect(blur().selected).toBe(0);
+    act(() => blur().onSelect(2));
+    expect(getUiPreferences().customBackgroundBlur).toBe(2);
+    expect(blur().selected).toBe(2);
+    act(() => tree.unmount());
+  });
+
+  it("says under the blur strengths what they change, in a sentence and not the bare word Blur", () => {
+    const tree = render();
+    const notes = (text: string) => tree.root.findAll((node) => typeof node.type === "string" && node.props.children === text);
+    expect(notes("How much the background picture is blurred")).toHaveLength(0);
+    act(() => updateUiPreferences({ background: "custom" }));
+    expect(notes("How much the background picture is blurred")).toHaveLength(1);
+    expect(notes("Blur")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("opens the picture picker from the Picture row, which is ticked once a picture is the background", () => {
+    const tree = render();
+    const row = () => tree.root.findAll((node) => node.props.title === "Picture" && typeof node.props.onPress === "function")[0];
+    expect(row().props.accessibilityState).toEqual({ selected: false });
+    expect(row().props.trailingIcon).toBe("chevron-forward");
+    act(() => row().props.onPress());
+    expect(mockPush).toHaveBeenCalledWith("/background-pick");
+    expect(getUiPreferences().background).toBe("artwork");
+    act(() => updateUiPreferences({ background: "custom" }));
+    expect(row().props.accessibilityState).toEqual({ selected: true });
+    expect(row().props.trailingIcon).not.toBe("chevron-forward");
+    act(() => tree.unmount());
   });
 
   it("strips the four built-in themes ahead of the saved ones, Tomo chosen by default", () => {
@@ -70,9 +111,9 @@ describe("Appearance", () => {
     act(() => tree.unmount());
   });
 
-  it("ends with the card size section", () => {
+  it("ends with the one cards section", () => {
     const tree = render();
-    expect(tree.root.findAllByType(CardSizeSection)).toHaveLength(1);
+    expect(tree.root.findAllByType(CardsSection)).toHaveLength(1);
     act(() => tree.unmount());
   });
 
@@ -114,5 +155,34 @@ describe("Appearance", () => {
     expect(getUiPreferences().cardTheme).toEqual(DEFAULT_CARD_THEME);
     alert.mockRestore();
     act(() => tree.unmount());
+  });
+
+  describe("signed out", () => {
+    beforeEach(() => {
+      mockConnected = false;
+    });
+    afterAll(() => {
+      mockConnected = true;
+    });
+
+    it("offers the built-in themes with no New theme row and no server note", () => {
+      const tree = render();
+      expect(cells(tree).map((node) => node.props.accessibilityLabel)).toEqual(["Tomo", "Blue", "Green", "Purple"]);
+      expect(tree.root.findAll((node) => node.props.title === "New theme")).toHaveLength(0);
+      expect(tree.root.findAll((node) => node.props.children === "Couldn't load your saved themes from the server.")).toHaveLength(0);
+      act(() => tree.unmount());
+    });
+
+    it("chooses any theme and never opens the editor", () => {
+      const tree = render();
+      act(() => cells(tree)[1].props.onPress());
+      expect(getUiPreferences().cardTheme.id).toBe(cells(tree)[1].props.testID.replace("theme-cell-", ""));
+      act(() => cells(tree)[1].props.onPress());
+      act(() => cells(tree)[0].props.onPress());
+      act(() => cells(tree)[0].props.onPress());
+      expect(getUiPreferences().cardTheme).toEqual(DEFAULT_CARD_THEME);
+      expect(mockPush).not.toHaveBeenCalled();
+      act(() => tree.unmount());
+    });
   });
 });

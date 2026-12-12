@@ -51,6 +51,7 @@ const mockListeners = new Map<string, (payload: unknown) => void>();
 const mockNativeEvents: string[] = ["onEnginePlan", "onEngineThroughput", "onEngineTier", "onEngineFailed", "onEngineLink", "onEngineStage"];
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios" },
   // The device preferences store (the server transcoding level) reads and writes these.
   Settings: { get: jest.fn(), set: jest.fn() },
@@ -751,7 +752,7 @@ describe("startLocalRemux", () => {
     expect(config.serverVideoOnly).toBe(true);
     expect(config.startOffsetSeconds).toBe(45);
     expect(config.tiers).toHaveLength(7);
-    expect(config.tiers.map((tier: { bandwidth: number }) => tier.bandwidth)).toEqual(offeredTierBandwidths(source, undefined, { serverVideoOnly: true }));
+    expect(config.tiers.map((tier: { bandwidth: number }) => tier.bandwidth)).toEqual(offeredTierBandwidths(source, { serverVideoOnly: true }));
     expect(config.audioTracks[0]).toMatchObject({ index: 1, usesServerAudio: true, codecs: "mp4a.40.2", bandwidth: 120_000 });
     // Each rung carries the kill for its own server transcode, keyed by the play session its playlist rides.
     for (const tier of config.tiers as { playlistUrl: string; stopRequest?: { url: string; method: string } }[]) {
@@ -795,7 +796,10 @@ describe("startLocalRemux", () => {
     });
     await startLocalRemux(source, 7, undefined, { serverVideoOnly: true });
     const config = mockStartRemux.mock.calls[0][0];
-    expect(config.audioTracks.map((track: { index: number }) => track.index)).toEqual([7, 1]);
+    expect(config.audioTracks.map((track: { index: number; isDefault: boolean }) => [track.index, track.isDefault])).toEqual([
+      [1, false],
+      [7, true],
+    ]);
     expect(config.audioTracks.every((track: { usesServerAudio: boolean; codecs: string }) => track.usesServerAudio && track.codecs === "mp4a.40.2")).toBe(true);
     expect(config.tiers.every((tier: { codecs: string }) => tier.codecs.startsWith("avc1.") && tier.codecs.endsWith("mp4a.40.2"))).toBe(true);
     expect(config.serverVideoOnly).toBe(true);
@@ -807,7 +811,7 @@ describe("startLocalRemux", () => {
     const config = mockStartRemux.mock.calls[0][0];
     expect(config.audioTracks).toEqual([]);
     expect(config.tiers[0]).toMatchObject({ bandwidth: 140_000, codecs: "avc1.64000C" });
-    expect(config.tiers.map((tier: { bandwidth: number }) => tier.bandwidth)).toEqual(offeredTierBandwidths(source, undefined, { serverVideoOnly: true }));
+    expect(config.tiers.map((tier: { bandwidth: number }) => tier.bandwidth)).toEqual(offeredTierBandwidths(source, { serverVideoOnly: true }));
   });
 
   it("starts the server fallback without an external bitmap it has no supplier for", async () => {
@@ -901,20 +905,21 @@ describe("startLocalRemux", () => {
     const config = mockStartRemux.mock.calls[0][0];
     expect(config.tiers).toEqual([]);
     expect(config.audioTracks).toHaveLength(2);
-    expect(config.audioTracks[0]).toMatchObject({
+    expect(config.audioTracks[1]).toMatchObject({
       index: 7,
       identity: "selected-source:7",
       usesServerAudio: true,
       codecs: "mp4a.40.2",
       bandwidth: 120_000,
       serverAudioChannels: 1,
+      isDefault: true,
     });
-    const serverUrl = new URL(config.audioTracks[0].serverAudioUrl);
+    const serverUrl = new URL(config.audioTracks[1].serverAudioUrl);
     expect(serverUrl.pathname).toBe("/Videos/item1/main.m3u8");
     expect(serverUrl.searchParams.get("MediaSourceId")).toBe("selected-source");
     expect(serverUrl.searchParams.get("AudioStreamIndex")).toBe("7");
-    expect(config.audioTracks[1]).toMatchObject({ index: 1, identity: "selected-source:1", usesServerAudio: false, codecs: "mp4a.40.2", bandwidth: 32_000 });
-    expect(config.audioTracks[1].serverAudioUrl).toBeUndefined();
+    expect(config.audioTracks[0]).toMatchObject({ index: 1, identity: "selected-source:1", usesServerAudio: false, codecs: "mp4a.40.2", bandwidth: 32_000, isDefault: false });
+    expect(config.audioTracks[0].serverAudioUrl).toBeUndefined();
     expect(config.audioTracks.map((track: { index: number }) => track.index)).toEqual(getAudioTracks(source).map((track) => track.Index));
     expect(config.audioTracks.map((track: { name: string }) => track.name)).toEqual(getAudioTracks(source).map((track) => track.DisplayTitle));
   });
@@ -1171,7 +1176,7 @@ describe("startLocalRemux", () => {
     );
   });
 
-  it("puts the default audio track first, since that one is muxed with the video", async () => {
+  it("keeps the file's audio order and marks the default-flagged track as the one that opens", async () => {
     await startLocalRemux(
       item({
         streams: [
@@ -1183,11 +1188,43 @@ describe("startLocalRemux", () => {
     );
 
     const { audioTracks } = mockStartRemux.mock.calls[0][0];
-    expect(audioTracks.map((t: { index: number }) => t.index)).toEqual([2, 1]);
-    expect(audioTracks[0]).toMatchObject({ language: "spa", name: "Spanish", isDefault: true });
+    expect(audioTracks.map((t: { index: number }) => t.index)).toEqual([1, 2]);
+    expect(audioTracks[0]).toMatchObject({ language: "eng", name: "Commentary", isDefault: false });
+    expect(audioTracks[1]).toMatchObject({ language: "spa", name: "Spanish", isDefault: true });
   });
 
-  it("puts a user-selected track first, outranking the default (audio switch restart)", async () => {
+  it("marks only the first of two default-flagged tracks as the one that opens", async () => {
+    await startLocalRemux(
+      item({
+        streams: [
+          { Type: "Video", Codec: "h264", Index: 0 },
+          { Type: "Audio", Codec: "aac", Index: 1, Language: "eng" },
+          { Type: "Audio", Codec: "aac", Index: 2, Language: "spa", IsDefault: true },
+          { Type: "Audio", Codec: "aac", Index: 3, Language: "fra", IsDefault: true },
+        ],
+      }),
+    );
+
+    const { audioTracks } = mockStartRemux.mock.calls[0][0];
+    expect(audioTracks.map((t: { isDefault: boolean }) => t.isDefault)).toEqual([false, true, false]);
+  });
+
+  it("marks the first track as the one that opens when the file flags none", async () => {
+    await startLocalRemux(
+      item({
+        streams: [
+          { Type: "Video", Codec: "h264", Index: 0 },
+          { Type: "Audio", Codec: "aac", Index: 1, Language: "eng" },
+          { Type: "Audio", Codec: "aac", Index: 2, Language: "spa" },
+        ],
+      }),
+    );
+
+    const { audioTracks } = mockStartRemux.mock.calls[0][0];
+    expect(audioTracks.map((t: { isDefault: boolean }) => t.isDefault)).toEqual([true, false]);
+  });
+
+  it("marks a user-selected track as the one that opens, where it sits, over the file's default (audio switch restart)", async () => {
     await startLocalRemux(
       item({
         streams: [
@@ -1200,10 +1237,13 @@ describe("startLocalRemux", () => {
     );
 
     const { audioTracks } = mockStartRemux.mock.calls[0][0];
-    expect(audioTracks.map((t: { index: number }) => t.index)).toEqual([8, 1]);
+    expect(audioTracks.map((t: { index: number; isDefault: boolean }) => [t.index, t.isDefault])).toEqual([
+      [1, false],
+      [8, true],
+    ]);
   });
 
-  it("keeps default-first order when the preferred index matches no audio stream", async () => {
+  it("opens on the file's default when the preferred index matches no audio stream", async () => {
     await startLocalRemux(
       item({
         streams: [
@@ -1217,7 +1257,10 @@ describe("startLocalRemux", () => {
     );
 
     const { audioTracks } = mockStartRemux.mock.calls[0][0];
-    expect(audioTracks.map((t: { index: number }) => t.index)).toEqual([8, 1]);
+    expect(audioTracks.map((t: { index: number; isDefault: boolean }) => [t.index, t.isDefault])).toEqual([
+      [1, false],
+      [8, true],
+    ]);
   });
 
   // Neither kind asks the server for anything: the engine decodes the text
@@ -1277,7 +1320,7 @@ describe("startLocalRemux", () => {
     );
 
     const { subtitles } = mockStartRemux.mock.calls[0][0];
-    expect(subtitles).toEqual([expect.objectContaining({ index: 3, isForced: false, isDefault: true }), expect.objectContaining({ index: 2, isForced: true, isDefault: false })]);
+    expect(subtitles).toEqual([expect.objectContaining({ index: 2, isForced: true, isDefault: false }), expect.objectContaining({ index: 3, isForced: false, isDefault: true })]);
   });
 
   // The engine's plan is the only account of its decisions that reaches a
@@ -1645,9 +1688,8 @@ describe("subtitleRenditions", () => {
     expect(renditions[0]).toMatchObject({ index: 2, isForced: true, isDefault: true, isImage: true });
   });
 
-  // HLS authoring spec 9.17 orders a language's renditions general to specific, and 4.5 needs the
-  // hearing-impaired flag to mark SDH. Each language keeps the positions it held.
-  it("orders a language's tracks full, then SDH, then forced, and carries the hearing-impaired flag", () => {
+  // HLS authoring spec 4.5 needs the hearing-impaired flag to mark SDH.
+  it("keeps a language's tracks in the file's order and carries the hearing-impaired flag", () => {
     const renditions = subtitleRenditions(
       item({
         streams: [
@@ -1660,7 +1702,7 @@ describe("subtitleRenditions", () => {
       }),
     );
 
-    expect(renditions.map((rendition) => rendition.index)).toEqual([5, 3, 4, 2]);
+    expect(renditions.map((rendition) => rendition.index)).toEqual([2, 3, 4, 5]);
     expect(renditions.map((rendition) => rendition.isHearingImpaired)).toEqual([false, true, false, false]);
   });
 
@@ -2060,9 +2102,9 @@ describe("startLocalRemux Slipstream tier config", () => {
       ],
     });
 
-    expect(offeredTierRungs(source, undefined, { serverVideoOnly })).toEqual([]);
-    expect(offeredTierBandwidths(source, undefined, { serverVideoOnly })).toEqual([]);
-    expect(slipstreamTierBandwidth(source, undefined, { serverVideoOnly })).toBeNull();
+    expect(offeredTierRungs(source, { serverVideoOnly })).toEqual([]);
+    expect(offeredTierBandwidths(source, { serverVideoOnly })).toEqual([]);
+    expect(slipstreamTierBandwidth(source, { serverVideoOnly })).toBeNull();
   });
 
   it("rejects a forbidden server-only gateway before native startup", async () => {
@@ -2094,7 +2136,7 @@ describe("startLocalRemux Slipstream tier config", () => {
     it("offers no rungs for the link at fileOnly, and still the whole ladder to a server-video gateway", async () => {
       updateUiPreferences({ serverTranscoding: "fileOnly" });
       expect(offeredTierRungs(slow())).toEqual([]);
-      expect(offeredTierRungs(slow(), undefined, { serverVideoOnly: true })).toHaveLength(7);
+      expect(offeredTierRungs(slow(), { serverVideoOnly: true })).toHaveLength(7);
       await startLocalRemux(slow());
       expect(mockStartRemux.mock.calls[0][0].tiers).toEqual([]);
       await expect(canRemuxLocally(xmaAudio())).resolves.toBe(true);
@@ -2103,7 +2145,7 @@ describe("startLocalRemux Slipstream tier config", () => {
 
     it("asks the server for nothing at never: no rungs, no gateway, no audio supplier, and the file that needs it is unplayable", async () => {
       updateUiPreferences({ serverTranscoding: "never" });
-      expect(offeredTierRungs(slow(), undefined, { serverVideoOnly: true })).toEqual([]);
+      expect(offeredTierRungs(slow(), { serverVideoOnly: true })).toEqual([]);
       await expect(startLocalRemux(slow(), undefined, undefined, { serverVideoOnly: true })).rejects.toThrow("Server video transcoding is not permitted");
       mockProbeEmit.mockClear();
       await expect(canRemuxLocally(xmaAudio())).resolves.toBe(false);
@@ -2149,7 +2191,7 @@ describe("startLocalRemux Slipstream tier config", () => {
     expect(config.serverVideoOnly).toBe(false);
     expect(config.tiers).toEqual([]);
     expect(config.videoRange).toBe("PQ");
-    expect(config.audioTracks.map((track: { index: number }) => track.index)).toEqual([7, 1]);
+    expect(config.audioTracks.map((track: { index: number }) => track.index)).toEqual([1, 7]);
     expect(config.audioTracks.every((track: { usesServerAudio: boolean; serverAudioUrl?: string }) => !track.usesServerAudio && !track.serverAudioUrl)).toBe(true);
     expect(config.subtitles).toHaveLength(2);
     expect(config.subtitles).toEqual(expect.arrayContaining([expect.objectContaining({ index: 2, isEngineText: true }), expect.objectContaining({ index: 5 })]));
@@ -2267,7 +2309,7 @@ describe("startLocalRemux Slipstream tier config", () => {
     }
   });
 
-  it("makes the preferred track the DEFAULT=YES rendition, over source order", async () => {
+  it("makes the preferred track the DEFAULT=YES rendition, in source order", async () => {
     await startLocalRemux(
       item({
         MediaSources: [{ Id: "item1", Container: "mkv", Bitrate: 20_000_000 }],
@@ -2281,7 +2323,8 @@ describe("startLocalRemux Slipstream tier config", () => {
     );
 
     const config = mockStartRemux.mock.calls[0][0];
-    expect(config.audioTracks[0].index).toBe(2);
+    expect(config.audioTracks[1]).toMatchObject({ index: 2, isDefault: true });
+    expect(config.audioTracks[0]).toMatchObject({ index: 1, isDefault: false });
   });
 
   it("makes the default-flagged track the DEFAULT=YES rendition when nothing is preferred", async () => {
@@ -2297,7 +2340,8 @@ describe("startLocalRemux Slipstream tier config", () => {
     );
 
     const config = mockStartRemux.mock.calls[0][0];
-    expect(config.audioTracks[0].index).toBe(2);
+    expect(config.audioTracks[1]).toMatchObject({ index: 2, isDefault: true });
+    expect(config.audioTracks[0]).toMatchObject({ index: 1, isDefault: false });
   });
 
   it("offers only the rungs that undercut the primary (a taller rung is dropped)", async () => {
@@ -2351,8 +2395,6 @@ describe("slipstreamTierBandwidth", () => {
       { Type: "Audio", Codec: "dts", Index: 1, Channels: 7, SampleRate: 48000, BitDepth: 24 },
       { Type: "Audio", Codec: "aac", Index: 2, BitRate: 256_000 },
     ]);
-    // The cap is the same whichever track leads: every rung rides audio-lo.
-    expect(slipstreamTierBandwidth(withTwoTracks, 2)).toBe(6_000_000 + 96_000 + 24_000);
     expect(slipstreamTierBandwidth(withTwoTracks)).toBe(6_000_000 + 96_000 + 24_000);
   });
 

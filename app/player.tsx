@@ -52,7 +52,7 @@ import * as Linking from "expo-linking";
 import { useLocalSearchParams, useNavigation, useRouter } from "expo-router";
 import { StackActions } from "expo-router/react-navigation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, BackHandler, LogBox, Platform, StyleSheet, Text, View } from "react-native";
+import { Alert, BackHandler, LogBox, Platform, StyleSheet, Text, View, type ViewInstance } from "react-native";
 import { t } from "@/services/i18n";
 
 /** Upcoming queue items whose keyframe is asked for ahead of the Up Next surfaces. */
@@ -962,7 +962,7 @@ function VideoPlayerBody({ sessionKey, videoId }: { sessionKey: string; videoId:
   // A live channel dying on stage leaves nothing focused, and a one-shot claim loses too: AVKit's
   // stage (parked player, channel interstitial) tears down after it and focus lands on the tab bar,
   // where Menu backgrounds the app. Re-claim while no error button holds focus, briefly.
-  const retryButtonRef = useRef<View>(null);
+  const retryButtonRef = useRef<ViewInstance>(null);
   // Which error button holds focus; a blur clears only its own name, so either event order reads right.
   const errorButtonFocusedRef = useRef<"retry" | "stop" | "back" | null>(null);
   const onRetryFocus = useCallback(() => {

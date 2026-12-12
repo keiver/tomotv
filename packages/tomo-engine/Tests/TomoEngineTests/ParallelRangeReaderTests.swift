@@ -180,6 +180,22 @@ final class ParallelRangeReaderTests: XCTestCase {
         XCTAssertFalse(reader.servedBody)
     }
 
+    func testNoByteOfARefusedChunkReachesARead() throws {
+        try startServer(ranges: true, mode: "refuse")
+        let reader = try XCTUnwrap(ParallelRangeReader.open(url: url(), headers: [:]))
+        defer { reader.close() }
+        let buffer = UnsafeMutableRawPointer.allocate(byteCount: 65536, alignment: 1)
+        defer { buffer.deallocate() }
+        var served = 0
+        while true {
+            let count = reader.read(into: buffer, count: 65536)
+            if count <= 0 { break }
+            served += count
+        }
+        XCTAssertEqual(served, 0, "the refusal's body was handed to the reader")
+        XCTAssertEqual(try serverStat("requests"), 1 + ParallelRangeReader.chunkRetries, "a refused chunk is asked for again as often as before")
+    }
+
     func testARangedBodyRejectedByTheDemuxerStillCountsAsARecentClose() throws {
         // Random bytes have a successful HTTP response but no media format.
         try startServer(ranges: true, bytes: 3 * ParallelRangeReader.chunkBytes, mode: "invalid")

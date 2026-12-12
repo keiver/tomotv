@@ -13,7 +13,7 @@ import { STORAGE_KEYS } from "@/services/jellyfin/constants";
 import { logger } from "@/utils/logger";
 import * as SecureStore from "expo-secure-store";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Alert, Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -23,7 +23,7 @@ export function StreamingQuality({ availableHeight }: { availableHeight?: number
   // what playback actually uses before a choice is saved.
   const [videoQuality, setVideoQuality] = useState(5);
   const [measuredBps, setMeasuredBps] = useState<number | null>(null);
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const [rowHeight, setRowHeight] = useState(QUALITY_ROW_HEIGHT);
   const [headingHeight, setHeadingHeight] = useState(0);
   const [footerHeight, setFooterHeight] = useState(0);

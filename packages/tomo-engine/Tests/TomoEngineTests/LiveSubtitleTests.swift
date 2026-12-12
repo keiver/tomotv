@@ -401,6 +401,22 @@ final class LiveSubtitleTests: XCTestCase {
         XCTAssertEqual(cueTexts(session, segment: 5), ["restarted"])
     }
 
+    /// When the feed re-stamps, the follower's cues are in the provider's clock; the video re-stamp
+    /// offset, held as the source anchor, lands them in the output window, which the re-stamped anchor
+    /// (near zero) would prune far past.
+    func testAReStampedChannelPlacesProviderClockCuesWithTheSourceAnchor() throws {
+        let cue = TextSubtitleCue(start: 213.5, end: 214.5, text: "restamped")
+        let pruned = try placedSession() // anchor 100, no source anchor: the cue sits 113.5 s past output 0
+        XCTAssertEqual(pruned.placeLiveCues([cue], streamIndex: 10_000), [cue], "a provider-clock cue is pruned without the source anchor")
+
+        let placed = try placedSession()
+        placed.stateLock.lock()
+        placed.liveSourceAnchorSeconds = 211 // provider source time at output 0 (= -videoReStampOffset/90000)
+        placed.stateLock.unlock()
+        XCTAssertEqual(placed.placeLiveCues([cue], streamIndex: 10_000), [], "the source anchor lands the cue in the window")
+        XCTAssertEqual(cueTexts(placed, segment: 1), ["restamped"]) // output 2.5 s
+    }
+
     /// A cut that carried a hole of a second or more leaves the splice limit where it was.
     func testACutThatCarriedAHoleDoesNotRaiseTheSpliceLimit() {
         XCTAssertEqual(RemuxSession.longestLiveCut(2, cut: 3.9, largestStepUs: 1_900_000), 2)

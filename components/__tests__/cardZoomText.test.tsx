@@ -14,7 +14,7 @@ jest.mock("@/services/liveFrames", () => ({ LIVE_FRAME_TRANSITION_MS: 0, LIVE_FR
 
 import { CardCornerNotch, notchMetrics } from "@/components/card-corner-notch";
 import { CardStand, STAND_NAME_TEXT } from "@/components/card-stand";
-import { STAND_HEIGHT } from "@/constants/app";
+import { CARD_CHROME, STAND_HEIGHT } from "@/constants/app";
 
 function render(element: React.ReactElement) {
   let tree!: TestRenderer.ReactTestRenderer;
@@ -56,12 +56,14 @@ describe("card zoom on the name bar and the notch", () => {
     }
   });
 
-  it("casts the notch's shadow from its unfilled outer view, growing with the card", () => {
+  it("casts the notch's shadow from its filled body and not from its unfilled outer view, growing with the card", () => {
     mockZoom = 1.5;
     const tree = render(<CardCornerNotch segments={[{ label: "S01E05" }]} />);
-    const anchor = StyleSheet.flatten(tree.root.findAll((n) => n.props.testID === "card-corner-notch" && typeof n.type === "string")[0].props.style);
-    expect(anchor.backgroundColor).toBeUndefined();
-    expect(anchor).toMatchObject({ shadowColor: "#000", shadowOpacity: 0.5, shadowRadius: 6, shadowOffset: { width: 2.25, height: 3.75 } });
+    const flat = (testID: string) => StyleSheet.flatten(tree.root.findAll((n) => n.props.testID === testID && typeof n.type === "string")[0].props.style);
+    expect(flat("card-corner-notch").backgroundColor).toBeUndefined();
+    expect(flat("card-corner-notch").shadowOpacity).toBeUndefined();
+    expect(flat("card-corner-notch-body").backgroundColor).toBe(CARD_CHROME);
+    expect(flat("card-corner-notch-body")).toMatchObject({ shadowColor: "#000", shadowOpacity: 0.5, shadowRadius: 6, shadowOffset: { width: 2.25, height: 3.75 } });
     act(() => tree.unmount());
   });
 });

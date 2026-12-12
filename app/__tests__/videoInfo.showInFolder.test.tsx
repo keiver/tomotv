@@ -1,5 +1,5 @@
 /**
- * Show in Folder on an episode of a virtual season: the ancestor walk ends at the series, while
+ * Show in folder on an episode of a virtual season: the ancestor walk ends at the series, while
  * the season screen the press came from is the episode's ParentId.
  */
 import VideoInfoScreen from "@/app/video-info";
@@ -102,7 +102,7 @@ async function offersShowInFolder(params: Record<string, string>): Promise<boole
   return mockLabels.includes(t("info.showInFolder"));
 }
 
-describe("Video info: Show in Folder", () => {
+describe("Video info: Show in folder", () => {
   beforeEach(() => {
     mockLabels.length = 0;
     jest.clearAllMocks();

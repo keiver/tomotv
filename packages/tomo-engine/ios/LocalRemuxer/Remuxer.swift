@@ -200,6 +200,8 @@ final class RemuxSession {
     /// the producer would stay throttled and freshly written segments would be
     /// pruned the instant they landed.
     var lastRequestedSegment = 0
+    /// The segment each track was asked for most recently, by rendition prefix (under stateLock).
+    var newestRequest: [String: Int] = [:]
     /// Set by the first primary, audio or rung request; until then the playhead is the start offset's segment.
     var firstMediaRequestSeen = false
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
@@ -232,6 +234,8 @@ final class RemuxSession {
     /// concurrently). The producer refuses to throttle while one of these sits
     /// inside its production window.
     var activeWaiters: [Int: Int] = [:]
+    /// The same waiting requests, counted by track (rendition prefix) and then by segment (under stateLock).
+    var trackWaiters: [String: [Int: Int]] = [:]
     var cancelled = false
     var failed = false
     /// True while the pipeline is retrying a failed input read. Segment waiters
@@ -342,6 +346,12 @@ final class RemuxSession {
     var liveDates: [Int: Date] = [:]
     /// Output second each live segment starts at, where its subtitle window opens.
     var liveSegmentStarts: [Int: Double] = [:]
+    /// Live subtitle follower's source anchor: the negated video re-stamp offset when the feed
+    /// re-stamps, nil to use sessionAnchorSeconds. Its cues are read in the provider's clock.
+    var liveSourceAnchorSeconds: Double?
+    /// Live: the engine's own HLS client, set for a channel served from a master playlist. It parses
+    /// and re-stamps a rendition that carries a discontinuity, and serves the rest through.
+    var liveHlsFeed: LiveHlsFeed?
     /// Live: the trimmed master's SUBTITLES renditions (attribute lists), kept out of what FFmpeg opens.
     var liveSubtitleRenditions: [String] = []
     /// Live text subtitle track -> the playlist URI of its rendition.

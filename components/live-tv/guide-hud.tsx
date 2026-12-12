@@ -5,7 +5,7 @@ import { useChannelFilterChoices } from "@/hooks/useChannelFilterChoices";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
 import { updateLiveTvPreferences, type ChannelFilter } from "@/services/liveTvPreferences";
 import React, { useCallback } from "react";
-import { findNodeHandle, Platform, ScrollView, StyleSheet, View, type LayoutChangeEvent } from "react-native";
+import { findNodeHandle, Platform, ScrollView, StyleSheet, View, type LayoutChangeEvent, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 /** The band's full height. */
@@ -33,7 +33,7 @@ export function GuideHud({ cornerWidth, cornerActions, onSelectedHandle }: Guide
   const { filter } = useLiveTvPreferences();
   const select = useCallback((next: ChannelFilter) => updateLiveTvPreferences({ filter: next }), []);
   const selectedRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       if (!IS_TV || !onSelectedHandle) return;
       onSelectedHandle(node ? (findNodeHandle(node) ?? undefined) : undefined);
     },

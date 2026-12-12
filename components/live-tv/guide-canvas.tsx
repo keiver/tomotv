@@ -13,6 +13,8 @@ import { sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import type { GuideRow as GuideRowData, GuideState } from "@/hooks/useGuide";
+import type { ViewToken } from "@/hooks/useLiveFrameViewport";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import type { useLivePreview } from "@/hooks/useLivePreview";
 import { selectionFeedback } from "@/services/haptics";
 import { t } from "@/services/i18n";
@@ -39,7 +41,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
-import { LayoutChangeEvent, Platform, Animated as RNAnimated, StyleSheet, Text, TVFocusGuideView, useAnimatedValue, useTVEventHandler, View, type ViewToken } from "react-native";
+import { LayoutChangeEvent, Platform, Animated as RNAnimated, StyleSheet, Text, TVFocusGuideView, useAnimatedValue, useTVEventHandler, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { runOnJS, runOnUI, scrollTo, useAnimatedRef, useAnimatedScrollHandler, useAnimatedStyle, useDerivedValue, useSharedValue } from "react-native-reanimated";
 
@@ -94,6 +96,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
   const { onAccent } = useCardPalette();
 
   const insets = useSafeAreaInsets();
+  const miniPlayerInset = useMiniPlayerInset();
   // Phone: the column reopens at the stop it was last left on.
   const [columnStop, setColumnStop] = useState<ColumnStop>(() => (IS_TV ? "default" : getLiveTvPreferences().columnStop));
   const compact = columnStop === "closed";
@@ -312,7 +315,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
   const entryProgramIdRef = useRef<string | undefined>(undefined);
   const [entryHandle, setEntryHandle] = useState<number | undefined>(undefined);
   const cellNodesRef = useRef(new Map<string, unknown>());
-  const handleCellHandle = useCallback((programId: string, handle: number | undefined, node: View | null) => {
+  const handleCellHandle = useCallback((programId: string, handle: number | undefined, node: ViewInstance | null) => {
     if (handle === undefined) handlesRef.current.delete(programId);
     else handlesRef.current.set(programId, handle);
     if (node) cellNodesRef.current.set(programId, node);
@@ -468,7 +471,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
   // TV: the focused row lands as the lowest whole row, so every focus scroll rests on a row edge, the last row's too.
   const snap = rowSnap(canvasHeight, METRICS.rowHeight);
   const rowSnapOffset = IS_TV ? snap.offset : undefined;
-  const listBottomPad = IS_TV ? snap.bottomPad : LIST_BOTTOM_PAD;
+  const listBottomPad = IS_TV ? snap.bottomPad : miniPlayerPadding(LIST_BOTTOM_PAD, miniPlayerInset, insets.bottom);
 
   const renderRow = useCallback(
     ({ item, index }: { item: GuideRowData; index: number }) => (

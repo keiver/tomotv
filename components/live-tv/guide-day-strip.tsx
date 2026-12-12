@@ -6,7 +6,7 @@ import type { GuideDay } from "@/hooks/useGuide";
 import { t } from "@/services/i18n";
 import { dayStripFirst, formatDayBox, formatDayHeading, guideMetrics } from "@/utils/guide";
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type NativeScrollEvent, type NativeSyntheticEvent, type ScrollViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 /** Days in view: one box over each corner action under the strip. */
@@ -32,7 +32,7 @@ interface GuideDayStripProps {
  * Phone: a touch opens the system calendar, which picks instead.
  */
 export function GuideDayStrip({ days, selectedMs, nowMs, onSelect }: GuideDayStripProps) {
-  const scrollRef = useRef<ScrollView>(null);
+  const scrollRef = useRef<ScrollViewInstance>(null);
   // TV: the heading follows the focused box; a press moves the pick to it.
   const [focusedMs, setFocusedMs] = useState<number | null>(null);
   // The first day in view: focus moves it on TV, a settled swipe on phone.

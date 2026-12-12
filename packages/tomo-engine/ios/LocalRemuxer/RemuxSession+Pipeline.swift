@@ -394,6 +394,12 @@ extension RemuxSession {
         onStage?(["token": token, "stage": "source_released", "elapsed": Date().timeIntervalSince(startedAt)])
     }
 
+    /// The profile, sample rate and channel fields of an ADTS frame's header (ISO/IEC 13818-7 6.2.1); nil off a frame start.
+    static func adtsHeaderSetup(_ pkt: UnsafeMutablePointer<AVPacket>) -> UInt16? {
+        guard pkt.pointee.size > 7, let data = pkt.pointee.data, data[0] == 0xFF, data[1] & 0xF0 == 0xF0 else { return nil }
+        return UInt16(data[2] & 0xFD) << 8 | UInt16(data[3] & 0xC0)
+    }
+
     /// The live timing step that splices: past the longest segment cut, never under one segment.
     static func liveGapLimitUs(longestCut: Double, segmentSeconds: Double) -> Int64 {
         Int64(max(longestCut, segmentSeconds) * Double(SWIFT_AV_TIME_BASE))
@@ -882,26 +888,6 @@ extension RemuxSession {
         case 1: return "dvh1.08.\(level)/db1p"
         case 4: return "dvh1.08.\(level)/db4h"
         default: return ""
-        }
-    }
-
-    /// HLS authoring spec 9.17: renditions sharing a LANGUAGE go from most general to most specific,
-    /// so a language's full track leads, then SDH, then forced. Each language keeps the positions it held.
-    static func generalFirst(_ subtitles: [RemuxSubtitle]) -> [RemuxSubtitle] {
-        let language = { (track: RemuxSubtitle) in (track.language.isEmpty ? "und" : track.language).lowercased() }
-        let rank = { (track: RemuxSubtitle) in track.isForced ? 2 : track.isHearingImpaired ? 1 : 0 }
-        var byLanguage: [String: [RemuxSubtitle]] = [:]
-        for track in subtitles { byLanguage[language(track), default: []].append(track) }
-        // Stable: tracks of one rank keep their file order.
-        for key in byLanguage.keys {
-            byLanguage[key] = byLanguage[key]!.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
-        }
-        var taken: [String: Int] = [:]
-        return subtitles.map { track in
-            let key = language(track)
-            let position = taken[key, default: 0]
-            taken[key] = position + 1
-            return byLanguage[key]![position]
         }
     }
 
@@ -1755,6 +1741,7 @@ extension RemuxSession {
         // Live: carry every audio stream the demuxer sees. The server's probe of a channel can
         // list fewer tracks than the stream carries (measured: one of two AAC tracks). A file left
         // to describe itself with no track list carries them the same way.
+        var discoveredOpeningAudio: Int32? = nil
         if hasVideo, config.isLive || (config.describesInput && config.audioTracks.isEmpty) {
             audioIndices = audioIndices.filter { candidates.contains($0) }
             for i in candidates where !audioIndices.contains(i) {
@@ -1771,12 +1758,10 @@ extension RemuxSession {
                 let best = av_find_best_stream(input, AVMEDIA_TYPE_AUDIO, -1, videoIn, nil, 0)
                 if best >= 0 { audioIndices = [best] }
             }
-            // The first track is the master's default: the rendition a trimmed master marked DEFAULT=YES.
+            // The master's default: the rendition a trimmed master marked DEFAULT=YES.
             let defaults = audioIndices.filter { (input.pointee.streams[Int($0)]?.pointee.disposition ?? 0) & AV_DISPOSITION_DEFAULT != 0 }
-            if config.isLive, defaults.count == 1, let first = defaults.first {
-                audioIndices = [first] + audioIndices.filter { $0 != first }
-            }
-            // An input opened with no trimmed master (raw TS) puts the asked language first itself, never a described track.
+            var opening: Int32? = config.isLive && defaults.count == 1 ? defaults.first : audioIndices.first
+            // An input opened with no trimmed master (raw TS) makes the asked language the default itself, never a described track.
             let wanted = LiveVariantPicker.baseLanguage(config.liveAudioLanguage)
             if config.isLive, !wanted.isEmpty, heldTrimmedSource() == nil, let asked = audioIndices.first(where: { index in
                 guard let stream = input.pointee.streams[Int(index)],
@@ -1784,15 +1769,22 @@ extension RemuxSession {
                 let tag = av_dict_get(stream.pointee.metadata, "language", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 return LiveVariantPicker.baseLanguage(tag) == wanted
             }) {
-                audioIndices = [asked] + audioIndices.filter { $0 != asked }
+                opening = asked
             }
+            if config.isLive { audioIndices = candidates.filter { audioIndices.contains($0) } + audioIndices.filter { !candidates.contains($0) } }
+            discoveredOpeningAudio = opening
             let tracks: [RemuxAudioTrack] = audioIndices.enumerated().map { position, index in
-                if let known = config.audioTracks.first(where: { $0.index == Int(index) }) { return known }
+                if var known = config.audioTracks.first(where: { $0.index == Int(index) }) {
+                    known.isDefault = index == opening
+                    return known
+                }
                 let metadata = input.pointee.streams[Int(index)]?.pointee.metadata
                 let language = av_dict_get(metadata, "language", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 let title = av_dict_get(metadata, "title", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 let name = !title.isEmpty ? title : !language.isEmpty ? language : "Audio \(position + 1)"
-                return RemuxAudioTrack(index: Int(index), name: name, language: language, serverAudioUrl: "")
+                var track = RemuxAudioTrack(index: Int(index), name: name, language: language, serverAudioUrl: "")
+                track.isDefault = index == opening
+                return track
             }
             stateLock.lock()
             inputAudioTracks = tracks
@@ -1829,17 +1821,16 @@ extension RemuxSession {
                 renamed.isHearingImpaired = track.isHearingImpaired
                 found[position] = renamed
             }
-            if discoversFileSubtitles { found = Self.generalFirst(found) }
             subtitleTracks = found
             stateLock.lock()
             inputSubtitles = found
             stateLock.unlock()
         }
-        let imageSubtitleTracks = subtitleTracks.filter { $0.isImage }
         // With no video there is no variant for alternates to hang off, so an
         // audio-only session carries one track. Multi-track audio-only files
         // are a theoretical shape, not one a music library produces.
-        if !hasVideo && audioIndices.count > 1 { audioIndices = [audioIndices[0]] }
+        let openingAudioStream = discoveredOpeningAudio ?? config.audioTracks.first(where: \.isDefault).flatMap { track in audioIndices.first { audioIdentity[$0] == track.index } } ?? audioIndices.first
+        if !hasVideo && audioIndices.count > 1, let openingAudioStream { audioIndices = [openingAudioStream] }
         // The video track decides where the item ends, whichever stream runs longer. Off the
         // container's per-track lengths: the grid ends at the last frame, audio past it is not
         // written, and a track that stops before it is carried on with silence (padSilence).
@@ -1864,7 +1855,7 @@ extension RemuxSession {
             }
             stateLock.unlock()
         }
-        let speechReader: SpeechLevelReader? = config.isLive || !hasVideo ? nil : audioIndices.first.flatMap { index in
+        let speechReader: SpeechLevelReader? = config.isLive || !hasVideo ? nil : openingAudioStream.flatMap { index in
             input.pointee.streams[Int(index)].flatMap { SpeechLevelReader(stream: $0, index: index, into: speechLevels) }
         }
         // Every stream but the video, the audio and the image subtitles is discarded; the engine reads live text tracks itself.
@@ -2006,6 +1997,8 @@ extension RemuxSession {
             return .some(transcoder)
         }
 
+        var adtsHeaderSetups: [Int32: UInt16] = [:]
+
         /// The ADTS AAC inputs the demuxer gave no setup for.
         func bareAdtsStreams() -> [Int32] {
             audioIndices.filter { index in
@@ -2041,6 +2034,7 @@ extension RemuxSession {
                 guard let reader = readers[index], let data = pkt.pointee.data else { continue }
                 if let config = reader.feed(data, count: Int(pkt.pointee.size)) {
                     adtsConfigs[index] = config
+                    adtsHeaderSetups[index] = Self.adtsHeaderSetup(pkt)
                     NSLog("[LocalRemuxer] ADTS stream %d: %@ setup read from %d frame(s), core %d Hz %d ch",
                           index, config.codecs, reader.framesFed, config.coreSampleRate, config.coreChannels)
                     readers[index] = nil
@@ -2129,6 +2123,42 @@ extension RemuxSession {
                 }
             }
             mark("parameter_sets")
+        }
+
+        /// Puts a keyframe's own parameter sets and picture size on its stream. True when they differ from the stream's.
+        func adoptParameterSets(of pkt: UnsafeMutablePointer<AVPacket>, on videoStream: UnsafeMutablePointer<AVStream>) -> Bool {
+            guard let par = videoStream.pointee.codecpar,
+                  par.pointee.codec_id == AV_CODEC_ID_H264 || par.pointee.codec_id == AV_CODEC_ID_HEVC,
+                  let sets = TierRewrapper.annexBParameterSets(pkt, hevc: par.pointee.codec_id == AV_CODEC_ID_HEVC) else { return false }
+            let held = par.pointee.extradata.map { Data(bytes: $0, count: Int(par.pointee.extradata_size)) } ?? Data()
+            guard sets != held, let buf = av_mallocz(sets.count + SWIFT_AV_INPUT_BUFFER_PADDING_SIZE) else { return false }
+            sets.withUnsafeBytes { raw in buf.copyMemory(from: raw.baseAddress!, byteCount: sets.count) }
+            av_free(par.pointee.extradata)
+            par.pointee.extradata = buf.assumingMemoryBound(to: UInt8.self)
+            par.pointee.extradata_size = Int32(sets.count)
+            let before = (par.pointee.width, par.pointee.height)
+            var sized = false
+            if let parser = av_parser_init(Int32(par.pointee.codec_id.rawValue)) {
+                if let codecCtx = avcodec_alloc_context3(avcodec_find_decoder(par.pointee.codec_id)) {
+                    parser.pointee.flags |= PARSER_FLAG_COMPLETE_FRAMES
+                    var parsed: UnsafeMutablePointer<UInt8>? = nil
+                    var parsedSize: Int32 = 0
+                    _ = av_parser_parse2(parser, codecCtx, &parsed, &parsedSize, pkt.pointee.data, pkt.pointee.size, SWIFT_AV_NOPTS_VALUE, SWIFT_AV_NOPTS_VALUE, -1)
+                    if parser.pointee.width > 0, parser.pointee.height > 0 {
+                        (par.pointee.width, par.pointee.height) = (parser.pointee.width, parser.pointee.height)
+                        sized = true
+                    }
+                    var freeing: UnsafeMutablePointer<AVCodecContext>? = codecCtx
+                    avcodec_free_context(&freeing)
+                }
+                av_parser_close(parser)
+            }
+            if !sized, let dims = H264ParameterSets.dimensions(par) {
+                (par.pointee.width, par.pointee.height) = (dims.width, dims.height)
+            }
+            NSLog("[LocalRemuxer] Parameter sets taken from the keyframe that opens the generation (%d bytes, were %d; %dx%d, was %dx%d)",
+                  sets.count, held.count, par.pointee.width, par.pointee.height, before.0, before.1)
+            return true
         }
 
         adtsConfigs = [:]
@@ -2242,6 +2272,9 @@ extension RemuxSession {
             builtRenditions.append(Rendition(prefix: "", inputStreams: [videoIn], transcoder: nil, videoTranscoder: primaryVideoTranscoder,
                                              dolbyVision: primaryDolbyVision))
         }
+        stateLock.lock()
+        let openingAudioPosition = RemuxAudioTrack.openingPosition(inputAudioTracks ?? config.audioTracks)
+        stateLock.unlock()
         for (discoveredPosition, audioIndex) in audioIndices.enumerated() {
             let position = config.isLive ? discoveredPosition : config.audioTracks.firstIndex(where: { $0.index == audioIdentity[audioIndex] }) ?? discoveredPosition
             guard let transcoder = makeTranscoder(for: audioIndex) else {
@@ -2252,7 +2285,7 @@ extension RemuxSession {
                 // The playing track and every copied one are fed from the start: a copy costs a mux
                 // only, and a Dolby copy's header exists only once it has a packet. A converted
                 // track other than the playing one waits for a pick or the ramp.
-                rendition.active = !picksSubtitles || position == 0 || transcoder == nil
+                rendition.active = !picksSubtitles || position == openingAudioPosition || transcoder == nil
                 builtRenditions.append(rendition)
             } else {
                 // The audio-only case lands here too, with the video index left
@@ -2341,11 +2374,6 @@ extension RemuxSession {
         // Starting mid-GOP would feed the muxer leading B-frames whose DTS runs
         // behind the anchor and can arrive out of order, which it rejects.
         var awaitingKeyframe = true
-        // Transcode path: which segment already had its boundary IDR
-        // requested, so a run of input frames past the boundary doesn't force
-        // one keyframe per frame while the encoder catches up.
-        var keyframeForcedAtSegment = -1
-
         // Timeline anchor, in AV_TIME_BASE units: `outputPts = inputPts - anchor`.
         // Fixed ONCE, by the first keyframe generation 0 muxes, and reused
         // unchanged by every seek-restart, so output time equals source media
@@ -2398,6 +2426,11 @@ extension RemuxSession {
         // open segment's start in output seconds (the cut boundary is relative to it).
         var lastTimingPtsUs: Int64? = nil
         var lastKeyframeUs: Int64? = nil
+        // Highest feed discontinuity boundary (output microseconds) already rolled, so each is rolled once.
+        var liveFeedRolledThroughUs: Int64 = 0
+        // A generation rolled at a feed discontinuity opens on other content: its setup is read off the keyframe that opens it.
+        var adoptsSetupAtOpen = false
+        let hlsFeed = liveFeed()
         var liveResumeUs: Int64 = 0
         var lastOutputEndUs: Int64 = 0
         /// The longest ordinary live read so far, capped at 10s: the watchdog's measure of this feed's pace.
@@ -2852,6 +2885,66 @@ extension RemuxSession {
             return true
         }
 
+        /// Reads up to a second on from a generation's opening packet, queueing it: true when a copied ADTS stream's frames name another setup, read off them.
+        func adoptAdtsSetups(opening: UnsafeMutablePointer<AVPacket>) -> Bool {
+            let copied = bareAdtsStreams().filter { adtsConfigs[$0] != nil && adtsHeaderSetups[$0] != nil }
+            guard !copied.isEmpty, let timing = input.pointee.streams[Int(opening.pointee.stream_index)] else { return false }
+            let until = opening.pointee.pts == SWIFT_AV_NOPTS_VALUE ? Int64.max
+                : opening.pointee.pts + av_rescale_q(Int64(SWIFT_AV_TIME_BASE), microTb, timing.pointee.time_base)
+            var readEnded = false
+            func packet(at position: Int) -> UnsafeMutablePointer<AVPacket>? {
+                if position < 0 { return opening }
+                if position < queuedPackets.count { return queuedPackets[position] }
+                guard !readEnded, let fresh = av_packet_alloc() else { return nil }
+                let readStarted = Date()
+                if !keepsQuietLiveRead() { liveReadDeadline = readStarted.addingTimeInterval(max(12, 2 * longestLiveRead)) }
+                let read = av_read_frame(input, fresh)
+                liveReadDeadline = nil
+                let readTook = Date().timeIntervalSince(readStarted)
+                readSecondsInSegment += readTook
+                stateLock.lock()
+                pulledReadSeconds += readTook
+                stateLock.unlock()
+                guard read >= 0, !liveReadStalled else {
+                    var freeing: UnsafeMutablePointer<AVPacket>? = fresh
+                    av_packet_free(&freeing)
+                    readEnded = true
+                    return nil
+                }
+                queuedPackets.append(fresh)
+                return fresh
+            }
+            var frames: [Int32: Int] = [:]
+            var run: [Int32: (setup: UInt16, from: Int)] = [:]
+            var position = -1
+            while position < 192, copied.contains(where: { frames[$0, default: 0] < 12 }), let pkt = packet(at: position) {
+                let index = pkt.pointee.stream_index
+                if index == opening.pointee.stream_index, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE, pkt.pointee.pts > until { break }
+                if copied.contains(index), let setup = Self.adtsHeaderSetup(pkt) {
+                    frames[index, default: 0] += 1
+                    if run[index]?.setup != setup { run[index] = (setup, position) }
+                }
+                position += 1
+            }
+            var changed = false
+            for index in copied {
+                guard let latest = run[index], latest.setup != adtsHeaderSetups[index], let reader = AdtsConfigReader() else { continue }
+                var at = latest.from
+                while at < 384, reader.framesFed < 8, let pkt = packet(at: at) {
+                    at += 1
+                    guard pkt.pointee.stream_index == index, let data = pkt.pointee.data,
+                          let config = reader.feed(data, count: Int(pkt.pointee.size)) else { continue }
+                    NSLog("[LocalRemuxer] ADTS stream %d: setup changed to %@, core %d Hz %d ch (was core %d Hz %d ch)", index, config.codecs,
+                          config.coreSampleRate, config.coreChannels, adtsConfigs[index]?.coreSampleRate ?? 0, adtsConfigs[index]?.coreChannels ?? 0)
+                    adtsConfigs[index] = config
+                    adtsHeaderSetups[index] = latest.setup
+                    changed = true
+                    break
+                }
+            }
+            return changed
+        }
+
         /// Live splice: close the open segment and open a new generation, with its own init
         /// segment, on the next keyframe. The input position is untouched.
         func rollGeneration() -> Bool {
@@ -2869,7 +2962,6 @@ extension RemuxSession {
             lastTimingPtsUs = nil
             lastKeyframeUs = nil
             awaitingKeyframe = true
-            keyframeForcedAtSegment = -1
             partialOpenSegment = -1
             segmentsInGeneration = 0
             segmentClock = Date()
@@ -2908,8 +3000,8 @@ extension RemuxSession {
                 // The origin's own read is leased and judged as the first open's is.
                 let leased = inputUrl == config.inputUrl ? lease : nil
                 if leased != nil { originRead.install(on: fresh) }
-                // An input first opened untrimmed reopens untrimmed: a trimmed one numbers its streams differently.
-                let held = heldTrimmedSource()
+                // An input reopens the way it first opened: a trimmed master numbers its streams differently, and the feed keeps a media playlist it reads.
+                let held = heldTrimmedSource() ?? heldFeedSource()
                 let url = inputUrl == config.inputUrl && held != nil ? trimmedLiveSource(config.inputUrl, headers: config.httpHeaders) ?? held ?? inputUrl : inputUrl
                 var options = inputOpenOptions(headers: inputHeaders, reconnects: lease.map { !LiveConnectionBroker.shared.sharesUnknownOrigin($0) } ?? true)
                 var opening: UnsafeMutablePointer<AVFormatContext>? = fresh
@@ -3030,7 +3122,6 @@ extension RemuxSession {
             generationRequestSegment = segment
             partialOpenSegment = -1
             awaitingKeyframe = true
-            keyframeForcedAtSegment = -1
             stateLock.lock()
             producingSegment = segment
             seekRestarts += 1
@@ -3197,6 +3288,7 @@ extension RemuxSession {
                 liveReadDeadline = nil
             }
             let readTook = Date().timeIntervalSince(readStarted)
+            if config.isLive, !fromQueue, readTook > 2 { NSLog("[LocalRemuxer] live read blocked %.2fs (ret %d)", readTook, Int(ret)) }
             readSecondsInSegment += readTook
             stateLock.lock()
             pulledReadSeconds += readTook
@@ -3442,11 +3534,23 @@ extension RemuxSession {
             // Live splice: the timing stream's PTS stepping back or past the gap limit rolls a generation on this packet.
             if config.isLive && isTimingStream && !awaitingKeyframe, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE {
                 let ptsUs = av_rescale_q(pkt.pointee.pts, inStream.pointee.time_base, microTb)
+                let restamping = hlsFeed?.isRestamping() ?? false
+                // When the feed re-stamps, every discontinuity is continuous and the roll is driven by its
+                // recorded boundary. Otherwise (served through, or a single muxed TS such as TOMO_LIVE_SOURCE)
+                // a backward step or a jump past the gap limit still rolls.
+                let feedCrossing = restamping ? hlsFeed?.discontinuityStartsMicros().last { $0 > liveFeedRolledThroughUs && $0 <= ptsUs } : nil
                 if let last = lastTimingPtsUs {
                     let delta = ptsUs - last
                     let gapLimit = Self.liveGapLimitUs(longestCut: longestLiveCut, segmentSeconds: config.liveSegmentSeconds)
-                    if delta < -1_000_000 || delta > gapLimit {
-                        NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
+                    let shouldRoll = restamping ? (feedCrossing != nil) : (delta < -1_000_000 || delta > gapLimit)
+                    if shouldRoll {
+                        if let feedCrossing {
+                            NSLog("[LocalRemuxer] Live discontinuity: rolling generation at %.3fs (segment %d)", Double(feedCrossing) / 1e6, currentSegment)
+                            liveFeedRolledThroughUs = feedCrossing
+                            adoptsSetupAtOpen = true
+                        } else {
+                            NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
+                        }
                         guard rollGeneration() else { break }
                         // The roll rebuilt every muxer: this packet may open the new generation
                         // and must reach the fresh one, never the freed context bound above.
@@ -3519,6 +3623,21 @@ extension RemuxSession {
                 if config.isLive, let carried = liveCarriedThroughUs, keyframeUs <= carried, carried - keyframeUs < 120_000_000 { continue }
                 liveCarriedThroughUs = nil
                 if config.isLive {
+                    var setupChanged = false
+                    if adoptsSetupAtOpen {
+                        adoptsSetupAtOpen = false
+                        setupChanged = isVideo && rendition.videoTranscoder == nil && adoptParameterSets(of: pkt, on: inStream)
+                    }
+                    if generation > 0, adoptAdtsSetups(opening: pkt) { setupChanged = true }
+                    if setupChanged {
+                        guard rebuildRenditions() else { break }
+                        guard let freshIndex = rendition.streamMap[pkt.pointee.stream_index],
+                              let freshCtx = rendition.ctx,
+                              let freshOut = freshCtx.pointee.streams[Int(freshIndex)] else { continue }
+                        outIndex = freshIndex
+                        ctx = freshCtx
+                        outStream = freshOut
+                    }
                     // Generation 0 opens the timeline at 0; a rolled generation continues where
                     // the spliced segment ended, so tfdt stays monotonic across the MAP change.
                     // The keyframe's decode time opens it, so the keyframe and the frames decoded before
@@ -3530,6 +3649,9 @@ extension RemuxSession {
                     timelineAnchorUs = anchor
                     stateLock.lock()
                     sessionAnchorSeconds = Double(anchor) / Double(SWIFT_AV_TIME_BASE)
+                    // Provider time at output 0: the feed's time there (the anchor, when it kept the provider's clock) less its offset.
+                    let feedZero = liveHlsFeed?.videoKeepsProviderClock() == true ? Double(anchor) / Double(SWIFT_AV_TIME_BASE) : 0
+                    liveSourceAnchorSeconds = liveHlsFeed?.videoReStampOffset().map { feedZero - Double($0) / 90_000 }
                     liveGenerationStarts[currentSegment] = generation
                     let openSeconds = Double(keyframeUs - anchor) / Double(SWIFT_AV_TIME_BASE)
                     liveSegmentStarts[currentSegment] = openSeconds
@@ -3538,6 +3660,10 @@ extension RemuxSession {
                     segmentOpenSeconds = openSeconds
                     partialOpenSegment = -1
                     lastTimingPtsUs = keyframeUs
+                    // The discontinuity a generation opens in is already rolled: only a later one rolls.
+                    if let feed = hlsFeed, feed.isRestamping() {
+                        liveFeedRolledThroughUs = feed.discontinuityStartsMicros().last { $0 <= keyframeUs } ?? 0
+                    }
                     lastKeyframeUs = keyframeUs
                     awaitingKeyframe = false
                     if generation == 0 { mark("first_keyframe") }
@@ -3681,23 +3807,14 @@ extension RemuxSession {
             // Video through the transcoder: decode → VideoToolbox H.264.
             // Segment boundaries are cut on ENCODED packets (the encoder
             // runs a few frames behind the input, so cutting on input PTS
-            // would put the wrong frames in the fragment), while the IDR
-            // request rides the INPUT frame that crosses the boundary, so the
-            // keyframe lands on the segment's first frame. Input packets are
-            // never dropped for negative DTS here: the decoder needs them,
-            // and VideoTranscoder drops pre-anchor frames itself.
+            // would put the wrong frames in the fragment), and the transcoder
+            // makes the decoded frame that crosses the boundary the IDR. Input
+            // packets are never dropped for negative DTS here: the decoder needs
+            // them, and VideoTranscoder drops pre-anchor frames itself.
             if isVideo, let videoTranscoder = rendition.videoTranscoder {
-                if pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE, keyframeForcedAtSegment != currentSegment {
-                    let seconds = Double(pkt.pointee.pts) * av_q2d(inStream.pointee.time_base)
-                    if seconds >= nextBoundarySeconds() {
-                        videoTranscoder.forceKeyframeNext()
-                        keyframeForcedAtSegment = currentSegment
-                    }
-                }
-
                 var writeError: Int32 = 0
                 var partFailed = false
-                videoTranscoder.process(packet: pkt) { encoded in
+                videoTranscoder.process(packet: pkt, segmentStartsAt: nextBoundarySeconds()) { encoded in
                     guard writeError == 0, !partFailed else { return }
                     if encoded.pointee.pts != SWIFT_AV_NOPTS_VALUE {
                         let seconds = Double(encoded.pointee.pts) * av_q2d(videoTranscoder.encoderTimeBase)
@@ -3875,6 +3992,9 @@ extension RemuxSession {
                 continue
             }
 
+            // An MP4 track holds one AAC setup: a live frame whose header names another is left out.
+            if config.isLive, rendition.adtsStreams.contains(outIndex), let held = adtsHeaderSetups[pkt.pointee.stream_index],
+               let setup = Self.adtsHeaderSetup(pkt), setup != held { continue }
             // The ADTS header (9 bytes with its CRC) is not part of an MP4 sample.
             if rendition.adtsStreams.contains(outIndex), pkt.pointee.size > 9, let data = pkt.pointee.data,
                data[0] == 0xFF, data[1] & 0xF0 == 0xF0 {

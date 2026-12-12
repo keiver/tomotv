@@ -3,6 +3,7 @@
  */
 import {
   classifyObservedChoice,
+  forcedSubtitleLanguage,
   keepsCurrentPick,
   pinsCaptionsOn,
   planSubtitleApplication,
@@ -171,6 +172,64 @@ describe("planSubtitleApplication", () => {
   ])("leaves automatic selection alone when %s", (_label, defaultRenditionLanguage) => {
     const plan = planSubtitleApplication({ stored: { kind: "system" }, languages: ["eng"], defaultRenditionLanguage });
     expect(plan).toEqual({ kind: "leave", reason: "noDefault" });
+  });
+
+  it("selects the forced track's language under system when the file flags no default", () => {
+    const plan = planSubtitleApplication({ stored: { kind: "system" }, languages: ["eng", "spa"], defaultRenditionLanguage: undefined, forcedLanguage: "eng" });
+    expect(plan).toEqual({ kind: "autoDefault", preference: { kind: "language", tag: "eng" }, tag: "eng" });
+  });
+
+  it("keeps the file's default over a forced track under system", () => {
+    const plan = planSubtitleApplication({ stored: { kind: "system" }, languages: ["eng", "spa"], defaultRenditionLanguage: "spa", forcedLanguage: "eng" });
+    expect(plan).toEqual({ kind: "autoDefault", preference: { kind: "language", tag: "spa" }, tag: "spa" });
+  });
+
+  it("ignores a forced track when subtitles are off or a language is stored", () => {
+    expect(planSubtitleApplication({ stored: { kind: "off" }, languages: ["eng"], defaultRenditionLanguage: undefined, forcedLanguage: "eng" })).toEqual({
+      kind: "apply",
+      preference: { kind: "off" },
+    });
+    expect(planSubtitleApplication({ stored: { kind: "language", tag: "spa" }, languages: ["eng", "spa"], defaultRenditionLanguage: undefined, forcedLanguage: "eng" })).toEqual({
+      kind: "apply",
+      preference: { kind: "language", tag: "spa" },
+    });
+  });
+});
+
+describe("forcedSubtitleLanguage", () => {
+  const forcedEnglish = { language: "eng", isForced: true };
+  const fullEnglish = { language: "eng", isForced: false };
+  const forcedSpanish = { language: "spa", isForced: true };
+
+  it("names the forced track in the playing audio's language, whatever the spelling", () => {
+    expect(forcedSubtitleLanguage([fullEnglish, forcedSpanish, forcedEnglish], "en", false)).toBe("eng");
+  });
+
+  it("names nothing when no forced track matches the playing audio", () => {
+    expect(forcedSubtitleLanguage([fullEnglish, forcedSpanish], "eng", false)).toBeUndefined();
+    expect(forcedSubtitleLanguage([fullEnglish], "eng", false)).toBeUndefined();
+  });
+
+  it("names nothing when the playing audio has no known language", () => {
+    expect(forcedSubtitleLanguage([fullEnglish, forcedSpanish, forcedEnglish], "und", false)).toBeUndefined();
+    expect(forcedSubtitleLanguage([forcedEnglish], undefined, false)).toBeUndefined();
+  });
+
+  it("names nothing when the player already has a text track selected", () => {
+    expect(forcedSubtitleLanguage([forcedEnglish], "eng", true)).toBeUndefined();
+  });
+});
+
+describe("renditionForPlan on a forced track applied for the viewer", () => {
+  const plan = { kind: "autoDefault", preference: { kind: "language", tag: "eng" }, tag: "eng" } as const;
+
+  it("lands on the forced track, not the language's full one, when the file flags no default", () => {
+    expect(
+      renditionForPlan(plan, [
+        { index: 4, language: "eng", isDefault: false, isForced: false },
+        { index: 5, language: "eng", isDefault: false, isForced: true },
+      ]),
+    ).toBe(5);
   });
 });
 

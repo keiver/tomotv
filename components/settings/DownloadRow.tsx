@@ -7,6 +7,7 @@ import { downloadManager, type DownloadProgress } from "@/services/downloads/man
 import type { DownloadEntry, DownloadState } from "@/services/downloads/manifest";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
+import { cardResumeProgress } from "@/utils/resumeProgress";
 import { formatSeasonEpisode } from "@/utils/seasonEpisode";
 import { t } from "@/services/i18n";
 import { Ionicons } from "@expo/vector-icons";
@@ -113,6 +114,7 @@ export function DownloadRow({ entry, selected, onPress, onRemove, onFocus, neste
         icon={() => <PosterMark uri={localArtworkUri(entry.itemId)} />}
         title={cleanLabel(entry.item.Name)}
         subtitle={line}
+        meter={entry.state === "ready" ? cardResumeProgress(entry.item) : undefined}
         trailingIcon={trailing}
         tone={entry.state === "failed" ? "destructive" : "default"}
         selected={selected}

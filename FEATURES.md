@@ -82,6 +82,8 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Feature                                                                 | Apple TV | iPhone, iPad | Mac | Notes                                                     |
 | ----------------------------------------------------------------------- | -------- | ------------ | --- | --------------------------------------------------------- |
 | Home: Libraries, Continue, Favorites and New                            | Yes      | Yes          | Yes |                                                           |
+| Home with the account's Jellyfin sections, in the account's order       | Yes      | Yes          | Yes | Appearance, Home, Jellyfin Home Sections                  |
+| Favorites on Home as one row, a row per kind, or hidden                 | Yes      | Yes          | Yes | Appearance, Favorites on Home                             |
 | Movies, shows, music videos, trailers and home videos                   | Yes      | Yes          | Yes |                                                           |
 | Collections and playlists                                               | Yes      | Yes          | Yes |                                                           |
 | Cards show progress, watched, favorite and episode numbers              | Yes      | Yes          | Yes |                                                           |
@@ -90,7 +92,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Info panel: cast, ratings, plot, technical details                      | Yes      | Yes          | Yes | Hold a card to open it                                    |
 | Info panel shows how the file will play                                 | Yes      | Yes          | Yes | On the device, re-encoded on the device, or by the server |
 | Play All, Play Videos, Play Music, Play Audio or Slideshow for a folder | Yes      | Yes          | Yes |                                                           |
-| Show in Folder                                                          | Yes      | Yes          | Yes |                                                           |
+| Show in folder                                                          | Yes      | Yes          | Yes |                                                           |
 | Favorite, mark watched, clear progress                                  | Yes      | Yes          | Yes |                                                           |
 | Delete an item from the server                                          | Yes      | Yes          | Yes | Admin accounts, where the server allows it                |
 | Swipe an info panel to the next item                                    | No       | Yes          | Yes |                                                           |
@@ -214,8 +216,11 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Themes: Tomo, Green, Blue, Purple, or your own          | Yes      | Yes          | Yes | Saved themes follow the Jellyfin account |
 | Theme editor: hue, saturation, brightness or a hex code | Yes      | Yes          | Yes |                                          |
 | Background: Folder artwork, Theme color, Clear          | Yes      | Yes          | Yes |                                          |
+| Background: any poster, fanart or photo in the library  | Yes      | Yes          | Yes | Appearance; kept on the device           |
+| Background: a picture from the Photos library           | No       | Yes          | Yes |                                          |
+| Background picture blur: Off, Light, Medium, Strong     | Yes      | Yes          | Yes |                                          |
 | Card size, saved on the device                          | Yes      | Yes          | Yes | Appearance; a pinch sets it off Apple TV |
-| English, German, French, Spanish                        | Yes      | Yes          | Yes | Follows the device or picked in Settings |
+| English, German, French, Spanish, Russian               | Yes      | Yes          | Yes | Follows the device or picked in Settings |
 | Reduce Motion is honored                                | Yes      | Yes          | Yes |                                          |
 
 ## Platform extras

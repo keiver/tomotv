@@ -9,7 +9,7 @@ import { LANGUAGE_NAMES, t } from "@/services/i18n";
 import { updateUiPreferences } from "@/services/uiPreferences";
 import { useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -27,7 +27,7 @@ export function UiSection({ signedIn }: UiSectionProps) {
   const openLanguage = useCallback(() => router.push("/language"), [router]);
   const openAppearance = useCallback(() => router.push("/appearance"), [router]);
   // tvOS moves focus out of a scroller only at the matching end, so the end rows pin it.
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const [listCap, setListCap] = useState<number>();
   const [scrollY, setScrollY] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);

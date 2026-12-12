@@ -5,6 +5,7 @@ import { SectionFooter } from "@/components/settings/SectionFooter";
 import { CARD_HEADER_HEIGHT, SectionListCard, type RowGroup, type RowPlace } from "@/components/settings/SectionListCard";
 import { IS_PAD, POSTER_ROW_HEIGHT, settingsStyles, sideInsets, SUBTITLE_LINE_HEIGHT, TITLE_LINE_HEIGHT } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import {
   BUNDLED_DEMO_CREDITS,
   creditLibraries,
@@ -187,7 +188,7 @@ const styles = StyleSheet.create({
   },
   intro: {
     fontSize: IS_TV ? 22 : 14,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     lineHeight: IS_TV ? 30 : 20,
     marginBottom: IS_TV ? 12 : 6,
     marginHorizontal: IS_TV ? 16 : 8,

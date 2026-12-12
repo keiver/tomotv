@@ -87,6 +87,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   getConfig: jest.fn(() => Promise.resolve({ apiKey: "key", serverUrl: "https://server", userId: "user" })),
   generatePlaySessionId: jest.fn(() => "session-1"),
   isLiveSource: jest.fn(() => false),
+  isHardwareTunerSource: (source: { Protocol?: string; Path?: string }) => /^udp$/i.test(source?.Protocol ?? "") && /^https?:\/\//i.test(source?.Path ?? ""),
   closeLiveStream: jest.fn(() => Promise.resolve()),
   openChannel: jest.fn(),
   noteOpenFailed: jest.fn(),
@@ -127,6 +128,7 @@ jest.mock("@/services/downloads/localSource", () => ({
 jest.mock("@/services/localRemux", () => ({
   belowRealtime: jest.requireActual("@/services/localRemux").belowRealtime,
   engineStarving: jest.requireActual("@/services/localRemux").engineStarving,
+  liveStarving: jest.requireActual("@/services/localRemux").liveStarving,
   subscribeEngineThroughput: jest.fn((_token: string, listener: (sample: unknown) => void) => {
     throughputListener = listener;
     queueMicrotask(() => {
@@ -192,11 +194,13 @@ jest.mock("@/services/downloads/manager", () => ({ downloadManager: { getState: 
 
 const mockTakeHot = jest.fn((_id: string): unknown => null);
 const mockRetain = jest.fn((_channel: unknown) => false);
+const mockOneConnection = jest.fn((_id: string) => false);
 jest.mock("@/services/liveRing", () => ({
   takeRingSession: (id: string) => Promise.resolve(mockTakeHot(id)),
   retainLiveSession: (channel: unknown) => mockRetain(channel),
   takeWarmDetails: () => null,
   yieldLiveRing: jest.fn(),
+  channelOnOneConnection: (id: string) => mockOneConnection(id),
 }));
 
 jest.mock("@/services/multiAudioLoader", () => ({
@@ -1311,7 +1315,7 @@ describe("useVideoPlayback (mounted)", () => {
       expect(mockTranscodeUrl).not.toHaveBeenCalled();
     });
 
-    it("leaves AVKit's own subtitle choice alone on a held file playing direct", async () => {
+    it("applies the stored subtitle choice on a held file playing direct", async () => {
       mockPlaysFromDisk.mockReturnValue(true);
       mockCanRemux.mockResolvedValue(true);
       (getTextSubtitleStreams as jest.Mock).mockReturnValue([{ Type: "Subtitle", Index: 2, Codec: "mov_text", IsExternal: false }]);
@@ -1336,7 +1340,7 @@ describe("useVideoPlayback (mounted)", () => {
         ref.current!.get().videoCallbacks.onProgress({ currentTime: 2, playableDuration: 60, seekableDuration: 120 } as never);
         jest.advanceTimersByTime(501);
       });
-      expect(ref.current!.get().selectedTextTrack).toEqual({ type: "system" });
+      expect(ref.current!.get().selectedTextTrack).toEqual({ type: "disabled" });
       jest.useRealTimers();
       getSubtitlePreferenceSync.mockImplementation(() => ({ kind: "system" }));
       selectedTextTrackFor.mockImplementation(() => ({ type: "system" }));
@@ -1512,6 +1516,142 @@ describe("useVideoPlayback (mounted)", () => {
       const { ref } = await mount({ videoId: "video-1" });
       expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(mockReporterArgs.current?.isLiveRef?.current).toBe(true);
+    });
+
+    describe("adaptive start buffer on under-delivery", () => {
+      const starving = { produceSeconds: 9, segmentSeconds: 6, readSeconds: 8, cushion: 0, throttled: false };
+      beforeEach(() => {
+        resetLiveStartBuffersForTests();
+        mockDetails.mockResolvedValue(originChannel());
+      });
+      afterEach(() => resetLiveStartBuffersForTests());
+
+      async function playToStable() {
+        const mounted = await mount({ videoId: "video-1" });
+        await act(async () => {
+          mounted.ref.current!.get().videoCallbacks.onLoad({ duration: 0 } as never);
+          jest.advanceTimersByTime(101);
+        });
+        await act(async () => mounted.ref.current!.get().play());
+        await act(async () => {
+          mounted.ref.current!.get().videoCallbacks.onProgress({ currentTime: 1, playableDuration: 60, seekableDuration: 120 } as never);
+          mounted.ref.current!.get().videoCallbacks.onProgress({ currentTime: 2, playableDuration: 60, seekableDuration: 120 } as never);
+          jest.advanceTimersByTime(501);
+        });
+        return mounted;
+      }
+
+      const feed = async () => {
+        await act(async () => {
+          throughputListener!({ ...starving, segment: 1 });
+          throughputListener!({ ...starving, segment: 2 });
+          throughputListener!({ ...starving, segment: 3 });
+        });
+      };
+
+      it("steps the start buffer up once the feed under-delivers past stable playback", async () => {
+        jest.useFakeTimers();
+        try {
+          const { ref, renderer } = await playToStable();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          mockProbeEmit.mockClear();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(6);
+          // A deliberate reopen, not a failure: it reports a rebuffer and raises no error.
+          expect(mockProbeEmit).toHaveBeenCalledWith("rebuffer", { mode: "localRemux" });
+          expect(mockProbeEmit).not.toHaveBeenCalledWith("error", expect.anything());
+          expect(ref.current!.get().state.type).not.toBe("ERROR");
+          jest.clearAllTimers();
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("does not step before stable playback", async () => {
+        const { renderer } = await mount({ videoId: "video-1" });
+        await feed();
+        expect(liveStartBufferSeconds("video-1")).toBe(2);
+        await act(async () => renderer.unmount());
+      });
+
+      it("does not step a channel on a one-connection provider", async () => {
+        mockOneConnection.mockReturnValue(true);
+        jest.useFakeTimers();
+        try {
+          const { renderer } = await playToStable();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          jest.clearAllTimers();
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+          mockOneConnection.mockReturnValue(false);
+        }
+      });
+
+      it("does not step a hardware tuner channel, so the tuner is never released on under-delivery", async () => {
+        mockDetails.mockResolvedValue(liveChannel({ LiveStreamId: undefined, MediaSources: [{ Id: "source-1", Protocol: "udp", Path: "http://10.0.0.5:5004/auto/v6.1", IsInfiniteStream: true }] }));
+        jest.useFakeTimers();
+        try {
+          const { renderer } = await playToStable();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          jest.clearAllTimers();
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+    });
+
+    it("reads a channel's playing audio language from the player's selected track, not from the server's track list", async () => {
+      jest.useFakeTimers();
+      try {
+        // The server lists English first and default; the stream plays Spanish.
+        (getAudioTracks as jest.Mock).mockReturnValue([
+          { Index: 1, Language: "eng", IsDefault: true },
+          { Index: 2, Language: "spa", IsDefault: false },
+        ]);
+        mockDetails.mockResolvedValue(
+          liveChannel({
+            LiveStreamId: undefined,
+            MediaStreams: [
+              { Type: "Audio", Index: 1, Codec: "aac", Language: "eng", IsDefault: true },
+              { Type: "Audio", Index: 2, Codec: "aac", Language: "spa" },
+            ],
+          }),
+        );
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        await act(async () => {
+          ref.current!.get().videoCallbacks.onLoad({ duration: 0 } as never);
+          jest.advanceTimersByTime(101);
+        });
+        await act(async () => {
+          ref.current!.get().play();
+        });
+        await act(async () => {
+          ref.current!.get().videoCallbacks.onProgress({ currentTime: 41.75, playableDuration: 60, seekableDuration: 120 } as never);
+          ref.current!.get().videoCallbacks.onProgress({ currentTime: 42, playableDuration: 60, seekableDuration: 120 } as never);
+          jest.advanceTimersByTime(501);
+        });
+        (getSubtitlePreferenceSync as jest.Mock).mockClear();
+        await act(async () =>
+          ref.current!.get().videoCallbacks.onAudioTracks({
+            audioTracks: [
+              { index: 0, language: "es", selected: true },
+              { index: 1, language: "en", selected: false },
+            ],
+          } as never),
+        );
+        await act(async () => ref.current!.get().videoCallbacks.onTextTracks({ textTracks: [{ index: 0, language: "es", selected: false }] } as never));
+        expect(getSubtitlePreferenceSync).toHaveBeenCalledWith("es");
+        expect(getSubtitlePreferenceSync).not.toHaveBeenCalledWith("eng");
+        await act(async () => renderer.unmount());
+      } finally {
+        (getAudioTracks as jest.Mock).mockReturnValue([]);
+        jest.useRealTimers();
+      }
     });
 
     it("reopens a channel frozen past the stall deadline, keeping its report session", async () => {
@@ -2211,7 +2351,7 @@ describe("useVideoPlayback (mounted)", () => {
       const { ref, renderer } = await mount({ videoId: "video-1", startPositionTicks: 420_000_000 });
 
       expect(mockStartLocalRemux).toHaveBeenLastCalledWith(details, undefined, 42, { serverVideoOnly: true, selectedSubtitleIndex: null });
-      expect(offeredTierBandwidths).toHaveBeenLastCalledWith(details, undefined, { serverVideoOnly: true });
+      expect(offeredTierBandwidths).toHaveBeenLastCalledWith(details, { serverVideoOnly: true });
       expect(ref.current!.get().state).toMatchObject({ type: "INITIALIZING_PLAYER", mode: "transcode" });
       expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(ref.current!.get().imageSubtitleSessionUrl).toBe(ref.current!.get().sourceUri);
@@ -2370,7 +2510,7 @@ describe("useVideoPlayback (mounted)", () => {
           ref.current!.get().videoCallbacks.onTextTracks({ textTracks: textTracks(false, true) } as never);
           jest.advanceTimersByTime(101);
         });
-        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: "0" });
+        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: "1" });
         expect(ref.current!.get().selectedTextTrack).toEqual(subtitleChoice === "image" ? { type: "index", value: "0" } : { type: "disabled" });
         await act(async () => {
           ref.current!.get().videoCallbacks.onTextTracks({ textTracks: textTracks(subtitleChoice === "image") } as never);
@@ -2443,9 +2583,9 @@ describe("useVideoPlayback (mounted)", () => {
 
     it.each([
       ["audio", "en", { type: "system" }],
-      ["audio", "ja", { type: "system" }],
+      ["audio", "ja", { type: "language", value: "en" }],
       ["text", "ja", { type: "system" }],
-    ])("applies no Smart subtitle on a held file playing direct when the %s report lands first (%s audio)", async (first, audioLanguage, expected) => {
+    ])("weighs Smart subtitles against the reported audio on a held file playing direct when the %s report lands first (%s audio)", async (first, audioLanguage, expected) => {
       jest.useFakeTimers();
       try {
         (selectedTextTrackFor as jest.Mock).mockImplementation(jest.requireActual("@/services/subtitlePreference").selectedTextTrackFor);
@@ -2517,11 +2657,10 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
-    // A held file playing direct keeps AVKit's own selection: no pin, no application, whatever the account holds.
     it.each([
-      ["Always", 0],
+      ["Always", 1],
       ["Smart", 0],
-    ])("pins and applies nothing on a held direct file for a standing %s language", async (subtitleMode, calls) => {
+    ])("pins captions on before applying a %s language", async (subtitleMode, calls) => {
       jest.useFakeTimers();
       const showCaptionsAlways = jest.fn();
       const modules = NativeModules as Record<string, unknown>;
@@ -2558,7 +2697,7 @@ describe("useVideoPlayback (mounted)", () => {
         });
         await act(async () => ref.current!.get().videoCallbacks.onAudioTracks({ audioTracks: [{ index: 0, language: "ja", selected: true }] } as never));
         await act(async () => ref.current!.get().videoCallbacks.onTextTracks({ textTracks: [{ index: 0, language: "en", selected: false }] } as never));
-        expect(ref.current!.get().selectedTextTrack).toEqual({ type: "system" });
+        expect(ref.current!.get().selectedTextTrack).toEqual({ type: "language", value: "en" });
         expect(showCaptionsAlways).toHaveBeenCalledTimes(calls);
         await act(async () => renderer.unmount());
       } finally {
@@ -2677,36 +2816,31 @@ describe("useVideoPlayback (mounted)", () => {
         (getAudioTracks as jest.Mock).mockImplementation(jest.requireActual("@/services/multiAudioLoader").getAudioTracks);
         const { ref, renderer } = await mount({ videoId: "video-1" });
         expect(mockStartLocalRemux.mock.calls[0][1]).toBe(expectedStream);
+        // Spanish sits at position 1 in the file's order; the remembered language opens there.
+        const opens = remembered === "es" ? 1 : 0;
+        const next = 1 - opens;
+        const report = (selected: number) => ({ audioTracks: [0, 1].map((index) => ({ index, selected: index === selected })) }) as never;
         await act(async () => {
           ref.current!.get().videoCallbacks.onLoad({ duration: 120 } as never);
           jest.advanceTimersByTime(101);
         });
+        expect(ref.current!.get().selectedAudioTrack).toEqual(remembered === "es" ? { type: "index", value: "1" } : undefined);
         await act(async () => {
           ref.current!.get().play();
         });
         await act(async () => {
           ref.current!.get().videoCallbacks.onProgress({ currentTime: 41.75, playableDuration: 60, seekableDuration: 120 } as never);
           ref.current!.get().videoCallbacks.onProgress({ currentTime: 42, playableDuration: 60, seekableDuration: 120 } as never);
-          ref.current!.get().videoCallbacks.onAudioTracks({
-            audioTracks: [
-              { index: 0, selected: true },
-              { index: 1, selected: false },
-            ],
-          } as never);
+          ref.current!.get().videoCallbacks.onAudioTracks(report(opens));
           jest.advanceTimersByTime(501);
         });
         expect(saveAudioPreference).not.toHaveBeenCalled();
         await act(async () => {
-          ref.current!.get().videoCallbacks.onAudioTracks({
-            audioTracks: [
-              { index: 0, selected: false },
-              { index: 1, selected: true },
-            ],
-          } as never);
+          ref.current!.get().videoCallbacks.onAudioTracks(report(next));
         });
-        // Position 1 is English when Spanish opened first, Spanish when the default did; stored in Jellyfin's spelling.
+        // Stored in Jellyfin's spelling.
         expect(saveAudioPreference).toHaveBeenCalledWith(remembered === "es" ? "eng" : "spa");
-        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: "1" });
+        expect(ref.current!.get().selectedAudioTrack).toEqual({ type: "index", value: String(next) });
         await act(async () => renderer.unmount());
       } finally {
         (getAudioPreferenceSync as jest.Mock).mockReturnValue(null);

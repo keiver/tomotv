@@ -197,6 +197,28 @@ describe("jellyfinApi", () => {
       expect(needsTranscoding(videoItem)).toBe(true);
     });
 
+    it("sends HEVC tagged hev1 in MP4 off direct play", () => {
+      const videoItem = {
+        Id: "123",
+        Name: "Test Video",
+        MediaSources: [{ Container: "mov,mp4,m4a,3gp,3g2,mj2" }],
+        MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hev1", Index: 0 }],
+      } as unknown as JellyfinVideoItem;
+
+      expect(needsTranscoding(videoItem)).toBe(true);
+    });
+
+    it("keeps hvc1 MP4 on direct play", () => {
+      const videoItem = {
+        Id: "123",
+        Name: "Test Video",
+        MediaSources: [{ Container: "mov,mp4,m4a,3gp,3g2,mj2" }],
+        MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hvc1", Index: 0 }],
+      } as unknown as JellyfinVideoItem;
+
+      expect(needsTranscoding(videoItem)).toBe(false);
+    });
+
     it("should return false when no video stream exists", () => {
       const videoItem: JellyfinVideoItem = {
         Id: "123",

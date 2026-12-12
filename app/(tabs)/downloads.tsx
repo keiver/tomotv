@@ -8,19 +8,21 @@ import { PosterMark } from "@/components/settings/PosterMark";
 import { SwipeToRemove } from "@/components/settings/SwipeToRemove";
 import { WhoIsWatchingScreen } from "@/components/settings/WhoIsWatchingScreen";
 import { StorageBar } from "@/components/storage-bar";
-import { downloadRowHeight, downloadsListHeight, DOWNLOAD_SUBTITLE_LINE_HEIGHT, DOWNLOAD_TITLE_LINE_HEIGHT, IS_PAD, settingsStyles as styles, sideInsets } from "@/components/settings/styles";
+import { downloadRowHeight, DOWNLOAD_SUBTITLE_LINE_HEIGHT, DOWNLOAD_TITLE_LINE_HEIGHT, IS_PAD, settingsStyles as styles, sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { localArtworkUri } from "@/services/downloads/localSource";
 import { downloadManager, type DownloadsUIState } from "@/services/downloads/manager";
 import { downloadsSupported } from "@/services/downloads/paths";
-import { groupDownloads, locateDownload, totalDownloadedBytes, type DownloadGroup, type DownloadListRow } from "@/services/downloads/grouping";
+import { groupDownloads, locateDownload, queueFrom, totalDownloadedBytes, watchedInGroup, type DownloadGroup, type DownloadListRow } from "@/services/downloads/grouping";
 import type { DownloadEntry } from "@/services/downloads/manifest";
 import { useDownloadPlayback } from "@/hooks/useDownloadPlayback";
+import { useFreeDiskSpace } from "@/hooks/useFreeDiskSpace";
+import { useMiniPlayerTop } from "@/hooks/useMiniPlayerInset";
+import { PARK_CLEARANCE } from "@/components/audio-mini-player";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatFileSize } from "@/utils/mediaInfo";
-import { Paths } from "expo-file-system";
-import { useLocalSearchParams, useNavigation } from "expo-router";
+import { useFocusEffect, useLocalSearchParams, useNavigation } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Alert, FlatList, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -39,7 +41,8 @@ function groupArtwork(group: DownloadGroup): string | null {
 /** What a folder row says about itself: how many, how far along, how big. */
 function groupSubtitle(group: DownloadGroup): string {
   const count = t("downloads.itemsCount").replace("{count}", String(group.entries.length));
-  if (group.state === "ready") return `${count} · ${formatFileSize(group.bytes)}`;
+  const watched = watchedInGroup(group);
+  if (group.state === "ready") return [count, watched > 0 ? t("downloads.watchedCount").replace("{count}", String(watched)) : null, formatFileSize(group.bytes)].filter(Boolean).join(" · ");
   if (group.state === "failed") return t("downloads.someFailed").replace("{count}", count);
   const done = group.entries.filter((entry) => entry.state === "ready").length;
   const progress = t("downloads.doneOf").replace("{done}", String(done)).replace("{total}", String(group.entries.length));
@@ -95,26 +98,28 @@ function DownloadsScreen() {
   }, []);
   const playback = useDownloadPlayback();
   const insets = useSafeAreaInsets();
-  // Rows grow with Dynamic Type and the cap has to grow with them, or the list ends on a sliver.
+  // Row height tracks Dynamic Type so getItemLayout stays exact.
   const { fontScale } = useWindowDimensions();
   const rowHeight = downloadRowHeight(fontScale);
-  const listHeight = downloadsListHeight(fontScale);
 
   useEffect(() => downloadManager.subscribe(setState), []);
   useEffect(() => {
     void downloadManager.hydrate();
   }, []);
+  // A resume position written while a download played on another screen patches the manifest
+  // without a manager notify, so re-read the manifest when the tab is focused again.
+  useFocusEffect(useCallback(() => setState(downloadManager.getState()), []));
 
   // Signed out, the list holds only what it can actually play. An unfinished transfer has no
   // server to resume against, so it is not a file this device has: it is hidden until it is.
   const listed = useMemo(() => (isConnected ? state.entries : state.entries.filter((entry) => entry.state === "ready")), [isConnected, state.entries]);
-  const flat = useMemo(() => flatten(groupDownloads(listed), expanded), [listed, expanded]);
-  // What a row outside any folder queues against: the other loose downloads, not the whole
-  // device. A track opened next to an album should not walk into that album.
-  const loose = useMemo(() => listed.filter((entry) => !entry.group), [listed]);
+  const grouped = useMemo(() => groupDownloads(listed), [listed]);
+  const flat = useMemo(() => flatten(grouped, expanded), [grouped, expanded]);
   // The gauge and Remove All read the whole manifest either way: a half-written file still
   // occupies the disk it is being measured against, and removing everything still removes it.
   const stored = totalDownloadedBytes(state.entries);
+  const free = useFreeDiskSpace(state);
+  const miniPlayerTop = useMiniPlayerTop();
 
   // tvOS moves focus out of a scroller only while its offset is at the matching end
   // (RCTScrollViewComponentView.shouldUpdateFocusInContext), so the capped list pins itself
@@ -276,7 +281,7 @@ function DownloadsScreen() {
         <DownloadRow
           entry={item.entry}
           selected={selected === item.entry.itemId}
-          onPress={() => press(item.entry, member ? item.group.entries : loose, member ? item.group.id : "downloads", member ? item.group.name : t("downloads.title"))}
+          onPress={() => press(item.entry, member ? item.group.entries : queueFrom(grouped, item.entry.itemId), member ? item.group.id : "downloads", member ? item.group.name : t("downloads.title"))}
           onRemove={() => confirmRemove(item.entry)}
           onFocus={onFocus}
           nested={member}
@@ -285,7 +290,7 @@ function DownloadsScreen() {
         />
       );
     },
-    [flat.length, loose, selected, playback, press, confirmRemove, confirmRemoveGroup, clearMark, pinListToTop, pinListToBottom],
+    [flat.length, grouped, selected, playback, press, confirmRemove, confirmRemoveGroup, clearMark, pinListToTop, pinListToBottom],
   );
 
   if (!downloadsSupported()) {
@@ -314,7 +319,15 @@ function DownloadsScreen() {
 
       {/* The list is the screen's own scroller. A virtualised list inside a ScrollView of the
           same axis is a dev error and keeps every row mounted, which is the whole point of it. */}
-      <View style={[screenStyles.page, { paddingTop: insets.top + (Platform.isTV ? 4 : IS_PAD ? 20 : 8) }, sideInsets(insets)]}>
+      <View
+        style={[
+          screenStyles.page,
+          { paddingTop: insets.top + (Platform.isTV ? 4 : IS_PAD ? 20 : 8) },
+          // The card fills to here: just above the parked mini player's top, or the tab bar line
+          // when no player is up. The card's own bottom margin is the gap to it.
+          { paddingBottom: insets.bottom + (miniPlayerTop > 0 ? miniPlayerTop : PARK_CLEARANCE) },
+          sideInsets(insets),
+        ]}>
         <View style={[styles.contentContainer, screenStyles.column]}>
           {!Platform.isTV && (
             <Text style={styles.screenTitle} accessibilityRole="header">
@@ -333,12 +346,8 @@ function DownloadsScreen() {
             <>
               <DownloadSpeedHeading />
 
-              {/* Capped at whole rows (8 on phone, 4 on TV) and scrolling inside the card, so a
-                  device full of downloads, or an expanded folder, cannot run off the bottom of
-                  the screen. The wrapper keeps the radius, the clipping and the inset shadow. */}
               <View style={[styles.section, screenStyles.card]}>
-                {/* The rows swipe, and a GestureDetector throws in dev without a root above it.
-                    Styled, because the default is flex: 1 and this sits in a content-sized card. */}
+                {/* A GestureDetector throws in dev without a root above it. */}
                 <GestureHandlerRootView style={screenStyles.gestureRoot}>
                   <FlatList
                     ref={listRef}
@@ -346,7 +355,7 @@ function DownloadsScreen() {
                     keyExtractor={keyOf}
                     renderItem={renderRow}
                     getItemLayout={itemLayout}
-                    style={[styles.downloadsScrollable, { maxHeight: listHeight }]}
+                    style={screenStyles.listFill}
                     initialNumToRender={12}
                     maxToRenderPerBatch={8}
                     windowSize={5}
@@ -357,7 +366,7 @@ function DownloadsScreen() {
 
                 {/* The card runs out into the gauge rather than stopping above it: square across
                     the top, the card's own corners at the bottom. */}
-                <StorageBar used={stored} free={Paths.availableDiskSpace} onClear={confirmRemoveAll} />
+                <StorageBar used={stored} free={free} onClear={confirmRemoveAll} />
               </View>
             </>
           )}
@@ -372,20 +381,20 @@ const screenStyles = StyleSheet.create({
   page: {
     flex: 1,
     alignItems: "center",
-    paddingBottom: Platform.isTV ? 60 : 40,
   },
-  // Shrink rather than overflow: at accessibility text sizes the capped list is taller than
-  // the screen, and the card has to give before the gauge is pushed off the bottom of it.
+  // The card fills the page's remaining height down to the parked mini player or tab bar, and
+  // the list scrolls inside it.
   column: {
-    flexShrink: 1,
+    flex: 1,
   },
   card: {
-    flexShrink: 1,
+    flex: 1,
   },
-  // The capped list's own box. Without it the root takes its flex: 1 default and collapses
-  // inside the content-sized card.
   gestureRoot: {
-    flexShrink: 1,
+    flex: 1,
+  },
+  listFill: {
+    flex: 1,
   },
   empty: {
     flex: 1,
@@ -395,8 +404,7 @@ const screenStyles = StyleSheet.create({
     paddingHorizontal: 32,
     paddingTop: 120,
   },
-  // Pinned leading on both lines: the section's height cap is DOWNLOAD_ROW_HEIGHT times a row
-  // count, and that arithmetic only holds if every row measures what it assumes.
+  // Pinned leading on both lines so getItemLayout's row height holds for every row.
   rowTitle: {
     lineHeight: DOWNLOAD_TITLE_LINE_HEIGHT,
   },

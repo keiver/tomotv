@@ -7,7 +7,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { useLocalSearchParams } from "expo-router";
 import VideoInfoScreen from "@/app/video-info";
-import { clearResumePosition, fetchItemDetails } from "@/services/jellyfinApi";
+import { clearResumePosition, fetchItemDetails, setVideoPlayed } from "@/services/jellyfinApi";
 import type { JellyfinItem } from "@/types/jellyfin";
 
 const RESUME_TICKS = 6_000_000_000;
@@ -161,5 +161,65 @@ describe("Video info: play after Remove Progress", () => {
 
     expect(mockClearResumePosition).not.toHaveBeenCalled();
     expect(opened[0].UserData?.PlaybackPositionTicks).toBe(RESUME_TICKS);
+  });
+});
+
+describe("Video info: the watched and progress toggles write only when the panel closes", () => {
+  const mockSetVideoPlayed = setVideoPlayed as jest.Mock;
+  type RowProps = { isPlayed: boolean; cleared: boolean; onToggleWatched: () => Promise<boolean>; onToggleProgress: () => boolean };
+  const row = (tree: TestRenderer.ReactTestRenderer) => tree.root.findByType(require("@/components/info-action-row").InfoActionRow).props as RowProps;
+  const press = (tree: TestRenderer.ReactTestRenderer, toggle: "onToggleWatched" | "onToggleProgress") =>
+    act(async () => {
+      await row(tree)[toggle]();
+    });
+  const close = (tree: TestRenderer.ReactTestRenderer) =>
+    act(async () => {
+      tree.unmount();
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    });
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    order.length = 0;
+    mockParams.mockReturnValue({ videoId: "item-1", fromResume: "true" });
+    mockFetchItemDetails.mockResolvedValue(item);
+    mockClearResumePosition.mockImplementation(async () => {
+      order.push("delete");
+    });
+    mockSetVideoPlayed.mockImplementation(async () => {
+      order.push("played");
+    });
+  });
+
+  it("sends nothing while the panel is open, then the watched flag with the resume point kept", async () => {
+    const tree = await mountArmed(false);
+    await press(tree, "onToggleWatched");
+    expect(row(tree).isPlayed).toBe(true);
+    expect(mockSetVideoPlayed).not.toHaveBeenCalled();
+    await close(tree);
+    expect(mockSetVideoPlayed).toHaveBeenCalledTimes(1);
+    expect(mockSetVideoPlayed).toHaveBeenCalledWith("item-1", true, RESUME_TICKS);
+    expect(mockClearResumePosition).not.toHaveBeenCalled();
+  });
+
+  it("sends nothing at all when watched is toggled on and back and the clear is armed and undone", async () => {
+    const tree = await mountArmed(false);
+    await press(tree, "onToggleWatched");
+    await press(tree, "onToggleWatched");
+    await press(tree, "onToggleProgress");
+    expect(row(tree).cleared).toBe(true);
+    await press(tree, "onToggleProgress");
+    expect(row(tree).cleared).toBe(false);
+    await close(tree);
+    expect(mockSetVideoPlayed).not.toHaveBeenCalled();
+    expect(mockClearResumePosition).not.toHaveBeenCalled();
+  });
+
+  it("clears first, then marks watched at zero, when both were left set", async () => {
+    const tree = await mountArmed(true);
+    await press(tree, "onToggleWatched");
+    await close(tree);
+    expect(order).toEqual(["delete", "played"]);
+    expect(mockSetVideoPlayed).toHaveBeenCalledWith("item-1", true, 0);
   });
 });

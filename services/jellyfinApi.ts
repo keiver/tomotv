@@ -64,6 +64,7 @@ export {
   fetchChannelsByIds,
   fetchChannelWindow,
   fetchListedChannels,
+  fetchActiveRecordings,
   fetchChannels,
   fetchGuideHorizon,
   fetchGuidePrograms,
@@ -76,6 +77,7 @@ export {
   fetchTimerDefaults,
   fetchTimers,
   fillAiringFromGuides,
+  isHardwareTunerSource,
   noteOpenFailed,
   openChannel,
   openRecentlyFailed,
@@ -85,6 +87,8 @@ export {
   resolveChannelWithoutOpen,
 } from "./jellyfin/liveTv";
 export { editDisplayPreferences, getDisplayPreferences, removeDisplayPreference, updateDisplayPreferences } from "./jellyfin/displayPreferences";
+export { fetchHomeSetup, fetchNextUpItems } from "./jellyfin/homeSections";
+export type { HomeSetup } from "./jellyfin/homeSections";
 export type { ChannelOrigin } from "./jellyfin/liveTv";
 export { fetchTunerGroups, lastKnownTunerData } from "./jellyfin/tunerGroups";
 export { fetchChannelRing } from "./jellyfin/channelRing";
@@ -217,6 +221,7 @@ export {
   getBackdropUrl,
   getChapterImageUrl,
   getFolderThumbnailUrl,
+  getItemImageUrl,
   getLogoUrl,
   getPersonImageUrl,
   getBookFileUrl,
@@ -227,6 +232,8 @@ export {
   getTintUrl,
   getUserImageUrl,
   hasPoster,
+  type ItemImageType,
   WEBP_ACCEPT,
 } from "./jellyfin/images";
+export { fetchLibraryPictures, picturesOf, type LibraryPicture } from "./jellyfin/pictures";
 export { getBurnInSubtitleStream, getSubtitleUrl, getTextSubtitleStreams, isImageBasedSubtitleCodec } from "./jellyfin/subtitles";

@@ -1,0 +1,20 @@
+{
+  "permissions": {
+    "deny": [
+      "Bash(git commit --amend*)",
+      "Bash(git commit * --amend*)",
+      "Bash(git rebase *)",
+      "Bash(git push --force*)",
+      "Bash(git push * --force*)",
+      "Bash(git push -f*)",
+      "Bash(git push * -f*)",
+      "Bash(git worktree add *)",
+      "Bash(npm publish *)",
+      "Bash(npm run prebuild*)",
+      "Bash(npx expo prebuild*)",
+      "Bash(pkill *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh issue comment *)"
+    ]
+  }
+}

@@ -309,7 +309,13 @@ an audio pick near the seek (within `seekAheadSegments`) restarts at the lower o
 span reaching the higher, and one far from it lets the seek win. A track's
 request for a segment the primary holds re-seeks through the pick's own seek,
 since the control block drops a plain seek for a segment the primary has
-(`seekForStrandedLocked`). After 45 s of played time the app calls
+(`seekForStrandedLocked`). Of the requests waiting at once, one whose track has since asked for a
+segment more than `seekAheadSegments` away never restarts the pipeline, and of the rest within the
+read-ahead depth of the playhead only the lowest does, since a restart there reaches the others;
+one held back on arrival seeks once nothing lower waits (`maySeekLocked`, `requestStandsLocked`).
+Measured on a Mac before that rule: a jump from segment 8 to 11 on a re-encoded video left both
+requests restarting the pipeline in turn, 69 restarts in 37 s, and neither segment was served.
+After 45 s of played time the app calls
 `prepareRemainingTracks` and the remaining converted audio tracks come up one per segment, at a
 cut, on a timed segment the producer neither held nor rode a rung through; a track whose first
 segment runs past its length is left inactive and the ramp stops (`stepTrackRamp`). That first

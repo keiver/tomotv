@@ -1,4 +1,18 @@
 import { NativeEventEmitter, NativeModules, Platform } from "react-native";
+import type { EngineFailure, EngineLinkReport, EngineLiveEvent, EnginePlan, EngineStage, EngineTierReport, SubtitleRequest } from "./events";
+import type { ThroughputSample } from "./throughput";
+
+type EngineEvents = {
+  onEnginePlan: [EnginePlan];
+  onEngineTier: [EngineTierReport];
+  onEngineLink: [EngineLinkReport];
+  onEngineThroughput: [ThroughputSample];
+  onEngineFailed: [EngineFailure];
+  onEngineStage: [EngineStage];
+  onEngineSubtitleRequest: [SubtitleRequest];
+  onEngineLive: [EngineLiveEvent];
+  onLiveFrame: [{ channelId?: string; uri?: string; index?: number }];
+};
 
 /** The LocalRemuxer native module, read at call time so a module installed after import is seen. */
 export function engineModule() {
@@ -21,6 +35,6 @@ export function nativeEmits(event: string): boolean {
   return Array.isArray(events) && events.includes(event);
 }
 
-export function engineEmitter(): NativeEventEmitter {
-  return new NativeEventEmitter(engineModule());
+export function engineEmitter(): NativeEventEmitter<EngineEvents> {
+  return new NativeEventEmitter<EngineEvents>(engineModule());
 }

@@ -58,6 +58,11 @@ export interface AvatarFace {
   glow: { cx: number; cy: number; r: number };
 }
 
+/** An account's seed: its name and the Jellyfin server it lives on, so one name on two servers draws two faces. */
+export function avatarSeed(userName: string, serverId: string | null | undefined): string {
+  return serverId ? `${userName}@${serverId}` : userName;
+}
+
 /** The face for `seed`, in a `SIZE`-unit square. */
 export function avatarFace(seed: string): AvatarFace {
   const next = rng(hash(seed.trim().toLowerCase()));
