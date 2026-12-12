@@ -596,7 +596,7 @@
   "licenses.bundled": "Paquets inclus",
   "licenses.noFile": "Déclaré sans fichier de licence",
   "licenses.opensFullList": "Ouvre la liste complète des licences tierces",
-  "licenses.engineStandsOn": "Le moteur de lecture repose sur ces projets.",
+  "licenses.engineStandsOn": "Tomo TV et son moteur reposent sur ces projets.",
   "error.title": "Une erreur est survenue",
   "error.body": "L'app a rencontré une erreur inattendue. Réessaie.",
   "error.reload": "Recharger l'app",

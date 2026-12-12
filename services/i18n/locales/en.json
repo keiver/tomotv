@@ -596,7 +596,7 @@
   "licenses.bundled": "Bundled Packages",
   "licenses.noFile": "Declared without a license file",
   "licenses.opensFullList": "Opens the full third-party license list",
-  "licenses.engineStandsOn": "The playback engine stands on these projects.",
+  "licenses.engineStandsOn": "Tomo TV and its engine are built on these projects.",
   "error.title": "Something Went Wrong",
   "error.body": "The app encountered an unexpected error. Please try again.",
   "error.reload": "Reload App",

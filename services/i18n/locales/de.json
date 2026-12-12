@@ -596,7 +596,7 @@
   "licenses.bundled": "Enthaltene Pakete",
   "licenses.noFile": "Ohne Lizenzdatei angegeben",
   "licenses.opensFullList": "Öffnet die vollständige Liste der Drittanbieter-Lizenzen",
-  "licenses.engineStandsOn": "Die Wiedergabe-Engine steht auf diesen Projekten.",
+  "licenses.engineStandsOn": "Tomo TV und seine Engine bauen auf diesen Projekten auf.",
   "error.title": "Etwas ist schiefgelaufen",
   "error.body": "In der App ist ein unerwarteter Fehler aufgetreten. Bitte versuche es noch einmal.",
   "error.reload": "App neu laden",
