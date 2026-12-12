@@ -97,8 +97,9 @@ final class LiveHlsFeed {
         let plTook = Date().timeIntervalSince(plStart)
         if plTook > 2 { NSLog("[LiveHlsFeed] playlist %@ fetch slow %.2fs", id, plTook) }
         let base = landed ?? source
-        let playlist = LiveMediaPlaylist.parse(text, base: base)
+        let read = LiveMediaPlaylist.parse(text, base: base)
         lock.lock()
+        let playlist = read.continuing(parsed[id])
         let owns = reStamp[id] ?? Self.needsRestamp(text, playlist: playlist)
         reStamp[id] = owns
         lock.unlock()

@@ -20,7 +20,7 @@ struct LiveMediaPlaylist {
         let url: String
         let duration: Double
         /// EXT-X-DISCONTINUITY-SEQUENCE plus the EXT-X-DISCONTINUITY tags before this segment.
-        let discontinuitySequence: Int
+        var discontinuitySequence: Int
         let mediaSequence: Int
         let programDate: Date?
         let key: Key?
@@ -28,6 +28,30 @@ struct LiveMediaPlaylist {
 
     let targetDuration: Double
     let segments: [Segment]
+
+    /// This read numbered on from an earlier one: a segment both list keeps its number, and a read sharing none opens a new one.
+    func continuing(_ earlier: LiveMediaPlaylist?) -> LiveMediaPlaylist {
+        guard let earlier, let last = earlier.segments.last, let first = segments.first else { return self }
+        let shift = shared(with: earlier).map { $0.known.discontinuitySequence - $0.read.discontinuitySequence }
+            ?? last.discontinuitySequence + 1 - first.discontinuitySequence
+        guard shift != 0 else { return self }
+        var moved = segments
+        for index in moved.indices { moved[index].discontinuitySequence += shift }
+        return LiveMediaPlaylist(targetDuration: targetDuration, segments: moved)
+    }
+
+    /// A segment both reads list: by number and address, then by an address each lists once, then by number alone.
+    private func shared(with earlier: LiveMediaPlaylist) -> (read: Segment, known: Segment)? {
+        let numbered = Dictionary(earlier.segments.map { ($0.mediaSequence, $0) }) { known, _ in known }
+        let pairs = segments.compactMap { segment in numbered[segment.mediaSequence].map { (read: segment, known: $0) } }
+        if let same = pairs.first(where: { $0.read.url == $0.known.url }) { return same }
+        let once = Dictionary(grouping: segments, by: \.url).filter { $0.value.count == 1 }
+        let known = Dictionary(grouping: earlier.segments, by: \.url).filter { $0.value.count == 1 }
+        if let moved = segments.first(where: { once[$0.url] != nil && known[$0.url] != nil }), let match = known[moved.url]?.first {
+            return (moved, match)
+        }
+        return pairs.first
+    }
 
     private static let dateParser: ISO8601DateFormatter = {
         let parser = ISO8601DateFormatter()

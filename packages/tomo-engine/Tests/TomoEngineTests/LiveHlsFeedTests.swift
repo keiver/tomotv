@@ -125,6 +125,41 @@ final class LiveHlsFeedTests: XCTestCase {
         XCTAssertTrue(served.contains("\(origin.base)/video/seg0.m4s"), served)
     }
 
+    func testASegmentKeepsItsOffsetAfterItsDiscontinuityTagLeavesThePlaylistUncounted() throws {
+        let window = { (first: Int, entries: [String]) -> Data in
+            let lines = entries.flatMap { $0 == "|" ? ["#EXT-X-DISCONTINUITY"] : ["#EXTINF:2.000,", "\($0).ts"] }
+            return Data((["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:2", "#EXT-X-MEDIA-SEQUENCE:\(first)"] + lines).joined(separator: "\n").utf8)
+        }
+        origin = try StaticHttpOrigin(routes: [
+            "/video.m3u8": ("application/vnd.apple.mpegurl", window(0, ["show0", "|", "ad0"])),
+            "/show0.ts": ("video/mp2t", Data(pesPacket(pts: 900_000) + pesPacket(pts: 903_600))),
+            "/ad0.ts": ("video/mp2t", Data(pesPacket(pts: 3_000) + pesPacket(pts: 6_600))),
+            "/ad1.ts": ("video/mp2t", Data(pesPacket(pts: 183_000) + pesPacket(pts: 186_600))),
+            "/show1.ts": ("video/mp2t", Data(pesPacket(pts: 1_440_000) + pesPacket(pts: 1_443_600))),
+        ])
+        let feed = LiveHlsFeed(headers: [:])
+        feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: URL(string: "\(origin.base)/video.m3u8")!)
+        let firstPts = { (sequence: Int) in
+            TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: sequence)))).firstPts
+        }
+        let readAgain = { (body: Data) in
+            self.origin.publish(body, at: "/video.m3u8")
+            Thread.sleep(forTimeInterval: 1.1) // the feed serves a playlist it read for a second
+            XCTAssertNotNil(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId))
+        }
+
+        XCTAssertNotNil(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId))
+        XCTAssertEqual(try firstPts(0), 900_000)
+        XCTAssertEqual(try firstPts(1), 903_600) // the ad opens where the show's last timestamp stood
+
+        readAgain(window(1, ["ad0", "ad1"]))
+        XCTAssertEqual(try firstPts(2), 1_083_600) // 2 s into the ad, on the ad's offset
+
+        readAgain(window(1, ["ad0", "ad1", "|", "show1"]))
+        XCTAssertEqual(try firstPts(3), 1_087_200) // the show opens where the ad's last timestamp stood
+        XCTAssertEqual(feed.discontinuityStartsMicros().count, 3)
+    }
+
     // MARK: - Synthetic MPEG-TS
 
     private func pesPacket(pts: Int64) -> [UInt8] {
@@ -164,11 +199,11 @@ final class LiveHlsFeedTests: XCTestCase {
     }
 }
 
-/// A loopback HTTP origin that answers each GET with one fixed body, for driving the live feed.
+/// A loopback HTTP origin that answers each GET with the body its path holds, for driving the live feed.
 final class StaticHttpOrigin {
     private let listener: NWListener
     private let queue = DispatchQueue(label: "static-http-origin")
-    private let routes: [String: (type: String, body: Data)]
+    private var routes: [String: (type: String, body: Data)]
 
     init(routes: [String: (type: String, body: Data)]) throws {
         self.routes = routes
@@ -183,6 +218,10 @@ final class StaticHttpOrigin {
     var base: String { "http://127.0.0.1:\(listener.port?.rawValue ?? 0)" }
 
     func stop() { listener.cancel() }
+
+    func publish(_ body: Data, at path: String) {
+        queue.sync { routes[path] = (routes[path]?.type ?? "application/octet-stream", body) }
+    }
 
     private func serve(_ connection: NWConnection) {
         connection.start(queue: queue)

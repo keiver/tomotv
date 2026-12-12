@@ -71,6 +71,46 @@ final class LiveMediaPlaylistTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(segments[4].programDate).timeIntervalSince(tagged), 600, accuracy: 0.001) // its own tag, not the carried date
     }
 
+    /// One read of a window: segment names in order, "|" for a discontinuity tag.
+    private func read(first: Int, counter: Int? = nil, _ entries: [String]) -> LiveMediaPlaylist {
+        var lines = ["#EXTM3U", "#EXT-X-TARGETDURATION:2", "#EXT-X-MEDIA-SEQUENCE:\(first)"]
+        if let counter { lines.append("#EXT-X-DISCONTINUITY-SEQUENCE:\(counter)") }
+        for entry in entries { lines += entry == "|" ? ["#EXT-X-DISCONTINUITY"] : ["#EXTINF:2.0,", "\(entry).ts"] }
+        return LiveMediaPlaylist.parse(lines.joined(separator: "\n"), base: base)
+    }
+
+    func testASegmentKeepsItsDiscontinuityNumberWhenItsTagLeavesTheWindowUncounted() {
+        let before = read(first: 10, ["show10", "|", "ad11", "ad12"])
+        let after = read(first: 11, ["ad11", "ad12", "ad13"]).continuing(before)
+        XCTAssertEqual(after.segments.map(\.discontinuitySequence), [1, 1, 1])
+        let later = read(first: 11, ["ad11", "ad12", "ad13", "|", "show14"]).continuing(after)
+        XCTAssertEqual(later.segments.map(\.discontinuitySequence), [1, 1, 1, 2])
+    }
+
+    func testAReadThatCountsItsTagsKeepsItsNumbers() {
+        let before = read(first: 10, counter: 7, ["show10", "|", "ad11", "ad12"])
+        let after = read(first: 11, counter: 8, ["ad11", "ad12", "|", "show13"]).continuing(before)
+        XCTAssertEqual(after.segments.map(\.discontinuitySequence), [8, 8, 9])
+    }
+
+    func testASegmentTheOriginGaveAnotherNumberIsKnownByItsAddress() {
+        let before = read(first: 164, counter: 1, ["ad1", "ad2", "ad3", "|", "show1", "show2"])
+        let after = read(first: 165, ["|", "show1", "show2", "show3"]).continuing(before)
+        XCTAssertEqual(after.segments.map(\.discontinuitySequence), [2, 2, 2])
+    }
+
+    func testASegmentTheOriginGaveAnotherAddressIsKnownByItsNumber() {
+        let before = read(first: 10, counter: 3, ["show10-a", "|", "ad11-a"])
+        let after = read(first: 11, ["ad11-b", "ad12-b"]).continuing(before)
+        XCTAssertEqual(after.segments.map(\.discontinuitySequence), [4, 4])
+    }
+
+    func testAReadThatSharesNoSegmentOpensANewDiscontinuityNumber() {
+        let before = read(first: 10, counter: 4, ["show10", "show11"])
+        let after = read(first: 90, ["show90", "|", "ad91"]).continuing(before)
+        XCTAssertEqual(after.segments.map(\.discontinuitySequence), [5, 6])
+    }
+
     func testContinuityNormalisesTheFirstSegmentAndContinuesAcrossADiscontinuity() {
         let c = LiveContinuity()
         let t0 = Date(timeIntervalSince1970: 1_000)
