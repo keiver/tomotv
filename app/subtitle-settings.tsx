@@ -19,6 +19,7 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
+const STACKED = !IS_TV && !IS_PAD;
 
 interface KeyFieldSpec {
   name: SubtitleKeyName;
@@ -193,12 +194,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   fieldRow: {
-    flexDirection: "row",
+    flexDirection: STACKED ? "column" : "row",
     gap: IS_TV ? 20 : 12,
     paddingHorizontal: IS_TV ? 32 : 20,
     paddingVertical: IS_TV ? 12 : 8,
   },
-  field: {
-    flex: 1,
-  },
+  field: STACKED ? {} : { flex: 1 },
 });
