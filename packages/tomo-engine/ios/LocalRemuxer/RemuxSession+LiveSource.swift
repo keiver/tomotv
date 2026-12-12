@@ -50,7 +50,7 @@ extension RemuxSession {
                 self?.fail("channel is DRM protected (\(system))")
             }
             // The engine's own HLS client, from the master alone (no read): it owns the chain only for a
-            // playlist that carries a discontinuity, deciding on its first read, and otherwise serves the
+            // playlist that carries a discontinuity, from the read that first shows one, and otherwise serves the
             // origin's playlist through, so a channel that does not need it is unaffected.
             stateLock.lock()
             liveHlsFeed = LiveHlsFeed(headers: headers)

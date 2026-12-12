@@ -160,6 +160,46 @@ final class LiveHlsFeedTests: XCTestCase {
         XCTAssertEqual(feed.discontinuityStartsMicros().count, 3)
     }
 
+    func testAPlaylistWhoseFirstDiscontinuityShowsAtALaterReadIsTakenOnTheProvidersClock() throws {
+        for dated in [false, true] {
+            let window = { (entries: [String]) -> Data in
+                var lines = ["#EXTM3U", "#EXT-X-VERSION:3", "#EXT-X-TARGETDURATION:2", "#EXT-X-MEDIA-SEQUENCE:0"]
+                for (index, entry) in entries.enumerated() {
+                    if entry == "ad0" { lines.append("#EXT-X-DISCONTINUITY") }
+                    if dated { lines.append("#EXT-X-PROGRAM-DATE-TIME:2026-12-09T16:00:0\(2 * index).000Z") }
+                    lines += ["#EXTINF:2.000,", "\(entry).ts"]
+                }
+                return Data(lines.joined(separator: "\n").utf8)
+            }
+            origin?.stop()
+            origin = try StaticHttpOrigin(routes: [
+                "/video.m3u8": ("application/vnd.apple.mpegurl", window(["show0", "show1"])),
+                "/show0.ts": ("video/mp2t", Data(pesPacket(pts: 900_000) + pesPacket(pts: 903_600))),
+                "/show1.ts": ("video/mp2t", Data(pesPacket(pts: 1_080_000) + pesPacket(pts: 1_083_600))),
+                "/ad0.ts": ("video/mp2t", Data(pesPacket(pts: 3_000) + pesPacket(pts: 6_600))),
+            ])
+            let feed = LiveHlsFeed(headers: [:])
+            feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: URL(string: "\(origin.base)/video.m3u8")!)
+            let served = { String(decoding: try XCTUnwrap(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId)), as: UTF8.self) }
+            let firstPts = { (sequence: Int) in
+                TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: sequence)))).firstPts
+            }
+
+            XCTAssertTrue(try served().contains("\(origin.base)/show1.ts"))
+            XCTAssertFalse(feed.isRestamping())
+
+            origin.publish(window(["show0", "show1", "ad0"]), at: "/video.m3u8")
+            Thread.sleep(forTimeInterval: 1.1) // the feed serves a playlist it read for a second
+            XCTAssertTrue(try served().contains("lv-2.ts"), "dated \(dated)")
+            XCTAssertEqual(try firstPts(1), 1_080_000, "dated \(dated)") // the show keeps the provider's clock
+            // The ad opens 2 s after the show's last segment by its date, or where the show's last timestamp stood.
+            let adStart: Int64 = dated ? 1_260_000 : 1_083_600
+            XCTAssertEqual(try firstPts(2), adStart, "dated \(dated)")
+            XCTAssertEqual(feed.discontinuityStartsMicros(), [adStart * 1_000_000 / 90_000], "dated \(dated)")
+            XCTAssertEqual(feed.videoReStampOffset(), adStart - 3_000, "dated \(dated)")
+        }
+    }
+
     // MARK: - Synthetic MPEG-TS
 
     private func pesPacket(pts: Int64) -> [UInt8] {

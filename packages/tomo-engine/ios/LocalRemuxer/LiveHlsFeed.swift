@@ -30,6 +30,8 @@ final class LiveHlsFeed {
     private var segmentOrder: [String: [Int]] = [:]
     private var discontinuityStarts: [Int: Int64] = [:] // video discontinuity -> output start (90 kHz)
     private var reStamp: [String: Bool] = [:] // id -> owns the chain (re-stamp) vs serve through
+    private var awaitsDiscontinuity: Set<String> = [] // served through, owned from the read that shows a discontinuity
+    private var carried: [String: Int] = [:] // id -> the discontinuity FFmpeg was reading off the origin when the feed took the playlist
     private var layouts: [String: TsLayout] = [:]
     private var videoCarriesAudio = true
     private var servesAsItCame = false // set by a segment its playlist's first ids cannot carry, for every playlist
@@ -68,11 +70,17 @@ final class LiveHlsFeed {
     }
 
     /// Whether the feed re-stamps the video rendition (a discontinuity to absorb), as opposed to
-    /// serving the origin's playlists through. Decided on the first read of the video playlist.
+    /// serving the origin's playlist through: from the read of the video playlist that first shows one.
     func isRestamping() -> Bool {
         lock.lock()
         defer { lock.unlock() }
         return reStamp[Self.videoId] == true
+    }
+
+    func videoKeepsProviderClock() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return carried[Self.videoId] != nil
     }
 
     /// The media playlist for a rendition. When it carries a discontinuity the feed owns the chain:
@@ -99,13 +107,31 @@ final class LiveHlsFeed {
         let base = landed ?? source
         let read = LiveMediaPlaylist.parse(text, base: base)
         lock.lock()
-        let playlist = read.continuing(parsed[id])
-        let owns = reStamp[id] ?? Self.needsRestamp(text, playlist: playlist)
+        let earlier = parsed[id]
+        let playlist = read.continuing(earlier)
+        let marked = Self.needsRestamp(text, playlist: playlist)
+        var owns = reStamp[id] ?? marked
+        if reStamp[id] == nil, !owns, Self.canRestamp(text, playlist: playlist) { awaitsDiscontinuity.insert(id) }
+        let takes = !owns && marked && awaitsDiscontinuity.contains(id)
+        var anchorsOnDates = carried.isEmpty
         reStamp[id] = owns
         lock.unlock()
+        if takes {
+            // FFmpeg was handed the earlier read: the last listed segment of the discontinuity it ended in gives the packet ids and clock to carry on.
+            let number = earlier?.segments.last?.discontinuitySequence
+            if let number, let last = playlist.segments.last(where: { $0.discontinuitySequence == number }) {
+                guard take(id: id, carrying: number, last: last) else { return cached.map { Data($0.utf8) } }
+                owns = true
+                anchorsOnDates = false
+            } else {
+                lock.lock()
+                awaitsDiscontinuity.remove(id)
+                lock.unlock()
+            }
+        }
         let built: String
         if owns {
-            continuity.setAnchorIfNeeded(playlist.segments.first?.programDate)
+            if anchorsOnDates { continuity.setAnchorIfNeeded(playlist.segments.first?.programDate) }
             built = Self.loopbackPlaylist(playlist, id: id)
         } else {
             built = Self.absolutised(text, base: base)
@@ -126,7 +152,30 @@ final class LiveHlsFeed {
         let owns = reStamp[id] == true
         let segment = parsed[id]?.segments.first { $0.mediaSequence == mediaSequence }
         lock.unlock()
-        guard owns, let segment, let url = URL(string: segment.url) else { return nil }
+        guard owns, let segment else { return nil }
+        return restamped(segment, id: id)
+    }
+
+    private func take(id: String, carrying number: Int, last: LiveMediaPlaylist.Segment) -> Bool {
+        lock.lock()
+        carried[id] = number
+        lock.unlock()
+        let read = restamped(last, id: id) != nil
+        lock.lock()
+        if read {
+            reStamp[id] = true
+            awaitsDiscontinuity.remove(id)
+        } else {
+            carried[id] = nil
+        }
+        lock.unlock()
+        if read { NSLog("[LiveHlsFeed] takes playlist %@ after segment %d, served through until here", id, last.mediaSequence) }
+        return read
+    }
+
+    private func restamped(_ segment: LiveMediaPlaylist.Segment, id: String) -> Data? {
+        let mediaSequence = segment.mediaSequence
+        guard let url = URL(string: segment.url) else { return nil }
         let segStart = Date()
         guard case .status(200..<300, _, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 10, session: session),
               var payload = body else {
@@ -161,13 +210,19 @@ final class LiveHlsFeed {
         }
         let observed = TsTimestampShift.observe(bytes)
         guard let first = observed.firstPts, let last = observed.lastPts else { return Data(bytes) }
+        lock.lock()
+        let carriedOn = carried[id] == segment.discontinuitySequence
+        lock.unlock()
+        if carriedOn {
+            continuity.carryOn(playlist: id, discontinuity: segment.discontinuitySequence, firstPts: first, programDate: segment.programDate)
+        }
         let delta = continuity.offset(playlist: id, discontinuity: segment.discontinuitySequence,
                                       firstPts: first, lastPts: last, programDate: segment.programDate)
         TsTimestampShift.shift(&bytes, by: delta)
         let result = Data(bytes)
 
         lock.lock()
-        if id == Self.videoId, discontinuityStarts[segment.discontinuitySequence] == nil {
+        if id == Self.videoId, !carriedOn, discontinuityStarts[segment.discontinuitySequence] == nil {
             discontinuityStarts[segment.discontinuitySequence] = first + delta
         }
         cacheSegment(id: id, mediaSequence: mediaSequence, data: result)
@@ -236,7 +291,11 @@ final class LiveHlsFeed {
     /// MPEG-TS playlist it can read: unencrypted or AES-128. An fMP4 playlist (EXT-X-MAP) or one
     /// under another key method is served through to FFmpeg, as before.
     static func needsRestamp(_ text: String, playlist: LiveMediaPlaylist) -> Bool {
-        guard text.contains("#EXT-X-DISCONTINUITY"), !text.contains("#EXT-X-MAP") else { return false }
+        text.contains("#EXT-X-DISCONTINUITY") && canRestamp(text, playlist: playlist)
+    }
+
+    static func canRestamp(_ text: String, playlist: LiveMediaPlaylist) -> Bool {
+        guard !text.contains("#EXT-X-MAP") else { return false }
         let method = playlist.segments.compactMap { $0.key?.method }.first
         return method == nil || method == "AES-128"
     }

@@ -14,6 +14,7 @@ import Foundation
 final class LiveContinuity {
     private let lock = NSLock()
     private var anchorDate: Date?
+    private var anchorOutput: Int64 = 0
     private var deltaByDisc: [String: [Int: Int64]] = [:]
     private var outputEnd: [String: Int64] = [:]
 
@@ -23,6 +24,17 @@ final class LiveContinuity {
         lock.lock()
         defer { lock.unlock() }
         if anchorDate == nil, let date { anchorDate = date }
+    }
+
+    /// A discontinuity FFmpeg already reads off the provider's clock is not moved; a dated segment of it anchors every later one.
+    func carryOn(playlist: String, discontinuity: Int, firstPts: Int64, programDate: Date?) {
+        lock.lock()
+        defer { lock.unlock() }
+        deltaByDisc[playlist, default: [:]][discontinuity] = 0
+        if anchorDate == nil, let programDate {
+            anchorDate = programDate
+            anchorOutput = firstPts
+        }
     }
 
     /// The offset for a segment, given its playlist, discontinuity sequence, the raw first and last
@@ -36,7 +48,7 @@ final class LiveContinuity {
             delta = existing
         } else {
             if let anchorDate, let programDate {
-                delta = Int64((programDate.timeIntervalSince(anchorDate) * 90_000).rounded()) - firstPts
+                delta = anchorOutput + Int64((programDate.timeIntervalSince(anchorDate) * 90_000).rounded()) - firstPts
             } else {
                 delta = (outputEnd[playlist] ?? firstPts) - firstPts
             }
