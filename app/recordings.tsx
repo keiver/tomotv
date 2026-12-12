@@ -95,7 +95,7 @@ export default function RecordingsScreen() {
   const crumbs = useMemo<FolderStackEntry[] | undefined>(() => (folderId ? [{ id: folderId, name: title, type: "folder" }] : undefined), [folderId, title]);
   const handleOpenFilters = useCallback(() => {
     if (!folderId) return;
-    router.push({ pathname: "/filters", params: { folderId, name: title, libraryId: folderId, libraryName: title } });
+    router.push({ pathname: "/filters", params: { folderId, name: title, libraryId: folderId, libraryName: title, flatOnly: "true" } });
   }, [router, folderId, title]);
 
   // The schedule above the recordings, and Stop All, only for an account that may manage recordings.

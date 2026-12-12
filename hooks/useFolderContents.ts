@@ -103,7 +103,14 @@ function annotateWithPlayed(list: JellyfinItem[]): JellyfinItem[] {
  * `folderId` is fixed for the lifetime of the hook and the router's back stack is the single source
  * of truth for navigation.
  */
-export function useFolderContents(folderId: string | null, type?: "folder" | "playlist" | "livetv", filters?: LibraryFilters, focusId?: string, readPastWatched = false): FolderContentsState {
+export function useFolderContents(
+  folderId: string | null,
+  type?: "folder" | "playlist" | "livetv",
+  filters?: LibraryFilters,
+  focusId?: string,
+  readPastWatched = false,
+  libraryId?: string,
+): FolderContentsState {
   // Serialize the selection so callers don't have to memoize the filters object; a changed
   // selection produces a new key, which rebuilds fetchPage and retriggers the first-page effect.
   const filterKey = filters && countActiveFilters(filters) > 0 ? JSON.stringify(filters) : "";
@@ -111,6 +118,8 @@ export function useFolderContents(folderId: string | null, type?: "folder" | "pl
   // A selection that narrows or shuffles is a filtered view: never cached, hearts from the server.
   // A changed sort alone is still the plain browse, cached under its own order.
   const narrowed = !!activeFilters && (hasContentFilters(activeFilters) || activeFilters.shuffle);
+  // A filtered view that keeps its folders lists the plain browse's cards, so its hearts come from the favorites set.
+  const serverHearts = narrowed && !(activeFilters && hasContentFilters(activeFilters) && !activeFilters.flat);
   const cacheKey = (folderId ?? "root") + (activeFilters && !narrowed ? `:${activeFilters.sortBy}:${activeFilters.sortOrder}` : "");
   // The server's order stands when it is not by name: the name-tie pass would reorder it.
   const keepServerOrder = !!activeFilters && (activeFilters.shuffle || activeFilters.sortBy !== "SortName");
@@ -164,15 +173,15 @@ export function useFolderContents(folderId: string | null, type?: "folder" | "pl
   const firstPageWaitingRef = useRef<{ limit: number; quiet: boolean } | null>(null);
   const [firstPageRetry, setFirstPageRetry] = useState(0);
 
-  // Paint favorite hearts on the normal (unfiltered) browse from the cached favorite ids. Filtered
-  // views already carry favorite state from the server, and the root has no favoritable leaves, so
+  // Paint favorite hearts on the browse from the cached favorite ids. A flat filtered or shuffled
+  // view carries favorite state from the server, and the root has no favoritable leaves, so
   // skip both; everything else defers to annotateWithFavorites.
   const annotateFavorites = useCallback(
     (list: JellyfinItem[]): JellyfinItem[] => {
-      if (!folderId || narrowed) return list;
+      if (!folderId || serverHearts) return list;
       return annotateWithFavorites(list);
     },
-    [folderId, narrowed],
+    [folderId, serverHearts],
   );
 
   const fetchPage = useCallback(
@@ -181,10 +190,10 @@ export function useFolderContents(folderId: string | null, type?: "folder" | "pl
       if (type === "playlist") return fetchPlaylistContents(folderId, { limit, startIndex });
       // The Live TV view is not a folder: its channels page from /LiveTv/Channels, in channel order.
       if (type === "livetv") return fetchChannels({ limit, startIndex });
-      if (activeFilters?.shuffle) return fetchShuffledPage(folderId, activeFilters, startIndex / PAGE_SIZE);
-      return fetchFolderContents(folderId, { limit, startIndex, filters: activeFilters });
+      if (activeFilters?.shuffle) return fetchShuffledPage(folderId, activeFilters, startIndex / PAGE_SIZE, libraryId);
+      return fetchFolderContents(folderId, { limit, startIndex, filters: activeFilters, libraryId });
     },
-    [folderId, type, activeFilters],
+    [folderId, type, activeFilters, libraryId],
   );
 
   // Read the first `limit` items from the server, past every cached page of this folder. A pure
@@ -316,7 +325,7 @@ export function useFolderContents(folderId: string | null, type?: "folder" | "pl
       // Seed the authoritative favorites set once (ALL favorites, from the reliable Filters=IsFavorite),
       // in parallel with the page load, then re-annotate. Hearts stay hidden until this resolves, so
       // the browse's stale per-item UserData never paints a removed favorite.
-      if (folderId && !narrowed && !isFavoritesLoaded()) {
+      if (folderId && !serverHearts && !isFavoritesLoaded()) {
         fetchFavoriteIds()
           .then(() => {
             if (requestId === requestIdRef.current) setItems((prev) => annotateFavorites(annotateWithPlayed(prev)));
@@ -324,7 +333,7 @@ export function useFolderContents(folderId: string | null, type?: "folder" | "pl
           .catch((err) => logger.warn("Favorite ids load failed", err, { service: "useFolderContents", cacheKey }));
       }
     },
-    [cacheKey, folderId, loadFirstPage, applyFirstPage, onLoadError, narrowed, annotateFavorites],
+    [cacheKey, folderId, loadFirstPage, applyFirstPage, onLoadError, narrowed, serverHearts, annotateFavorites],
   );
 
   // The mount's read sits behind the seed, every page it holds; a changed selection reads page one.

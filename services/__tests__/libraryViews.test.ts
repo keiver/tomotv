@@ -65,6 +65,9 @@ describe("parseLibraryFilters", () => {
     });
     expect(parseLibraryFilters("{not json")).toEqual(EMPTY_FILTERS);
     expect(parseLibraryFilters(undefined)).toEqual(EMPTY_FILTERS);
+    expect(parseLibraryFilters({ flat: true })).toEqual({ ...EMPTY_FILTERS, flat: true });
+    expect(parseLibraryFilters({ flat: "yes" }).flat).toBe(false);
+    expect(isEmptyFilters(parseLibraryFilters({ flat: true }))).toBe(false);
     expect(isEmptyFilters(parseLibraryFilters({}))).toBe(true);
     expect(isEmptyFilters(byDate)).toBe(false);
   });

@@ -8,7 +8,7 @@ import TestRenderer, { act } from "react-test-renderer";
 const mockViews = new Map<string, LibraryFilters>();
 const mockListeners = new Set<() => void>();
 const mockLoad = jest.fn(async (_id: string) => {});
-const mockEmpty: LibraryFilters = { favorite: false, played: false, unplayed: false, genres: [], artistIds: [], years: [], shuffle: false, sortBy: "SortName", sortOrder: "Ascending" };
+const mockEmpty: LibraryFilters = { favorite: false, played: false, unplayed: false, genres: [], artistIds: [], years: [], shuffle: false, sortBy: "SortName", sortOrder: "Ascending", flat: false };
 jest.mock("@/services/libraryViews", () => ({
   getLibraryView: (id: string) => mockViews.get(id) ?? mockEmpty,
   setLibraryView: (id: string, next: LibraryFilters) => {

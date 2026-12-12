@@ -291,8 +291,8 @@ export type LibrarySortBy =
   | "Artist";
 export type LibrarySortOrder = "Ascending" | "Descending";
 
-// Active sort and filter selection for a library view. Any non-default filter flattens
-// the view to a recursive query (Jellyfin web behavior); the sort never does.
+// Active sort and filter selection for a library view. `flat` lists every match as one list;
+// otherwise a filtered view keeps the folders that hold a match. The sort never narrows.
 export interface LibraryFilters {
   favorite: boolean;
   played: boolean;
@@ -303,6 +303,7 @@ export interface LibraryFilters {
   shuffle: boolean;
   sortBy: LibrarySortBy;
   sortOrder: LibrarySortOrder;
+  flat: boolean;
 }
 
 export const EMPTY_FILTERS: LibraryFilters = {
@@ -315,6 +316,7 @@ export const EMPTY_FILTERS: LibraryFilters = {
   shuffle: false,
   sortBy: "SortName",
   sortOrder: "Ascending",
+  flat: false,
 };
 
 /** True when the selection asks for the server's own order: by name, ascending, not shuffled. */

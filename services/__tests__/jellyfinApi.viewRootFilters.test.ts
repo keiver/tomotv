@@ -90,7 +90,7 @@ describe("user-data filters at a library view root", () => {
     jest.restoreAllMocks();
   });
 
-  const filters = (overrides: Partial<LibraryFilters>): LibraryFilters => ({ ...EMPTY_FILTERS, ...overrides });
+  const filters = (overrides: Partial<LibraryFilters>): LibraryFilters => ({ ...EMPTY_FILTERS, flat: true, ...overrides });
 
   function requestedUrls(): URL[] {
     return (global.fetch as jest.Mock).mock.calls.map((call) => new URL(call[0] as string));
@@ -215,6 +215,27 @@ describe("user-data filters at a library view root", () => {
     }) as unknown as typeof fetch;
 
     await expect(fetchFolderContents(VIEW_ROOT, { filters: filters({ favorite: true }) })).rejects.toThrow("favorite ids");
+  });
+
+  it("keeping folders, lists the album that holds a favorite and the favorite file, and drops the album that holds none", async () => {
+    const base = global.fetch as jest.Mock;
+    global.fetch = jest.fn(async (input: string) => {
+      const url = new URL(input);
+      if (url.searchParams.get("ParentId") === VIEW_ROOT && url.searchParams.get("Recursive") === "false") {
+        const Items = [
+          { Id: ALBUM, Name: "Album", Type: "PhotoAlbum" },
+          { Id: "album-2", Name: "Other", Type: "PhotoAlbum" },
+          { Id: "video-1", Name: "Delta", Type: "Video" },
+        ];
+        return { ok: true, json: async () => ({ Items, TotalRecordCount: Items.length }) };
+      }
+      return base(input);
+    }) as unknown as typeof fetch;
+
+    const result = await fetchFolderContents(VIEW_ROOT, { filters: filters({ favorite: true, flat: false }), libraryId: VIEW_ROOT });
+
+    expect(result.items.map((item) => item.Id)).toEqual([ALBUM, "video-1"]);
+    expect(result.total).toBe(2);
   });
 
   it("leaves an ordinary folder on the server-side path", async () => {

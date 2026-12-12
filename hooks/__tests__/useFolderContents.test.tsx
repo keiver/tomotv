@@ -191,12 +191,26 @@ describe("useFolderContents", () => {
 
       const ref = React.createRef<HookRef>();
       await act(async () => {
-        TestRenderer.create(<Harness ref={ref} folderId="album-1" filters={{ ...EMPTY_FILTERS, favorite: true }} />);
+        TestRenderer.create(<Harness ref={ref} folderId="album-1" filters={{ ...EMPTY_FILTERS, flat: true, favorite: true }} />);
       });
 
       // Guard returns the list untouched; no extra favorites fetch for a filtered view.
       expect(ref.current!.get().items[0].UserData?.IsFavorite).toBeUndefined();
       expect(mockFavoriteIds).not.toHaveBeenCalled();
+    });
+
+    it("paints hearts from the favorites set on a filtered view that keeps its folders", async () => {
+      addFavoriteIds(["a"]);
+      mockFolder.mockResolvedValue({ items: items("a", "b"), total: 2 });
+
+      const ref = React.createRef<HookRef>();
+      await act(async () => {
+        TestRenderer.create(<Harness ref={ref} folderId="album-1" filters={{ ...EMPTY_FILTERS, genres: ["Rock"] }} />);
+      });
+
+      const [a, b] = ref.current!.get().items;
+      expect(a.UserData?.IsFavorite).toBe(true);
+      expect(b.UserData?.IsFavorite).toBeUndefined();
     });
   });
 
@@ -1078,6 +1092,28 @@ describe("useFolderContents", () => {
       expect(mockFolder).toHaveBeenCalledWith("folder-1", { limit: 60, startIndex: 0, filters });
     });
 
+    it("passes the library the filters belong to through to the fetch, shuffled or not", async () => {
+      function InLibrary({ filters }: { filters: LibraryFilters }) {
+        useFolderContents("folder-1", "folder", filters, undefined, false, "lib-1");
+        return null;
+      }
+      mockFolder.mockResolvedValue({ items: items("a"), total: 1 });
+      mockShuffledPage.mockReset();
+      mockShuffledPage.mockResolvedValue({ items: items("a"), total: 1 });
+      const rock = { ...EMPTY_FILTERS, genres: ["Rock"] };
+      const shuffledRock = { ...rock, shuffle: true };
+
+      await act(async () => {
+        TestRenderer.create(<InLibrary filters={rock} />);
+      });
+      await act(async () => {
+        TestRenderer.create(<InLibrary filters={shuffledRock} />);
+      });
+
+      expect(mockFolder).toHaveBeenCalledWith("folder-1", { limit: 60, startIndex: 0, filters: rock, libraryId: "lib-1" });
+      expect(mockShuffledPage).toHaveBeenCalledWith("folder-1", shuffledRock, 0, "lib-1");
+    });
+
     it("refetches from page one when the selection changes", async () => {
       mockFolder.mockResolvedValue({ items: items("a"), total: 1 });
       const { setFilters } = await mountWithFilters("folder-1", { ...EMPTY_FILTERS, favorite: true });
@@ -1202,7 +1238,7 @@ describe("useFolderContents", () => {
         ref.current!.get().loadMore();
       });
 
-      expect(mockShuffledPage).toHaveBeenLastCalledWith("folder-1", shuffle, 1);
+      expect(mockShuffledPage).toHaveBeenLastCalledWith("folder-1", shuffle, 1, undefined);
       expect(ref.current!.get().items.map((i) => i.Id)).toEqual(["b", "c"]);
     });
   });

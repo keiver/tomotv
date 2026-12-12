@@ -7,6 +7,7 @@ All notable changes to Tomo TV are documented here.
 ### Changed
 
 - The App Store name is now "Tomo TV, an Open Media Player". App Review rejected "Tomo TV, a Jellyfin Client" under guideline 4.1(c), and the App Review Board upheld the rejection. Tomo still connects to Jellyfin servers
+- A filtered library keeps its folders: a show, season, album or folder stays when something inside it matches, and opens to its matches. Sort & Filter ends with Show results, In folders or All together, saved per library; All together is the earlier single list of every match
 
 ### Added
 

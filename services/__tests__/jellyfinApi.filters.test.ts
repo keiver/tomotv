@@ -83,7 +83,7 @@ describe("library filters (issue #54)", () => {
     it("flattens to a recursive MediaTypes query when a filter is active", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
 
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, favorite: true } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, favorite: true } });
 
       const url = lastRequestUrl();
       expect(url.searchParams.get("Recursive")).toBe("true");
@@ -98,7 +98,7 @@ describe("library filters (issue #54)", () => {
     it("combines status filters comma-delimited", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
 
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, favorite: true, unplayed: true } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, favorite: true, unplayed: true } });
 
       expect(lastRequestUrl().searchParams.get("Filters")).toBe("IsFavorite,IsUnplayed");
     });
@@ -106,7 +106,7 @@ describe("library filters (issue #54)", () => {
     it("sends multiple genres PIPE-delimited, never comma (the PR #51 bug)", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
 
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, genres: ["Rock", "Jazz"] } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, genres: ["Rock", "Jazz"] } });
 
       expect(lastRequestUrl().searchParams.get("Genres")).toBe("Rock|Jazz");
     });
@@ -114,7 +114,7 @@ describe("library filters (issue #54)", () => {
     it("filters by a decade-named genre as a genre, not a year", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
 
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, genres: ["90s"] } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, genres: ["90s"] } });
 
       const url = lastRequestUrl();
       expect(url.searchParams.get("Genres")).toBe("90s");
@@ -124,7 +124,7 @@ describe("library filters (issue #54)", () => {
     it("sends artist ids COMMA-delimited and switches to IncludeItemTypes", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
 
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, artistIds: ["artist-1", "artist-2"] } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, artistIds: ["artist-1", "artist-2"] } });
 
       const url = lastRequestUrl();
       // ArtistIds is COMMA-delimited (pipe is ignored and returns the whole library): the
@@ -139,7 +139,7 @@ describe("library filters (issue #54)", () => {
     it("uses IncludeItemTypes when artist is combined with genre/status; genre pipe, artist comma", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
 
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, favorite: true, genres: ["Rock", "Jazz"], artistIds: ["a1", "a2"] } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, favorite: true, genres: ["Rock", "Jazz"], artistIds: ["a1", "a2"] } });
 
       const url = lastRequestUrl();
       expect(url.searchParams.get("IncludeItemTypes")).toBe("Audio,MusicVideo");
@@ -282,7 +282,7 @@ describe("library filters (issue #54)", () => {
 
     it("sends the chosen sort with a filter, and Random over it when shuffled", async () => {
       (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, json: async () => emptyItemsResponse });
-      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, genres: ["Rock"], sortBy: "Runtime" } });
+      await fetchFolderContents("folder-1", { filters: { ...EMPTY_FILTERS, flat: true, genres: ["Rock"], sortBy: "Runtime" } });
       expect(lastRequestUrl().searchParams.get("SortBy")).toBe("Runtime");
       expect(lastRequestUrl().searchParams.get("Recursive")).toBe("true");
 
@@ -298,6 +298,110 @@ describe("library filters (issue #54)", () => {
       await fetchFolderContents("folder-1");
 
       expect(lastRequestUrl().searchParams.get("EnableUserData")).toBe("true");
+    });
+  });
+
+  describe("a filtered folder that keeps its folders", () => {
+    const rock = { ...EMPTY_FILTERS, genres: ["Rock"] };
+    const CHILDREN: Record<string, { Id: string; Name: string; Type: string; Path?: string }[]> = {
+      "lib-1": [
+        { Id: "series-1", Name: "A", Type: "Series" },
+        { Id: "series-2", Name: "B", Type: "Series" },
+        { Id: "folder-1", Name: "C", Type: "Folder", Path: "/media/films/a" },
+        { Id: "folder-2", Name: "D", Type: "Folder", Path: "/media/films/ab" },
+        { Id: "folder-3", Name: "E", Type: "Folder", Path: "C:\\media\\win\\" },
+        { Id: "folder-4", Name: "F", Type: "Folder" },
+        { Id: "movie-1", Name: "G", Type: "Movie" },
+        { Id: "movie-2", Name: "H", Type: "Movie" },
+      ],
+      "series-1": [
+        { Id: "season-1", Name: "Season 1", Type: "Season" },
+        { Id: "season-2", Name: "Season 2", Type: "Season" },
+      ],
+    };
+    const MATCHES = [
+      { Id: "ep-1", Type: "Episode", SeriesId: "series-1", SeasonId: "season-1", ParentId: "season-1", Path: "/media/shows/one/s1/e1.mkv" },
+      { Id: "movie-1", Type: "Movie", ParentId: "lib-root", Path: "/media/films/g.mkv" },
+      { Id: "deep", Type: "Movie", ParentId: "sub", Path: "/media/films/a/sub/deep.mkv" },
+      { Id: "win", Type: "Movie", ParentId: "other", Path: "C:\\media\\win\\clip.mkv" },
+      { Id: "held", Type: "Movie", ParentId: "folder-4" },
+    ];
+
+    beforeEach(() => {
+      (global.fetch as jest.Mock).mockImplementation(async (input: string) => {
+        const query = new URL(input).searchParams;
+        const all = query.get("Recursive") === "true" ? (query.get("Genres") === "Rock" ? MATCHES : []) : (CHILDREN[query.get("ParentId") ?? ""] ?? []);
+        const start = Number(query.get("StartIndex") ?? 0);
+        return { ok: true, json: async () => ({ Items: all.slice(start, start + Number(query.get("Limit"))), TotalRecordCount: all.length }) };
+      });
+    });
+
+    const requests = () => (global.fetch as jest.Mock).mock.calls.map((call) => new URL(call[0] as string).searchParams);
+    const ids = (page: { items: { Id: string }[] }) => page.items.map((item) => item.Id);
+
+    it("keeps a matching file and each folder a match sits under, by series, parent and path, and drops the rest", async () => {
+      const page = await fetchFolderContents("lib-1", { filters: rock, libraryId: "lib-1" });
+
+      expect(ids(page)).toEqual(["series-1", "folder-1", "folder-3", "folder-4", "movie-1"]);
+      expect(page.total).toBe(5);
+    });
+
+    it("keeps the season that holds a match inside a kept show", async () => {
+      expect(ids(await fetchFolderContents("series-1", { filters: rock, libraryId: "lib-1" }))).toEqual(["season-1"]);
+    });
+
+    it("pages the kept list with its exact total", async () => {
+      const first = await fetchFolderContents("lib-1", { filters: rock, libraryId: "lib-1", limit: 2, startIndex: 0 });
+      const last = await fetchFolderContents("lib-1", { filters: rock, libraryId: "lib-1", limit: 2, startIndex: 4 });
+
+      expect(ids(first)).toEqual(["series-1", "folder-1"]);
+      expect(ids(last)).toEqual(["movie-1"]);
+      expect([first.total, last.total]).toEqual([5, 5]);
+    });
+
+    it("asks for the library's matches once across two folders, as files with their path and parent", async () => {
+      await fetchFolderContents("lib-1", { filters: rock, libraryId: "lib-1" });
+      await fetchFolderContents("series-1", { filters: { ...rock, sortBy: "DateCreated" }, libraryId: "lib-1" });
+
+      const matchReads = requests().filter((query) => query.get("Recursive") === "true");
+      expect(matchReads).toHaveLength(1);
+      expect(matchReads[0].get("ParentId")).toBe("lib-1");
+      expect(matchReads[0].get("Genres")).toBe("Rock");
+      expect(matchReads[0].get("MediaTypes")).toBe("Video,Audio,Photo,Book");
+      expect(matchReads[0].get("Fields")).toBe("Path,ParentId");
+      expect(matchReads[0].get("LocationTypes")).toBe("FileSystem,Remote");
+    });
+
+    it("lists the folder's children in the chosen sort, without the filter", async () => {
+      await fetchFolderContents("lib-1", { filters: { ...rock, sortBy: "DateCreated", sortOrder: "Descending" }, libraryId: "lib-1" });
+
+      const listing = requests().find((query) => query.get("Recursive") === "false")!;
+      expect(listing.get("SortBy")).toBe("DateCreated");
+      expect(listing.get("SortOrder")).toBe("Descending");
+      expect(listing.get("Genres")).toBeNull();
+    });
+
+    it("takes the folder itself as the library when none is named", async () => {
+      await fetchFolderContents("series-1", { filters: rock });
+
+      const matchRead = requests().find((query) => query.get("Recursive") === "true")!;
+      expect(matchRead.get("ParentId")).toBe("series-1");
+    });
+
+    it("shuffled, hands out the kept list once in one order", async () => {
+      const shuffledRock = { ...rock, shuffle: true };
+      const page = await fetchShuffledPage("lib-1", shuffledRock, 0, "lib-1");
+
+      expect(ids(page).sort()).toEqual(["folder-1", "folder-3", "folder-4", "movie-1", "series-1"]);
+      expect(page.more).toBe(false);
+      expect(requests().every((query) => query.get("SortBy") !== "Random")).toBe(true);
+    });
+
+    it("lists every match as one list when the selection is flat", async () => {
+      const page = await fetchFolderContents("lib-1", { filters: { ...rock, flat: true }, libraryId: "lib-1" });
+
+      expect(ids(page)).toEqual(MATCHES.map((match) => match.Id));
+      expect(requests().every((query) => query.get("Recursive") === "true")).toBe(true);
     });
   });
 

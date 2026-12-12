@@ -35,7 +35,7 @@ function FiltersScreen() {
   // so the content clears a transparent bar the screen still paints under.
   const headerHeight = useHeaderHeight();
   const { accent } = useCardPalette();
-  const params = useLocalSearchParams<{ folderId: string; name?: string; libraryId?: string; libraryName?: string }>();
+  const params = useLocalSearchParams<{ folderId: string; name?: string; libraryId?: string; libraryName?: string; flatOnly?: string }>();
   const folderName = params.name ?? "";
   // The panel names the filter's scope, which is the library root, not the folder standing under it.
   const libraryName = params.libraryName ?? folderName;
@@ -217,6 +217,16 @@ function FiltersScreen() {
               {years.map((year) => (
                 <FilterChip key={year} label={String(year)} selected={filters.years.includes(year)} onToggle={() => toggleYear(year)} />
               ))}
+            </View>
+          </>
+        )}
+
+        {params.flatOnly !== "true" && (
+          <>
+            <Text style={styles.sectionHeading}>{t("filters.results")}</Text>
+            <View style={styles.chipWrap}>
+              <FilterChip label={t("filters.inFolders")} selected={!filters.flat} onToggle={() => update({ flat: false })} />
+              <FilterChip label={t("filters.allTogether")} selected={filters.flat} onToggle={() => update({ flat: true })} />
             </View>
           </>
         )}

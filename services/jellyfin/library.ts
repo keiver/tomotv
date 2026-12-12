@@ -622,7 +622,7 @@ function withoutUserDataFilters(filters: LibraryFilters): LibraryFilters {
 async function fetchViewRootLeaves(config: JellyfinConfig, parentId: string, filters: LibraryFilters): Promise<JellyfinItem[]> {
   const base = withoutUserDataFilters(filters);
   // Shuffle and the sort are applied after matching, never in this query: they must not fork the cache key.
-  const cacheKey = `viewLeaves:${config.userId}:${parentId}:${filtersCacheKey({ ...base, shuffle: false, sortBy: EMPTY_FILTERS.sortBy, sortOrder: EMPTY_FILTERS.sortOrder })}`;
+  const cacheKey = `viewLeaves:${config.userId}:${parentId}:${filtersCacheKey({ ...base, shuffle: false, flat: false, sortBy: EMPTY_FILTERS.sortBy, sortOrder: EMPTY_FILTERS.sortOrder })}`;
   return cachedRequest(
     cacheKey,
     () =>
@@ -746,19 +746,99 @@ function shuffleRanks(items: JellyfinItem[]): Map<string, number> {
   return new Map(order.map((item, i) => [item.Id, i]));
 }
 
-/** One page of the view-root resolution, with an exact total (the whole set is in hand). */
-async function fetchViewRootFiltered(config: JellyfinConfig, parentId: string, filters: LibraryFilters, startIndex: number, limit: number): Promise<{ items: JellyfinItem[]; total?: number }> {
-  const matched = await resolveViewRootMatches(config, parentId, filters);
-  if (!filters.shuffle) return { items: matched.slice(startIndex, startIndex + limit), total: matched.length };
+/** One page of a listing resolved whole on the device, with an exact total; a shuffle keeps its order from the first page on. */
+function pageOfResolved(config: JellyfinConfig, parentId: string, filters: LibraryFilters, resolved: JellyfinItem[], startIndex: number, limit: number): { items: JellyfinItem[]; total?: number } {
+  if (!filters.shuffle) return { items: resolved.slice(startIndex, startIndex + limit), total: resolved.length };
 
   const key = `${config.userId}:${parentId}`;
   const filtersKey = filtersCacheKey(filters);
   const stored = startIndex > 0 ? viewRootShuffleRanks.get(key) : undefined;
-  const ranks = stored && stored.filters === filtersKey ? stored.ranks : shuffleRanks(matched);
+  const ranks = stored && stored.filters === filtersKey ? stored.ranks : shuffleRanks(resolved);
   viewRootShuffleRanks.set(key, { filters: filtersKey, ranks });
   // An item that arrived after the first page draws no rank; it sorts to the end.
-  const ordered = [...matched].sort((a, b) => (ranks.get(a.Id) ?? ranks.size) - (ranks.get(b.Id) ?? ranks.size));
+  const ordered = [...resolved].sort((a, b) => (ranks.get(a.Id) ?? ranks.size) - (ranks.get(b.Id) ?? ranks.size));
   return { items: ordered.slice(startIndex, startIndex + limit), total: ordered.length };
+}
+
+/** One page of the view-root resolution. */
+async function fetchViewRootFiltered(config: JellyfinConfig, parentId: string, filters: LibraryFilters, startIndex: number, limit: number): Promise<{ items: JellyfinItem[]; total?: number }> {
+  return pageOfResolved(config, parentId, filters, await resolveViewRootMatches(config, parentId, filters), startIndex, limit);
+}
+
+/** Every file under a library that matches the selection, with the ids and path that place it in a folder. */
+async function fetchMatchIndex(config: JellyfinConfig, libraryId: string, filters: LibraryFilters): Promise<JellyfinItem[]> {
+  const content: LibraryFilters = { ...filters, shuffle: false, flat: false, sortBy: EMPTY_FILTERS.sortBy, sortOrder: EMPTY_FILTERS.sortOrder };
+  if (hasUserDataFilters(content) && (await isLibraryViewRoot(libraryId))) {
+    return resolveViewRootMatches(config, libraryId, content);
+  }
+  return cachedRequest(
+    `filtered:${config.userId}:index:${libraryId}:${filtersCacheKey(content)}`,
+    () =>
+      fetchAllItemPages(
+        config,
+        (startIndex, limit) => {
+          const query = new URLSearchParams({
+            ParentId: libraryId,
+            Fields: "Path,ParentId",
+            EnableUserData: "false",
+            EnableImages: "false",
+            StartIndex: String(startIndex),
+            Limit: String(limit),
+            SortBy: "SortName",
+            SortOrder: "Ascending",
+          });
+          appendFlattenFilterParams(query, content);
+          return query;
+        },
+        "filter matches",
+      ),
+    CACHE.DEFAULT_TTL_MS,
+  );
+}
+
+/** Every folder path a file sits under, however deep, cut at either path separator. */
+function foldersAbove(paths: Iterable<string | undefined>): Set<string> {
+  const folders = new Set<string>();
+  for (const path of paths) {
+    if (!path) continue;
+    for (let i = path.length - 1; i > 0; i--) {
+      if (path[i] !== "/" && path[i] !== "\\") continue;
+      const folder = path.slice(0, i);
+      if (folders.has(folder)) break;
+      folders.add(folder);
+    }
+  }
+  return folders;
+}
+
+/**
+ * One page of a filtered folder that keeps its folders: its direct children, a file kept when it
+ * matches and a folder kept when a match sits under it.
+ */
+async function fetchFolderMatches(
+  config: JellyfinConfig,
+  parentId: string,
+  libraryId: string,
+  filters: LibraryFilters,
+  startIndex: number,
+  limit: number,
+): Promise<{ items: JellyfinItem[]; total?: number }> {
+  const [matches, children] = await Promise.all([fetchMatchIndex(config, libraryId, filters), fetchAllChildren(parentId, { ...EMPTY_FILTERS, sortBy: filters.sortBy, sortOrder: filters.sortOrder })]);
+
+  const matchIds = new Set(matches.map((match) => match.Id));
+  const holders = new Set<string>();
+  for (const match of matches) {
+    if (match.SeriesId) holders.add(match.SeriesId);
+    if (match.SeasonId) holders.add(match.SeasonId);
+    if (match.ParentId) holders.add(match.ParentId);
+  }
+  const folders = foldersAbove(matches.map((match) => match.Path));
+  const kept = children.filter((child) => {
+    if (!isFolder(child)) return matchIds.has(child.Id);
+    return holders.has(child.Id) || (!!child.Path && folders.has(child.Path.replace(/[/\\]+$/, "")));
+  });
+
+  return pageOfResolved(config, parentId, filters, kept, startIndex, limit);
 }
 
 /**
@@ -770,7 +850,7 @@ async function fetchViewRootFiltered(config: JellyfinConfig, parentId: string, f
  */
 export async function fetchFolderContents(
   parentId: string | null,
-  { limit = 60, startIndex = 0, filters }: { limit?: number; startIndex?: number; filters?: LibraryFilters } = {},
+  { limit = 60, startIndex = 0, filters, libraryId }: { limit?: number; startIndex?: number; filters?: LibraryFilters; libraryId?: string } = {},
 ): Promise<{ items: JellyfinItem[]; total?: number }> {
   // If no parentId, return user views (root level)
   if (!parentId) {
@@ -788,6 +868,10 @@ export async function fetchFolderContents(
   // trigger the flatten; the sort only sets SortBy on whichever path we take.
   const flatten = !!filters && hasContentFilters(filters);
   const shuffle = !!filters && filters.shuffle;
+
+  if (filters && flatten && !filters.flat) {
+    return fetchFolderMatches(config, parentId, libraryId ?? parentId, filters, startIndex, limit);
+  }
 
   // A library root can't answer user-data filters: it returns items with no user data at all, so
   // Filters=IsFavorite/IsPlayed/IsUnplayed match nothing and the grid reads "No items match the
@@ -862,15 +946,15 @@ export const SHUFFLE_PAGE_SIZE = 60;
 
 const shufflePageOrders = new Map<string, number[]>();
 
-export async function fetchShuffledPage(parentId: string, filters: LibraryFilters, slot: number): Promise<{ items: JellyfinItem[]; total?: number; more: boolean }> {
+export async function fetchShuffledPage(parentId: string, filters: LibraryFilters, slot: number, libraryId?: string): Promise<{ items: JellyfinItem[]; total?: number; more: boolean }> {
   const config = await getConfig();
 
   if (!config.server || !config.apiKey || !config.userId) {
     throw new Error("Jellyfin server not configured.");
   }
 
-  if (hasUserDataFilters(filters) && (await isLibraryViewRoot(parentId))) {
-    const page = await fetchFolderContents(parentId, { startIndex: slot * SHUFFLE_PAGE_SIZE, limit: SHUFFLE_PAGE_SIZE, filters });
+  if ((hasContentFilters(filters) && !filters.flat) || (hasUserDataFilters(filters) && (await isLibraryViewRoot(parentId)))) {
+    const page = await fetchFolderContents(parentId, { startIndex: slot * SHUFFLE_PAGE_SIZE, limit: SHUFFLE_PAGE_SIZE, filters, libraryId });
     return { ...page, more: (slot + 1) * SHUFFLE_PAGE_SIZE < (page.total ?? 0) };
   }
 
@@ -953,7 +1037,13 @@ export async function fetchFolderPreviewItems(folderId: string): Promise<Jellyfi
  * photo instead.
  */
 export async function fetchFolderPhotos(parentId: string, sort?: Pick<LibraryFilters, "sortBy" | "sortOrder">): Promise<JellyfinItem[]> {
-  const filters = sort ? { ...EMPTY_FILTERS, sortBy: sort.sortBy, sortOrder: sort.sortOrder } : undefined;
+  const all = await fetchAllChildren(parentId, sort ? { ...EMPTY_FILTERS, sortBy: sort.sortBy, sortOrder: sort.sortOrder } : undefined);
+
+  return (sort && sort.sortBy !== "SortName" ? all : orderSortNameTies(all)).filter((item) => item.Type === "Photo");
+}
+
+/** Every direct child of a folder, all pages of the browse the grid lists. */
+async function fetchAllChildren(parentId: string, filters?: LibraryFilters): Promise<JellyfinItem[]> {
   const all: JellyfinItem[] = [];
   let startIndex = 0;
 
@@ -965,5 +1055,5 @@ export async function fetchFolderPhotos(parentId: string, sort?: Pick<LibraryFil
     if (page.total !== undefined && startIndex >= page.total) break;
   }
 
-  return (sort && sort.sortBy !== "SortName" ? all : orderSortNameTies(all)).filter((item) => item.Type === "Photo");
+  return all;
 }

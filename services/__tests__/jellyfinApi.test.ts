@@ -3014,7 +3014,7 @@ describe("jellyfinApi", () => {
     it("sends Years comma-delimited in the flattened filter query", async () => {
       mockEmpty();
 
-      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, years: [1994, 1995] } });
+      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, flat: true, years: [1994, 1995] } });
 
       const url = requestUrl();
       expect(url.searchParams.get("Recursive")).toBe("true");
@@ -3036,7 +3036,7 @@ describe("jellyfinApi", () => {
     it("a content filter flattens recursively, and shuffle still drives SortBy", async () => {
       mockEmpty();
 
-      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, favorite: true, shuffle: true } });
+      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, flat: true, favorite: true, shuffle: true } });
 
       const url = requestUrl();
       expect(url.searchParams.get("Recursive")).toBe("true");

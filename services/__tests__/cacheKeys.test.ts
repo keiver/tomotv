@@ -97,4 +97,9 @@ describe("filtersCacheKey", () => {
     expect(filtersCacheKey({ ...EMPTY_FILTERS, sortOrder: "Descending" })).toBe("s=SortName:Descending");
     expect(filtersCacheKey({ ...EMPTY_FILTERS, favorite: true, shuffle: true, sortBy: "Runtime", genres: ["b", "a"] })).toBe("fav&shuffle&s=Runtime:Ascending&g=a|b");
   });
+
+  it("keeps a flat selection apart from the same selection in folders", () => {
+    expect(filtersCacheKey({ ...EMPTY_FILTERS, genres: ["a"], flat: true })).toBe("flat&g=a");
+    expect(filtersCacheKey({ ...EMPTY_FILTERS, genres: ["a"] })).toBe("g=a");
+  });
 });
