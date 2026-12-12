@@ -284,6 +284,15 @@ delivered() {
   [[ $(plutil -extract is-on-app-store-connect raw -o - - <<<"$json" 2>/dev/null) == true ]]
 }
 
+# upload_verdict <upload log> <delivery log>: what the two logs say, for the summary line.
+upload_verdict() {
+  local status
+  status=$(grep -oE '"build-status" : "[A-Z_]+"' "$2" | tail -1 | cut -d'"' -f4 || true)
+  local verdict="Apple build status ${status:-unknown}"
+  if grep -q "Skipping validation" "$1"; then verdict="$verdict, altool skipped its validation"; fi
+  echo "$verdict"
+}
+
 # verify_ipa <ipa> <expected DTPlatformName>
 verify_ipa() {
   local ipa="$1" expected_platform="$2"
@@ -363,7 +372,7 @@ build_platform() {
     delivery=$(grep -oE 'Delivery UUID: [0-9a-f-]{36}' "$LOG_DIR/$label-upload.log" | tail -1 | cut -d' ' -f3 || true)
     [[ -n "$delivery" ]] || run_logged "$label-upload.log" false "no Delivery UUID in the upload output"
     run_retried "$label-delivery.log" delivered "$delivery"
-    validated="passed (on upload)"
+    validated=$(upload_verdict "$LOG_DIR/$label-upload.log" "$LOG_DIR/$label-delivery.log")
     uploaded="uploaded"
   elif [[ $HAVE_CREDS -eq 1 ]]; then
     run_retried "$label-validate.log" xcrun altool --validate-app -f "$ipa" -t "$alt_type" \
