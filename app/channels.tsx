@@ -1,6 +1,6 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { GlassButton } from "@/components/glass-button";
-import { LibraryGrid } from "@/components/library-grid";
+import { LibraryGrid, type GridEmptyFocus } from "@/components/library-grid";
 import { ShowAllChannels } from "@/components/live-tv/show-all-channels";
 import { SfSymbolIcon } from "@/components/sf-symbol-icon";
 import { HeaderSearchReveal } from "@/components/header-search-reveal";
@@ -154,14 +154,16 @@ export default function ChannelsScreen() {
   // An empty wall keeps the bar: back, the filter and settings stay in reach, and search on Apple TV.
   const favoritesEmpty = preferences.filter === "favorites";
   const emptyWall =
-    !searching && !hasMore ? (
-      <View style={styles.center}>
-        <Ionicons name={favoritesEmpty ? "heart-outline" : "tv-outline"} size={64} color={COLORS.TEXT_SECONDARY} />
-        <Text style={styles.emptyText}>{favoritesEmpty ? t("liveTv.noFavorites") : t("liveTv.noChannels")}</Text>
-        {favoritesEmpty ? <Text style={styles.hintText}>{t("liveTv.favoritesHint")}</Text> : null}
-        {filtered ? <ShowAllChannels /> : null}
-      </View>
-    ) : undefined;
+    !searching && !hasMore
+      ? (focus: GridEmptyFocus) => (
+          <View style={styles.center}>
+            <Ionicons name={favoritesEmpty ? "heart-outline" : "tv-outline"} size={64} color={COLORS.TEXT_SECONDARY} />
+            <Text style={styles.emptyText}>{favoritesEmpty ? t("liveTv.noFavorites") : t("liveTv.noChannels")}</Text>
+            {favoritesEmpty ? <Text style={styles.hintText}>{t("liveTv.favoritesHint")}</Text> : null}
+            {filtered ? <ShowAllChannels ref={focus.ref} nextFocusUp={focus.nextFocusUp} /> : null}
+          </View>
+        )
+      : undefined;
   return (
     <View style={styles.container}>
       <Stack.Screen options={screenOptions} />
@@ -176,12 +178,21 @@ export default function ChannelsScreen() {
           headerAction={headerAction}
           headerSecondaryAction={filterAction}
           headerTrailing={
-            IS_TV ? (
-              <>
-                {canMultiview ? <GlassButton accessibilityLabel={t("liveTv.multiview")} onPress={openMultiview} icon={<SfSymbolIcon name="rectangle.3.group" size={26} color={accent} />} /> : null}
-                <HeaderSearchReveal key={preferences.filter} value={query} onChangeText={setQuery} placeholder={t("liveTv.searchLive")} />
-              </>
-            ) : undefined
+            IS_TV
+              ? (nextFocusDown) => (
+                  <>
+                    {canMultiview ? (
+                      <GlassButton
+                        accessibilityLabel={t("liveTv.multiview")}
+                        onPress={openMultiview}
+                        nextFocusDown={nextFocusDown}
+                        icon={<SfSymbolIcon name="rectangle.3.group" size={26} color={accent} />}
+                      />
+                    ) : null}
+                    <HeaderSearchReveal key={preferences.filter} value={query} onChangeText={setQuery} placeholder={t("liveTv.searchLive")} nextFocusDown={nextFocusDown} />
+                  </>
+                )
+              : undefined
           }
           isLoading={searching ? isSearching : isLoading}
           isLoadingMore={!searching && isLoadingMore}

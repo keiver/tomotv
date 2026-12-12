@@ -41,6 +41,12 @@ const ROW_VERTICAL_PADDING = IS_TV ? 24 : 6;
 /** Padding around the centred empty, loading and error block, on top of the side insets. */
 const CENTER_PAD = 40;
 
+/** TV: what an empty body's button takes so Down from the bar's trailing capsule reaches it and Up returns there. */
+export interface GridEmptyFocus {
+  ref: (node: ViewInstance | null) => void;
+  nextFocusUp?: number;
+}
+
 /**
  * Native node handle for TV directional focus (nextFocusUp). findNodeHandle is deprecated under
  * Fabric but is still the only way to target a specific view for nextFocus* in react-native-tvos.
@@ -103,12 +109,12 @@ interface LibraryGridProps {
   headerAction?: HeaderAction;
   /** TV: a capsule left of headerAction (the wall's favorites filter toggle). */
   headerSecondaryAction?: HeaderAction;
-  /** TV: a control leading the bar's right cluster (the wall's Live TV search reveal). */
-  headerTrailing?: React.ReactNode;
+  /** TV: controls leading the bar's right cluster (the wall's Live TV search reveal). A function takes the native node Down from them goes to. */
+  headerTrailing?: React.ReactNode | ((nextFocusDown: number | undefined) => React.ReactNode);
   /** The host screen paints the ambient canvas itself (the wall's phone search head sits on it). */
   noAmbient?: boolean;
-  /** The loaded-empty body in place of the folder's own, under the same bar (the wall's no-channels state). */
-  emptyContent?: React.ReactNode;
+  /** The loaded-empty body in place of the folder's own, under the same bar (the wall's no-channels state). A function takes the focus wiring for the body's button. */
+  emptyContent?: React.ReactNode | ((focus: GridEmptyFocus) => React.ReactNode);
   /** Above the cards, inside the list's header: the Recordings screen's schedule. */
   leadContent?: React.ReactNode;
 }
@@ -836,20 +842,21 @@ export function LibraryGrid({
       );
     }
 
-    if (emptyContent) return <View style={centered}>{emptyContent}</View>;
+    if (emptyContent) return <View style={centered}>{typeof emptyContent === "function" ? emptyContent({ ref: handleLastCellRef, nextFocusUp: filtersButtonHandle }) : emptyContent}</View>;
     return (
       <View style={centered}>
         <Ionicons name="folder-open-outline" size={64} color={COLORS.TEXT_SECONDARY} />
         <Text style={styles.emptyText}>{activeFilterCount > 0 ? t("library.emptyNoMatch") : t("library.emptyFolder")}</Text>
       </View>
     );
-  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, handleSwitchServer, emptyContent, palette]);
+  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, handleSwitchServer, emptyContent, palette, handleLastCellRef, filtersButtonHandle]);
 
   // TV only: the breadcrumb bar with the Filters suffix action. Phone gets the screen's native
   // navigation bar instead (app/(tabs)/(library)/[folderId].tsx). Rendered in the loaded-empty
   // branch too: a filter selection that matches nothing must still leave a way back into the panel.
   // The bar waits for the folder content (hidden while isFolderLoading) because rendering it early
   // would flicker when the CTA lands and let Filters claim focus before the first card exists.
+  const barNextFocusDown = (items.length === 0 || isBarStrandedAboveRows(packedRows.length)) && !leadContent ? lastCardHandle : undefined;
   const folderHeader = hasListHeader ? (
     <View onLayout={handleHeaderLayout}>
       {hasFolderHeader ? (
@@ -860,11 +867,11 @@ export function LibraryGrid({
           onOpenFilters={onOpenFilters}
           action={headerAction}
           secondaryAction={headerSecondaryAction}
-          trailing={headerTrailing}
+          trailing={typeof headerTrailing === "function" ? headerTrailing(barNextFocusDown) : headerTrailing}
           activeFilterCount={activeFilterCount}
           onFiltersButtonRef={handleFiltersButtonRef}
           onFiltersFocusChange={handleFiltersFocusChange}
-          filtersNextFocusDown={isBarStrandedAboveRows(packedRows.length) && !leadContent ? lastCardHandle : undefined}
+          filtersNextFocusDown={barNextFocusDown}
           // Loaded-empty only (the bar doesn't render while loading): keeps focus on a visible
           // control when there is no card to take it. Never from a covered screen: that claim is
           // app-wide, not screen-local (see isScreenFocused).

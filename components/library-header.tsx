@@ -25,7 +25,7 @@ interface LibraryHeaderProps {
   onFiltersButtonRef?: (node: ViewInstance | null) => void;
   /** TV: the Filters button gained/lost focus (grid focus bookkeeping, see library-grid's recovery). */
   onFiltersFocusChange?: (focused: boolean) => void;
-  /** TV: the native node Down from the Filters button goes to, for a grid with no card beneath the button. */
+  /** TV: the native node Down from the Filters button, `action` and `secondaryAction` goes to, for a grid with no card beneath them. */
   filtersNextFocusDown?: number;
   /** The trailing capsule where Filters would sit, for a grid with a different action (the channel wall's Settings). */
   action?: HeaderAction;
@@ -100,7 +100,13 @@ function LibraryHeaderComponent({
       </View>
       {trailing ?? null}
       {secondaryAction ? (
-        <GlassButton title={secondaryAction.title} accessibilityLabel={secondaryAction.accessibilityLabel} onPress={secondaryAction.onPress} icon={actionIcon(secondaryAction.icon, accent)} />
+        <GlassButton
+          title={secondaryAction.title}
+          accessibilityLabel={secondaryAction.accessibilityLabel}
+          onPress={secondaryAction.onPress}
+          nextFocusDown={filtersNextFocusDown}
+          icon={actionIcon(secondaryAction.icon, accent)}
+        />
       ) : null}
       {onOpenFilters ? (
         <GlassButton
@@ -121,6 +127,7 @@ function LibraryHeaderComponent({
           onPress={action.onPress}
           onFocus={handleFiltersFocus}
           onBlur={handleFiltersBlur}
+          nextFocusDown={filtersNextFocusDown}
           accessibilityLabel={action.accessibilityLabel}
           icon={actionIcon(action.icon, accent)}
         />
