@@ -3,10 +3,16 @@
   "title": "App Store listing copy",
   "description": "The stable store listing, one entry per App Store locale. Read by scripts/appstore/listing.mjs. Single-line fields are strings; description is an array of lines joined with a newline on read.",
   "type": "object",
-  "required": ["locales"],
+  "required": ["reviewNotes", "locales"],
   "additionalProperties": false,
   "properties": {
     "$schema": { "type": "string" },
+    "reviewNotes": {
+      "type": "array",
+      "description": "Lines of the App Review notes, one text for every platform. {demoAccountName} and {demoAccountPassword} are filled at upload from the version's App Review sign-in fields on App Store Connect; the values are never written here.",
+      "minItems": 1,
+      "items": { "type": "string" }
+    },
     "locales": {
       "type": "object",
       "description": "Keyed by App Store locale, for example en-US or ru.",

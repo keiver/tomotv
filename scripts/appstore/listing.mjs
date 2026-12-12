@@ -65,6 +65,12 @@ export function readListing(root, version) {
   return byLocale;
 }
 
+/** The App Review notes with their placeholders, or null when the listing has none. */
+export function readReviewNotes(root) {
+  const { reviewNotes } = readJson(path.join(root, LISTING));
+  return reviewNotes?.length ? text(reviewNotes) : null;
+}
+
 /** The versions with a notes file, newest first. */
 export function whatsNewVersions(root) {
   const dir = path.join(root, WHATS_NEW_DIR);

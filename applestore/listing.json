@@ -1,5 +1,25 @@
 {
   "$schema": "./listing.schema.json",
+  "reviewNotes": [
+    "Testing Server:",
+    "https://tomotv.cubita.studio",
+    "",
+    "Username:",
+    "{demoAccountName}",
+    "Password:",
+    "{demoAccountPassword}",
+    "",
+    "Hi team, Tomo TV plays media from Jellyfin servers that users host themselves. This is a dedicated test server for review. There are two ways in:",
+    "",
+    "1. Open the app and choose Demo on the \"Who's watching?\" screen. It signs in to this same server with the public demo account, nothing to type.",
+    "2. Or choose Add Account, enter tomotv.cubita.studio, then sign in with the credentials above.",
+    "",
+    "All media on this server is free and openly licensed, and is there for demo purposes only. Every item is credited with its maker, licence and source at https://tomotv.cubita.studio/credits.json, and the same list is in the app's Credits screen.",
+    "",
+    "Tomo TV is an independent app and is not affiliated with the Jellyfin project.",
+    "",
+    "Thank you."
+  ],
   "locales": {
     "en-US": {
       "name": "Tomo TV, an Open Media Player",

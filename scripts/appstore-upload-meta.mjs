@@ -21,6 +21,10 @@
  * text and What's New on the version. Only a version in PREPARE_FOR_SUBMISSION
  * is touched.
  *
+ * The App Review notes come from reviewNotes in applestore/listing.json, one text for
+ * every platform. Its {demoAccountName} and {demoAccountPassword} are filled from the
+ * version's own review detail on App Store Connect, and only the notes field is sent.
+ *
  * Apple opens every version with the promotional text empty. It is hand-written
  * and carries across releases unchanged, so it is re-sent from the document each
  * run rather than retyped into the new draft.
@@ -30,8 +34,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
-import { INFO_FIELDS, LISTING, PLATFORM_LABELS, VERSION_FIELDS, measure, overLimit, readListing, whatsNewPath, whatsNewVersions } from "./appstore/listing.mjs";
+import { INFO_FIELDS, LISTING, PLATFORM_LABELS, VERSION_FIELDS, measure, overLimit, readListing, readReviewNotes, whatsNewPath, whatsNewVersions } from "./appstore/listing.mjs";
 import { createDraftVersion, editableAppInfo, isFirstVersion, listingPlatforms, platformVersions, selectedPlatforms } from "./appstore/platforms.mjs";
+import { syncReviewNotes } from "./appstore/review.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUNDLE_ID = "dev.keiver.tomotv";
@@ -73,6 +78,7 @@ function wanted(copy, field, platform) {
 async function main() {
   const version = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
   const meta = readListing(ROOT, version);
+  const reviewNotes = readReviewNotes(ROOT);
   const locales = opt("--locale") ? opt("--locale").split(",") : Object.keys(meta);
   const platforms = selectedPlatforms(opt("--platform"));
   const versions = {};
@@ -104,6 +110,7 @@ async function main() {
   // Everything is measured before anything is written: a listing half over the
   // limit is worse than one that never started.
   const problems = [];
+  if (!reviewNotes) problems.push("no reviewNotes (the App Review notes)");
   const missingNotes = [];
   for (const locale of locales) {
     const copy = meta[locale];
@@ -217,10 +224,18 @@ async function main() {
     }
   }
 
+  const sendReviewNotes = async () => {
+    for (const platform of Object.keys(versions)) {
+      console.log(`  ${(await syncReviewNotes(api, platform, versions[platform].id, reviewNotes, { dry: DRY })).reason}`);
+    }
+    showFull({ reviewNotes });
+  };
+
   const done = DRY ? "\n--dry-run: nothing written" : "\nListing text uploaded. Read it in App Store Connect before submitting.";
   if (!info) {
     const held = infos.data.find((i) => i.attributes.state !== "READY_FOR_DISTRIBUTION")?.attributes.state ?? "live with no draft";
     console.log(`  info: name and subtitle skipped, the app info is ${held}`);
+    await sendReviewNotes();
     console.log(done);
     return;
   }
@@ -259,6 +274,7 @@ async function main() {
     });
   }
 
+  await sendReviewNotes();
   console.log(done);
 }
 

@@ -7,7 +7,8 @@
 #   npm run archive -- <buildNumber> --upload   # same, then upload all three to App Store Connect
 #                                               # (--upload also composes and uploads the
 #                                               #  screenshots and the listing text, every
-#                                               #  store language, and sets each build's
+#                                               #  store language, with the App Review
+#                                               #  notes, and sets each build's
 #                                               #  TestFlight What to Test from the English
 #                                               #  What's New, and publishes each device's
 #                                               #  accessibility labels from
@@ -464,7 +465,7 @@ if [[ $UPLOAD -eq 1 ]]; then
   META_ARGS=()
   if [[ $SHOTS -eq 0 ]]; then META_ARGS=(-- --create-version); fi
   npm run meta:upload ${META_ARGS[@]+"${META_ARGS[@]}"} || { echo "Listing text upload failed; the build is uploaded, the text is not." >&2; exit 1; }
-  RESULTS+=("listing text | uploaded, every store language, platforms held by a review skipped (see above)")
+  RESULTS+=("listing text | uploaded with the review notes, every store language, platforms held by a review skipped (see above)")
 
   echo "[9/$STEPS] Build $BUILD_NUMBER on the $VERSION versions"
   node scripts/appstore-attach-build.mjs "$BUILD_NUMBER" || { echo "Selecting the build failed; everything is uploaded, pick build $BUILD_NUMBER in App Store Connect." >&2; exit 1; }

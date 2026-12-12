@@ -219,6 +219,14 @@ What's New to the version. A missing What's New for the version in `app.json`
 stops the offline check; during upload, the field is omitted for a platform's
 first release.
 
+The App Review notes are `reviewNotes` in `applestore/listing.json`, one text for
+every platform. `{demoAccountName}` and `{demoAccountPassword}` in it are filled at
+upload from the sign-in fields of each version's App Review Information on App Store
+Connect, so the username and password are set there and never written to the
+repository. Only the notes are sent. A version with no App Review Information, or
+with an empty sign-in field, stops the upload; `--dry-run` prints the notes with
+the placeholders left in.
+
 Before a release, write the English What's New into
 `applestore/whats-new/<version>.json` and translate it with the local model:
 
