@@ -394,6 +394,12 @@ extension RemuxSession {
         onStage?(["token": token, "stage": "source_released", "elapsed": Date().timeIntervalSince(startedAt)])
     }
 
+    /// The profile, sample rate and channel fields of an ADTS frame's header (ISO/IEC 13818-7 6.2.1); nil off a frame start.
+    static func adtsHeaderSetup(_ pkt: UnsafeMutablePointer<AVPacket>) -> UInt16? {
+        guard pkt.pointee.size > 7, let data = pkt.pointee.data, data[0] == 0xFF, data[1] & 0xF0 == 0xF0 else { return nil }
+        return UInt16(data[2] & 0xFD) << 8 | UInt16(data[3] & 0xC0)
+    }
+
     /// The live timing step that splices: past the longest segment cut, never under one segment.
     static func liveGapLimitUs(longestCut: Double, segmentSeconds: Double) -> Int64 {
         Int64(max(longestCut, segmentSeconds) * Double(SWIFT_AV_TIME_BASE))
@@ -1991,6 +1997,8 @@ extension RemuxSession {
             return .some(transcoder)
         }
 
+        var adtsHeaderSetups: [Int32: UInt16] = [:]
+
         /// The ADTS AAC inputs the demuxer gave no setup for.
         func bareAdtsStreams() -> [Int32] {
             audioIndices.filter { index in
@@ -2026,6 +2034,7 @@ extension RemuxSession {
                 guard let reader = readers[index], let data = pkt.pointee.data else { continue }
                 if let config = reader.feed(data, count: Int(pkt.pointee.size)) {
                     adtsConfigs[index] = config
+                    adtsHeaderSetups[index] = Self.adtsHeaderSetup(pkt)
                     NSLog("[LocalRemuxer] ADTS stream %d: %@ setup read from %d frame(s), core %d Hz %d ch",
                           index, config.codecs, reader.framesFed, config.coreSampleRate, config.coreChannels)
                     readers[index] = nil
@@ -2876,6 +2885,66 @@ extension RemuxSession {
             return true
         }
 
+        /// Reads up to a second on from a generation's opening packet, queueing it: true when a copied ADTS stream's frames name another setup, read off them.
+        func adoptAdtsSetups(opening: UnsafeMutablePointer<AVPacket>) -> Bool {
+            let copied = bareAdtsStreams().filter { adtsConfigs[$0] != nil && adtsHeaderSetups[$0] != nil }
+            guard !copied.isEmpty, let timing = input.pointee.streams[Int(opening.pointee.stream_index)] else { return false }
+            let until = opening.pointee.pts == SWIFT_AV_NOPTS_VALUE ? Int64.max
+                : opening.pointee.pts + av_rescale_q(Int64(SWIFT_AV_TIME_BASE), microTb, timing.pointee.time_base)
+            var readEnded = false
+            func packet(at position: Int) -> UnsafeMutablePointer<AVPacket>? {
+                if position < 0 { return opening }
+                if position < queuedPackets.count { return queuedPackets[position] }
+                guard !readEnded, let fresh = av_packet_alloc() else { return nil }
+                let readStarted = Date()
+                if !keepsQuietLiveRead() { liveReadDeadline = readStarted.addingTimeInterval(max(12, 2 * longestLiveRead)) }
+                let read = av_read_frame(input, fresh)
+                liveReadDeadline = nil
+                let readTook = Date().timeIntervalSince(readStarted)
+                readSecondsInSegment += readTook
+                stateLock.lock()
+                pulledReadSeconds += readTook
+                stateLock.unlock()
+                guard read >= 0, !liveReadStalled else {
+                    var freeing: UnsafeMutablePointer<AVPacket>? = fresh
+                    av_packet_free(&freeing)
+                    readEnded = true
+                    return nil
+                }
+                queuedPackets.append(fresh)
+                return fresh
+            }
+            var frames: [Int32: Int] = [:]
+            var run: [Int32: (setup: UInt16, from: Int)] = [:]
+            var position = -1
+            while position < 192, copied.contains(where: { frames[$0, default: 0] < 12 }), let pkt = packet(at: position) {
+                let index = pkt.pointee.stream_index
+                if index == opening.pointee.stream_index, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE, pkt.pointee.pts > until { break }
+                if copied.contains(index), let setup = Self.adtsHeaderSetup(pkt) {
+                    frames[index, default: 0] += 1
+                    if run[index]?.setup != setup { run[index] = (setup, position) }
+                }
+                position += 1
+            }
+            var changed = false
+            for index in copied {
+                guard let latest = run[index], latest.setup != adtsHeaderSetups[index], let reader = AdtsConfigReader() else { continue }
+                var at = latest.from
+                while at < 384, reader.framesFed < 8, let pkt = packet(at: at) {
+                    at += 1
+                    guard pkt.pointee.stream_index == index, let data = pkt.pointee.data,
+                          let config = reader.feed(data, count: Int(pkt.pointee.size)) else { continue }
+                    NSLog("[LocalRemuxer] ADTS stream %d: setup changed to %@, core %d Hz %d ch (was core %d Hz %d ch)", index, config.codecs,
+                          config.coreSampleRate, config.coreChannels, adtsConfigs[index]?.coreSampleRate ?? 0, adtsConfigs[index]?.coreChannels ?? 0)
+                    adtsConfigs[index] = config
+                    adtsHeaderSetups[index] = latest.setup
+                    changed = true
+                    break
+                }
+            }
+            return changed
+        }
+
         /// Live splice: close the open segment and open a new generation, with its own init
         /// segment, on the next keyframe. The input position is untouched.
         func rollGeneration() -> Bool {
@@ -3554,17 +3623,20 @@ extension RemuxSession {
                 if config.isLive, let carried = liveCarriedThroughUs, keyframeUs <= carried, carried - keyframeUs < 120_000_000 { continue }
                 liveCarriedThroughUs = nil
                 if config.isLive {
+                    var setupChanged = false
                     if adoptsSetupAtOpen {
                         adoptsSetupAtOpen = false
-                        if isVideo, rendition.videoTranscoder == nil, adoptParameterSets(of: pkt, on: inStream) {
-                            guard rebuildRenditions() else { break }
-                            guard let freshIndex = rendition.streamMap[pkt.pointee.stream_index],
-                                  let freshCtx = rendition.ctx,
-                                  let freshOut = freshCtx.pointee.streams[Int(freshIndex)] else { continue }
-                            outIndex = freshIndex
-                            ctx = freshCtx
-                            outStream = freshOut
-                        }
+                        setupChanged = isVideo && rendition.videoTranscoder == nil && adoptParameterSets(of: pkt, on: inStream)
+                    }
+                    if generation > 0, adoptAdtsSetups(opening: pkt) { setupChanged = true }
+                    if setupChanged {
+                        guard rebuildRenditions() else { break }
+                        guard let freshIndex = rendition.streamMap[pkt.pointee.stream_index],
+                              let freshCtx = rendition.ctx,
+                              let freshOut = freshCtx.pointee.streams[Int(freshIndex)] else { continue }
+                        outIndex = freshIndex
+                        ctx = freshCtx
+                        outStream = freshOut
                     }
                     // Generation 0 opens the timeline at 0; a rolled generation continues where
                     // the spliced segment ended, so tfdt stays monotonic across the MAP change.
@@ -3918,6 +3990,9 @@ extension RemuxSession {
                 continue
             }
 
+            // An MP4 track holds one AAC setup: a live frame whose header names another is left out.
+            if config.isLive, rendition.adtsStreams.contains(outIndex), let held = adtsHeaderSetups[pkt.pointee.stream_index],
+               let setup = Self.adtsHeaderSetup(pkt), setup != held { continue }
             // The ADTS header (9 bytes with its CRC) is not part of an MP4 sample.
             if rendition.adtsStreams.contains(outIndex), pkt.pointee.size > 9, let data = pkt.pointee.data,
                data[0] == 0xFF, data[1] & 0xF0 == 0xF0 {
