@@ -179,3 +179,8 @@ export function heldLayout<L>(held: L | null, itemCount: number, current: L): L 
 export function isStrandedAboveLastRow<T>(card: PackedCard<T>, lastRowWidth: number): boolean {
   return card.x >= lastRowWidth;
 }
+
+/** Whether a control at the trailing end of the bar above the rows dead-ends downward: only the last row stops short of that end, so it does when the grid is one row. */
+export function isBarStrandedAboveRows(rowCount: number): boolean {
+  return rowCount === 1;
+}

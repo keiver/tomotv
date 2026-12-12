@@ -1,5 +1,5 @@
 import { cardSlotRatio, itemSlotRatio, itemSlotShape, slotCardPadding, slotRowHeights } from "@/constants/app";
-import { CardMetrics, heldLayout, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "../artworkRows";
+import { CardMetrics, heldLayout, isBarStrandedAboveRows, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "../artworkRows";
 
 // Simple fixtures: ratio IS the item, uniform height 100, padding 0 → natural width = 100 * ratio.
 const pack = (ratios: number[], availableWidth: number) => packArtworkRows(ratios, availableWidth, (r) => ({ ratio: r, height: 100 }), 0);
@@ -257,6 +257,14 @@ describe("isStrandedAboveLastRow", () => {
     expect(rows).toHaveLength(2);
     const [rowA, rowB] = rows;
     expect(rowA.cards.every((c) => !isStrandedAboveLastRow(c, rowB.width))).toBe(true);
+  });
+});
+
+describe("isBarStrandedAboveRows", () => {
+  it("strands the bar's trailing control above a single row, and above no other grid", () => {
+    expect(isBarStrandedAboveRows(pack([1.0], 320).length)).toBe(true);
+    expect(isBarStrandedAboveRows(pack([1.5, 1.5, 1.0], 320).length)).toBe(false);
+    expect(isBarStrandedAboveRows(0)).toBe(false);
   });
 });
 

@@ -25,6 +25,8 @@ interface LibraryHeaderProps {
   onFiltersButtonRef?: (node: ViewInstance | null) => void;
   /** TV: the Filters button gained/lost focus (grid focus bookkeeping, see library-grid's recovery). */
   onFiltersFocusChange?: (focused: boolean) => void;
+  /** TV: the native node Down from the Filters button goes to, for a grid with no card beneath the button. */
+  filtersNextFocusDown?: number;
   /** The trailing capsule where Filters would sit, for a grid with a different action (the channel wall's Settings). */
   action?: HeaderAction;
   /** A capsule to the left of `action` (the wall's groups filter button). */
@@ -59,6 +61,7 @@ function LibraryHeaderComponent({
   filtersButtonHasPreferredFocus = false,
   onFiltersButtonRef,
   onFiltersFocusChange,
+  filtersNextFocusDown,
   action,
   secondaryAction,
   trailing,
@@ -107,6 +110,7 @@ function LibraryHeaderComponent({
           onPress={onOpenFilters}
           onFocus={handleFiltersFocus}
           onBlur={handleFiltersBlur}
+          nextFocusDown={filtersNextFocusDown}
           icon={<Ionicons name="funnel-outline" size={24} color={accent} />}
         />
       ) : action ? (

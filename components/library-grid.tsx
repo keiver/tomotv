@@ -22,7 +22,7 @@ import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
 import { isFolder, signOut } from "@/services/jellyfinApi";
 import { FolderStackEntry, JellyfinItem } from "@/types/jellyfin";
-import { heldLayout, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "@/utils/artworkRows";
+import { heldLayout, isBarStrandedAboveRows, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "@/utils/artworkRows";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { logger } from "@/utils/logger";
 import { cardResumeProgress } from "@/utils/resumeProgress";
@@ -864,6 +864,7 @@ export function LibraryGrid({
           activeFilterCount={activeFilterCount}
           onFiltersButtonRef={handleFiltersButtonRef}
           onFiltersFocusChange={handleFiltersFocusChange}
+          filtersNextFocusDown={isBarStrandedAboveRows(packedRows.length) && !leadContent ? lastCardHandle : undefined}
           // Loaded-empty only (the bar doesn't render while loading): keeps focus on a visible
           // control when there is no card to take it. Never from a covered screen: that claim is
           // app-wide, not screen-local (see isScreenFocused).
