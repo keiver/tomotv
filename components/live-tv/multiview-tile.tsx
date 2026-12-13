@@ -1,6 +1,6 @@
 import { CardCornerScrim } from "@/components/card-corner-scrim";
 import { GlassSurface } from "@/components/glass-surface";
-import { MultiviewFreshnessCaption } from "@/components/live-tv/multiview-freshness";
+import { MultiviewFreshnessBadge } from "@/components/live-tv/multiview-freshness";
 import { INFO_PILL_RADIUS, pageViewerStyles } from "@/components/page-viewer";
 import { READER_CHROME_TINT } from "@/components/remote-hint-pill";
 import { CARD_FOCUS, RAISED_EDGE } from "@/constants/app";
@@ -22,8 +22,8 @@ import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View, 
 const IS_TV = Platform.isTV;
 /** The title pill's distance from the spot's top and left edges. */
 const TITLE_INSET = 12;
-/** The focused tile's title pill fades out this long after it takes focus. */
-const TITLE_MS = 2500;
+/** The focused tile's title pill fades out this long after it takes focus, unless it is still opening. */
+const TITLE_MS = 3500;
 
 interface MultiviewTileProps {
   channel: JellyfinItem;
@@ -133,8 +133,8 @@ function MultiviewTileComponent({
   const still = spot ? undefined : frame;
   // A scroll-list card showing a sampled still: its channel logo sits over the picture, its freshness in the focus pill.
   const preview = !!still && !overlay;
-  // The sound spot keeps its label on touch, where there is no focus to time; focus times it everywhere else.
-  const titlePill = ringed && (titleShown || (!IS_TV && main));
+  // Shown while opening so the spinner stays up on a slow channel, timed out otherwise; the sound spot keeps it on touch.
+  const titlePill = ringed && (titleShown || waiting || (!IS_TV && main));
   // A strip card names the channel alone; a spot carries its programme and the time left on the same line.
   const titleText = preview ? name : [name, airing].filter(Boolean).join(" · ");
   const source = posterSource(channel, 300);
@@ -165,12 +165,19 @@ function MultiviewTileComponent({
           {logo}
         </View>
       ) : null}
-      {preview && source ? (
+      {preview ? (
         <>
-          <CardCornerScrim corner="right" />
-          <View style={styles.cornerLogo} pointerEvents="none" testID="multiview-tile-corner-logo">
-            <Image source={source} style={styles.cornerLogoImage} contentFit="contain" cachePolicy="memory-disk" />
+          <View style={styles.previewBadge} pointerEvents="none">
+            <MultiviewFreshnessBadge channelId={channel.Id} />
           </View>
+          {source ? (
+            <>
+              <CardCornerScrim corner="right" />
+              <View style={styles.cornerLogo} pointerEvents="none" testID="multiview-tile-corner-logo">
+                <Image source={source} style={styles.cornerLogoImage} contentFit="contain" cachePolicy="memory-disk" />
+              </View>
+            </>
+          ) : null}
         </>
       ) : null}
       {overlay ? overlay.actions : null}
@@ -193,12 +200,9 @@ function MultiviewTileComponent({
               <ActivityIndicator size="small" color={titleColor} style={styles.spinner} />
             </View>
           ) : null}
-          <View style={styles.titleLines}>
-            <Text style={[styles.name, { color: titleColor }]} numberOfLines={1}>
-              {titleText}
-            </Text>
-            {preview ? <MultiviewFreshnessCaption channelId={channel.Id} /> : null}
-          </View>
+          <Text style={[styles.name, { color: titleColor }]} numberOfLines={1}>
+            {titleText}
+          </Text>
         </GlassSurface>
       ) : null}
     </TouchableOpacity>
@@ -234,17 +238,14 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.MEDIA_BACKGROUND,
   },
   title: {
-    top: TITLE_INSET,
+    top: "auto",
+    bottom: TITLE_INSET,
     left: TITLE_INSET,
-    bottom: "auto",
     alignSelf: "flex-start",
-  },
-  titleLines: {
-    flexShrink: 1,
   },
   name: {
     flexShrink: 1,
-    fontSize: IS_TV ? 18 : 12,
+    fontSize: IS_TV ? 16 : 10,
     color: COLORS.TEXT_PRIMARY,
   },
   // The spinner's slot at the head of the title, sized to the text.
@@ -256,6 +257,11 @@ const styles = StyleSheet.create({
   },
   spinner: {
     transform: [{ scale: IS_TV ? 0.5 : 0.7 }],
+  },
+  previewBadge: {
+    position: "absolute",
+    top: IS_TV ? 10 : 6,
+    left: IS_TV ? 10 : 6,
   },
   cornerLogo: {
     position: "absolute",
