@@ -133,8 +133,8 @@ function MultiviewTileComponent({
   const still = spot ? undefined : frame;
   // A scroll-list card showing a sampled still: its channel logo sits over the picture, its freshness in the focus pill.
   const preview = !!still && !overlay;
-  // Shown while opening so the spinner stays up on a slow channel, timed out otherwise; the sound spot keeps it on touch.
-  const titlePill = ringed && (titleShown || waiting || (!IS_TV && main));
+  // Any opening spot shows it, so its name and spinner are visible; otherwise the focused or sound spot, timed out.
+  const titlePill = waiting || (ringed && (titleShown || (!IS_TV && main)));
   // A strip card names the channel alone; a spot carries its programme and the time left on the same line.
   const titleText = preview ? name : [name, airing].filter(Boolean).join(" · ");
   const source = posterSource(channel, 300);

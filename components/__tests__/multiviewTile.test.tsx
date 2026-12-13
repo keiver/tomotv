@@ -167,8 +167,9 @@ describe("MultiviewTile", () => {
     expect(airingLine(program, NOW)).toBe("Evening News · 45m left");
     expect(airingLine(program, Date.parse("2026-11-05T21:00:00Z"))).toBeNull();
     expect(airingLine({ ...program, Name: "channel one" }, NOW, "Channel One")).toBe("45m left");
-    // A satellite spot draws the pill only once it is focused.
+    // A satellite spot that has played draws the pill only once it is focused.
     const spot = render({ spot: true, liveUrl: URL, program });
+    act(() => spot.clip!.onPlaying({ nativeEvent: { playing: true } }));
     expect(names(spot.tree)).toHaveLength(0);
     act(() => spot.tree.root.findByType(TouchableOpacity).props.onFocus());
     expect(names(spot.tree)).toEqual(["Channel One · Evening News · 45m left"]);
@@ -199,6 +200,12 @@ describe("MultiviewTile", () => {
     expect(spinner(tree)).toHaveLength(1);
     act(() => jest.advanceTimersByTime(4000));
     expect(spinner(tree)).toHaveLength(1);
+  });
+
+  it("shows the name and spinner on any opening spot, even unfocused", () => {
+    const { tree } = render({ spot: true, liveUrl: URL });
+    expect(spinner(tree)).toHaveLength(1);
+    expect(tree.root.findAllByType(Text).some((node) => node.props.children === "Channel One")).toBe(true);
   });
 
   it("takes no border space, so its picture meets the line, and draws focus as a ring over the picture", () => {
