@@ -11,7 +11,7 @@ import { usePinnedRecordButton } from "@/hooks/usePinnedRecordButton";
 import { t } from "@/services/i18n";
 import { fetchChannelWindow } from "@/services/jellyfinApi";
 import { setLiveFramesActive, setLiveFrameViewable } from "@/services/liveFrames";
-import { liveTileFailed, liveTilesVersion, liveTileUnavailable, liveTileUrl, noteLiveTileFailed, setLiveTiles, subscribeLiveTiles } from "@/services/liveTiles";
+import { liveTileOff, liveTileOpening, liveTilesVersion, liveTileUnavailable, liveTileUrl, noteLiveTileFailed, setLiveTiles, subscribeLiveTiles } from "@/services/liveTiles";
 import { updateLiveTvPreferences, type MultiviewArrangement } from "@/services/liveTvPreferences";
 import type { JellyfinItem } from "@/types/jellyfin";
 import { programTimes } from "@/utils/guide";
@@ -56,13 +56,11 @@ const STRIP_LIMIT = 30;
 const CLOCK_MS = 30_000;
 /** The buttons over the spot with the sound, from its top and right edges. */
 const ACTIONS_INSET = { top: 12, right: 12 };
-/** How long the titles, and on Apple TV the Play/Pause hint, stay after the last remote press or touch. */
-const HINT_MS = IS_TV ? 5_000 : 3_000;
 const ignore = () => {};
 
 /**
  * Multiview: a fixed layout of whole 16:9 spots, its live spots first, then the viewer's picture spots, and in most
- * layouts a row where the group's other channels scroll as clips. The arrangement is kept per user.
+ * layouts a row where the group's other channels scroll as pictures. The arrangement is kept per user.
  */
 export default function MultiviewScreen() {
   const router = useRouter();
@@ -223,27 +221,9 @@ export default function MultiviewScreen() {
           },
     [accent, openLayouts],
   );
-  // The titles, and on Apple TV the focused spot's Play/Pause hint, show from the screen's open and each remote press or touch, hidden after HINT_MS idle.
-  const [hintShown, setHintShown] = useState(true);
-  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showHint = useCallback(() => {
-    if (hintTimer.current) clearTimeout(hintTimer.current);
-    setHintShown(true);
-    hintTimer.current = setTimeout(() => setHintShown(false), HINT_MS);
-  }, []);
-  useEffect(() => {
-    if (!isFocused) return;
-    hintTimer.current = setTimeout(() => setHintShown(false), HINT_MS);
-    return () => {
-      if (hintTimer.current) clearTimeout(hintTimer.current);
-    };
-  }, [isFocused]);
   useTVEventHandler((event) => {
-    if (!isFocused || event.eventType === "focus" || event.eventType === "blur") return;
-    if (event.eventType === "playPause") openLayouts();
-    else showHint();
+    if (isFocused && event.eventType === "playPause") openLayouts();
   });
-  const hint = IS_TV && hintShown ? t("liveTv.multiviewLayout") : null;
 
   // Apple TV: the 16:9 cut with its strip row. Elsewhere: the cut fit to the screen's shape, the group below or beside.
   const placement = IS_TV && size ? multiviewSpots(arrangement.layout, { width: size.width, height: size.height, gap: GAP }) : null;
@@ -302,7 +282,7 @@ export default function MultiviewScreen() {
   useEffect(() => () => setLiveFrameViewable("multiview", []), []);
 
   // The spot's label, ring and buttons, drawn by the player host over the inline picture, which covers the tile.
-  const { setOverlay, muted, toggleMute } = player;
+  const { setOverlay, muted, toggleMute, playing: playerPlaying, failed: playerFailed } = player;
   const soundWidth = soundRect?.width ?? 0;
   const soundHeight = soundRect?.height ?? 0;
   // Only while this screen shows: another screen's inline session draws its own copy.
@@ -310,25 +290,24 @@ export default function MultiviewScreen() {
     if (!isFocused) return;
     setOverlay(
       IS_TV || !soundChannel || soundWidth === 0 ? null : (
-        <View style={[styles.overPlayer, { width: soundWidth, height: soundHeight }]} onTouchStart={showHint}>
-          <MultiviewTile
-            channel={soundChannel}
-            rect={{ x: 0, y: 0, width: soundWidth, height: soundHeight }}
-            main
-            liveUrl={null}
-            visible
-            program={soundChannel.CurrentProgram}
-            nowMs={nowMs}
-            onSelect={() => select(sound)}
-            onFailed={ignore}
-            onLongPress={() => spotSheet(sound)}
-            overlay={{ actions: <PinnedCornerButtons accent={accent} muted={muted} onToggleMute={toggleMute} record={recordButton} inset={ACTIONS_INSET} /> }}
-            titled={hintShown}
-          />
-        </View>
+        <MultiviewTile
+          channel={soundChannel}
+          rect={{ x: 0, y: 0, width: soundWidth, height: soundHeight }}
+          main
+          liveUrl={null}
+          visible
+          program={soundChannel.CurrentProgram}
+          nowMs={nowMs}
+          onSelect={() => select(sound)}
+          onFailed={ignore}
+          onLongPress={() => spotSheet(sound)}
+          inPlayer={{ playing: playerPlaying }}
+          failed={playerFailed}
+          overlay={{ actions: <PinnedCornerButtons accent={accent} muted={muted} onToggleMute={toggleMute} record={recordButton} inset={ACTIONS_INSET} /> }}
+        />
       ),
     );
-  }, [isFocused, setOverlay, soundChannel, soundWidth, soundHeight, nowMs, select, sound, spotSheet, accent, muted, toggleMute, recordButton, hintShown, showHint]);
+  }, [isFocused, setOverlay, soundChannel, soundWidth, soundHeight, nowMs, select, sound, spotSheet, accent, muted, toggleMute, recordButton, playerPlaying, playerFailed]);
 
   const featured = multiviewFeatured(arrangement.layout);
   const lastCard = stripIds.length > 0 ? multiviewStripCard(stripIds.length - 1, grid, cell, GAP) : null;
@@ -347,7 +326,6 @@ export default function MultiviewScreen() {
         nowMs={nowMs}
         onSelect={toSound}
         onFailed={noteLiveTileFailed}
-        titled={hintShown}
       />
     );
   };
@@ -394,7 +372,8 @@ export default function MultiviewScreen() {
         main={index === sound}
         liveUrl={index < liveCount && !inPlayer ? liveTileUrl(id) : null}
         inPlayer={inPlayer ? { playing: player.playing } : undefined}
-        failed={index === sound && (inPlayer ? player.failed : liveTileFailed(id))}
+        opening={!inPlayer && liveTileOpening(id)}
+        failed={inPlayer ? player.failed : liveTileOff(id)}
         visible={isFocused}
         program={channel.CurrentProgram}
         nowMs={nowMs}
@@ -402,18 +381,13 @@ export default function MultiviewScreen() {
         onSelect={() => select(index)}
         onFailed={noteLiveTileFailed}
         onLongPress={() => spotSheet(index)}
-        hint={hint}
-        titled={hintShown}
+        spot
         focusToken={focusPick.id === id ? focusPick.turn : 0}
       />
     );
   });
   return (
-    <View
-      ref={containerRef}
-      onLayout={IS_TV ? undefined : measureStage}
-      onTouchStart={IS_TV ? undefined : showHint}
-      style={[styles.container, IS_TV ? null : { paddingTop: headerHeight, paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <View ref={containerRef} onLayout={IS_TV ? undefined : measureStage} style={[styles.container, IS_TV ? null : { paddingTop: headerHeight, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <Stack.Screen options={screenOptions} />
       <View style={styles.stage}>
         <Stage style={styles.stage} onLayout={onLayout} {...stageProps}>
@@ -460,11 +434,6 @@ const styles = StyleSheet.create({
   },
   strip: {
     position: "absolute",
-  },
-  overPlayer: {
-    position: "absolute",
-    left: 0,
-    top: 0,
   },
   waiting: {
     position: "absolute",

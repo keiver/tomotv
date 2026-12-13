@@ -12,7 +12,7 @@ export interface StartedChannelSession {
  *  `held`: a recording or `allow` refused it; `stale`: `current` turned false, nothing left open. A failed start throws. */
 export async function startChannelSession(
   channelId: string,
-  options: { windowSeconds: number; priority: "preview" | "playback"; current: () => boolean; openOnServer?: boolean; allow?: (details: unknown) => boolean },
+  options: { windowSeconds: number; priority: "preview" | "ring" | "playback"; current: () => boolean; openOnServer?: boolean; allow?: (details: unknown) => boolean },
 ): Promise<StartedChannelSession | "unavailable" | "held" | "stale"> {
   if (originHeld(playlistChannelById(channelId)?.originKey)) return "held";
   const channels = liveChannels();

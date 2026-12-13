@@ -1,7 +1,6 @@
 /** liveTiles - multiview's live sessions: who opens, in what order, at what priority, and what drops back to a clip. */
 
 const mockFailures = new Map<string, (failure: { token: string; message: string }) => void>();
-const mockThroughput = new Map<string, (sample: { produceSeconds: number; readSeconds: number; segmentSeconds: number }) => void>();
 const mockStopped: string[] = [];
 const mockPriorities: [string, string][] = [];
 const mockLimits = new Map<string, number>();
@@ -40,10 +39,6 @@ jest.mock("@keiver/tomo-engine", () => ({
     mockFailures.set(token, listener);
     return () => mockFailures.delete(token);
   },
-  subscribeEngineThroughput: (token: string, listener: (sample: { produceSeconds: number; readSeconds: number }) => void) => {
-    mockThroughput.set(token, listener);
-    return () => mockThroughput.delete(token);
-  },
 }));
 jest.mock("../src/liveFrames", () => ({
   setLiveFrameOriginHold: (key: string, held: boolean) => mockHolds.push([key, held]),
@@ -57,11 +52,12 @@ jest.mock("../src/playlistChannels", () => ({
 import { configureLive } from "../src/config";
 import { clearTunerChannels, noteTunerChannel } from "../src/channelOrigin";
 import {
-  LIVE_TILE_DROP_SPACING_MS,
   LIVE_TILE_HANDOFF_GRACE_MS,
   LIVE_TILE_MAIN_RETRY_MS,
   LIVE_TILE_OPEN_SPACING_MS,
   liveTileFailed,
+  liveTileOff,
+  liveTileOpening,
   liveTileUnavailable,
   liveTileUrl,
   noteLiveTileFailed,
@@ -122,13 +118,11 @@ const openAll = async (opens: number) => {
   await flush();
   for (let i = 0; i < opens; i += 1) await advance(LIVE_TILE_OPEN_SPACING_MS);
 };
-const bound = { produceSeconds: 2, readSeconds: 2, segmentSeconds: 1 };
 
 beforeEach(() => {
   jest.useFakeTimers();
   for (const list of [resolvedWithout, openedOnServer, closed, started, mockStopped, mockPriorities, mockHolds]) list.length = 0;
   mockFailures.clear();
-  mockThroughput.clear();
   mockLimits.clear();
   startFailure = null;
   serverOnly = new Set();
@@ -143,7 +137,7 @@ afterEach(async () => {
 });
 
 describe("liveTiles", () => {
-  it("opens the main first at playback priority as the player would, then each satellite at preview priority without a server open, a second apart", async () => {
+  it("opens the main first at playback priority as the player would, then each satellite at ring priority, which leaves no connection of the provider's limit unused, without a server open, a second apart", async () => {
     setLiveTiles(["a", "b", "c"]);
     await flush();
     expect(started).toEqual([["a", "playback"]]);
@@ -151,7 +145,7 @@ describe("liveTiles", () => {
     await advance(LIVE_TILE_OPEN_SPACING_MS);
     expect(started).toEqual([
       ["a", "playback"],
-      ["b", "preview"],
+      ["b", "ring"],
     ]);
     await openAll(2);
     expect(started.map(([id]) => id)).toEqual(["a", "b", "c"]);
@@ -209,6 +203,19 @@ describe("liveTiles", () => {
     expect(liveTileUrl("c")).not.toBeNull();
   });
 
+  it("reports a channel as opening until its session is live, and as off once it failed or its provider refused it", async () => {
+    startFailure = (id) => (id === "c" ? new Error("no connection left on the provider") : null);
+    setLiveTiles(["a", "b", "c"]);
+    expect(["a", "b", "c"].map(liveTileOpening)).toEqual([true, true, true]);
+    expect(["a", "b", "c", "z"].map(liveTileOff)).toEqual([false, false, false, false]);
+    await openAll(3);
+    expect(["a", "b", "c"].map(liveTileOpening)).toEqual([false, false, false]);
+    expect(["a", "b", "c"].map(liveTileOff)).toEqual([false, false, true]);
+    mockFailures.get("t-b")!({ token: "t-b", message: "input ended" });
+    await flush();
+    expect(liveTileOff("b")).toBe(true);
+  });
+
   it("stops a tile session that failed, so it never counts against the engine's sessions", async () => {
     setLiveTiles(["a", "b"]);
     await openAll(2);
@@ -228,33 +235,6 @@ describe("liveTiles", () => {
     expect(started.filter(([id]) => id === "b")).toHaveLength(1);
     expect(started.filter(([id]) => id === "c")).toHaveLength(1);
     expect(liveTileUrl("a")).not.toBeNull();
-  });
-
-  it("keeps a satellite live whose segment spent its time reading but still came faster than it plays", async () => {
-    setLiveTiles(["a", "b", "c"]);
-    await openAll(3);
-    mockThroughput.get("t-c")!({ produceSeconds: 0.07, readSeconds: 0.07, segmentSeconds: 1 });
-    await flush();
-    expect(liveTileUrl("b")).not.toBeNull();
-    expect(liveTileUrl("c")).not.toBeNull();
-  });
-
-  it("drops the satellite furthest from the main to its clip on a read-bound segment, one per spacing, until the set changes", async () => {
-    setLiveTiles(["a", "b", "c", "d"]);
-    await openAll(4);
-    mockThroughput.get("t-a")!(bound);
-    await flush();
-    expect(liveTileUrl("d")).toBeNull();
-    mockThroughput.get("t-a")!(bound);
-    await flush();
-    expect(liveTileUrl("c")).not.toBeNull();
-    await advance(LIVE_TILE_DROP_SPACING_MS);
-    mockThroughput.get("t-a")!(bound);
-    await flush();
-    expect(liveTileUrl("c")).toBeNull();
-    expect(liveTileUrl("a")).not.toBeNull();
-    await openAll(2);
-    expect(liveTileUrl("d")).toBeNull();
   });
 
   it("tries a main that failed to open again after 5, 15 and 45 seconds, reports it failed meanwhile, and stops after the third", async () => {
@@ -322,7 +302,7 @@ describe("liveTiles", () => {
     expect(mockPriorities).toEqual(
       expect.arrayContaining([
         ["t-b", "playback"],
-        ["t-a", "preview"],
+        ["t-a", "ring"],
       ]),
     );
   });

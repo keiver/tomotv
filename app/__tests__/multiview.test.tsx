@@ -17,7 +17,8 @@ const mockFailed = jest.fn();
 const mockInfoPanel = jest.fn();
 const mockWindow = jest.fn();
 const mockUnavailable = new Set<string>();
-const mockFailedTiles = new Set<string>();
+const mockOffTiles = new Set<string>();
+const mockOpeningTiles = new Set<string>();
 const mockLiveUrls = new Map<string, string>();
 let mockTvHandler: ((event: { eventType: string }) => void) | null = null;
 
@@ -73,7 +74,8 @@ jest.mock("@/services/liveTiles", () => ({
   setLiveTiles: (ids: string[], options?: { chosen?: readonly string[] }) => mockSetLiveTiles(ids, options),
   liveTileUrl: (id: string) => mockLiveUrls.get(id) ?? null,
   liveTileUnavailable: (id: string) => mockUnavailable.has(id),
-  liveTileFailed: (id: string) => mockFailedTiles.has(id),
+  liveTileOff: (id: string) => mockOffTiles.has(id),
+  liveTileOpening: (id: string) => mockOpeningTiles.has(id),
   liveTilesVersion: () => 0,
   subscribeLiveTiles: () => () => {},
   noteLiveTileFailed: (id: string) => mockFailed(id),
@@ -130,7 +132,7 @@ const spots = () => tiles().filter((tile) => tile.onLongPress);
 const strip = () => tiles().filter((tile) => !tile.onLongPress);
 const lastLive = () => mockSetLiveTiles.mock.calls.at(-1);
 /** The tile the screen last gave the app's player to draw over its picture. */
-const overlayTile = () => (mockPlayer.setOverlay.mock.calls.at(-1)?.[0] as React.ReactElement<{ children: React.ReactElement<TileProps> }>).props.children;
+const overlayTile = () => mockPlayer.setOverlay.mock.calls.at(-1)?.[0] as React.ReactElement<TileProps>;
 const store = (multiview: Partial<MultiviewArrangement>, multiviewQueue: MultiviewQueued[] = []) => {
   mockPrefs = { ...mockPrefs, multiview: { ...mockPrefs.multiview, ...multiview }, multiviewQueue };
 };
@@ -148,7 +150,8 @@ beforeEach(() => {
   mockParams = {};
   mockFocused = true;
   mockUnavailable.clear();
-  mockFailedTiles.clear();
+  mockOffTiles.clear();
+  mockOpeningTiles.clear();
   mockLiveUrls.clear();
   mockWindow.mockResolvedValue([]);
   mockPlayer.failed = false;
@@ -252,41 +255,21 @@ describe("Multiview", () => {
     expect(spots().length).toBeGreaterThan(0);
   });
 
-  it("draws the spot's label, ring, and mute and record buttons over the app's player", () => {
+  it("draws the spot's ring, and mute and record buttons over the app's player, and tells it whether that player is playing", () => {
     mockParams = { channelId: "c10" };
     mount();
     const overlay = overlayTile();
-    expect(overlay.props).toMatchObject({ main: true, channel: expect.objectContaining({ Id: "c10" }) });
+    expect(overlay.props).toMatchObject({ main: true, channel: expect.objectContaining({ Id: "c10" }), inPlayer: { playing: false }, failed: false });
     expect(overlay.props.overlay?.actions).toBeTruthy();
     act(() => overlay.props.onSelect("c10"));
     expect(mockPlayer.open).toHaveBeenCalledTimes(1);
   });
 
-  it("on a touch screen shows the titles at the open, hides them 3 s later, and shows them for 3 s from any touch, on the screen or over the app's player", () => {
+  it("tells the layout's spots, and no strip card, to show the logo until their live session plays", () => {
     mockParams = { channelId: "c10" };
     mount();
-    const titled = () => [...tiles().map((tile) => tile.titled), overlayTile().props.titled];
-    expect(titled().every(Boolean)).toBe(true);
-    act(() => jest.advanceTimersByTime(3_000));
-    expect(titled().some(Boolean)).toBe(false);
-    act(() => tree.root.findAll((node) => node.type === View && typeof node.props.onTouchStart === "function")[0].props.onTouchStart());
-    expect(titled().every(Boolean)).toBe(true);
-    act(() => jest.advanceTimersByTime(3_000));
-    expect(titled().some(Boolean)).toBe(false);
-    act(() => (mockPlayer.setOverlay.mock.calls.at(-1)?.[0] as React.ReactElement<{ onTouchStart: () => void }>).props.onTouchStart());
-    expect(titled().every(Boolean)).toBe(true);
-  });
-
-  it("on Apple TV hides the titles with the Play/Pause hint 5 s after the open and shows both again on a remote press", () => {
-    const tv = jest.spyOn(Platform, "isTV", "get").mockReturnValue(true);
-    mockParams = { channelId: "c10" };
-    mount();
-    expect(tiles().every((tile) => tile.titled)).toBe(true);
-    act(() => jest.advanceTimersByTime(5_000));
-    expect(tiles().some((tile) => tile.titled)).toBe(false);
-    act(() => mockTvHandler?.({ eventType: "right" }));
-    expect(tiles().every((tile) => tile.titled)).toBe(true);
-    tv.mockRestore();
+    expect(spots().every((tile) => tile.spot)).toBe(true);
+    expect(strip().some((tile) => tile.spot)).toBe(false);
   });
 
   it("gives focus to the channel that was just given the sound, from a spot or from the strip", () => {
@@ -452,12 +435,17 @@ describe("Multiview", () => {
     expect(spots()[2].liveUrl).toBe("http://127.0.0.1/t/master.m3u8");
   });
 
-  it("marks only the spot with the sound as failed when its channel could not be opened", () => {
+  it("marks as failed the sound spot whose player failed and any spot whose channel is not live nor on its way, and as opening a spot on its way", () => {
     mockParams = { channelId: "c10" };
     mockPlayer.failed = true;
-    mockFailedTiles.add("c9");
     mount();
-    expect(spots().map((tile) => tile.failed)).toEqual([true, false, false, false]);
+    const ids = spots().map((tile) => tile.channel.Id);
+    mockOffTiles.add(ids[1]);
+    mockOpeningTiles.add(ids[2]);
+    mockOpeningTiles.add(ids[0]);
+    mount();
+    expect(spots().map((tile) => tile.failed)).toEqual([true, true, false, false]);
+    expect(spots().map((tile) => tile.opening)).toEqual([false, false, true, false]);
   });
 
   it("hands a failed player to the tile sessions", () => {

@@ -1,17 +1,13 @@
-/** Multiview's live tiles: the main at playback priority, satellites at preview priority, opened one at a time; a tile that
- *  cannot stay live shows the sampler's clip and picture. */
+/** Multiview's live tiles: the main at playback priority, satellites at ring priority, opened one at a time. */
 import {
-  belowRealtime,
   engineLog,
   isConnectionBudgetFailure,
   LiveProviderFullError,
   originConnectionLimit,
-  readBound,
   setLiveSessionPriority,
   setLiveWindow,
   stopLocalRemux,
   subscribeEngineFailure,
-  subscribeEngineThroughput,
   subscribeOriginConnectionBudget,
 } from "@keiver/tomo-engine";
 import { AppState } from "react-native";
@@ -28,8 +24,6 @@ export const LIVE_TILE_WINDOW_SECONDS = 20;
 const PLAYING_WINDOW_SECONDS = 300;
 /** Opens start this far apart, so tile opens never land as a burst. */
 export const LIVE_TILE_OPEN_SPACING_MS = 1_000;
-/** After a drop for the link, the next read-bound segment drops another tile only past this. */
-export const LIVE_TILE_DROP_SPACING_MS = 10_000;
 /** The main kept this long after playback takes the hold, so the player opening it can take its session. */
 export const LIVE_TILE_HANDOFF_GRACE_MS = 5_000;
 
@@ -50,7 +44,7 @@ const starting = new Set<string>();
 const refused = new Set<string>();
 /** Cannot be a live tile while the set on screen stays the same. */
 const failed = new Set<string>();
-/** Dropped for the link or memory: back once the main or the set changes. */
+/** Dropped for memory or a failed player: back once the main or the set changes. */
 const dropped = new Set<string>();
 /** Never a satellite while multiview is open: the channel needs a server open, or the engine cannot take it. */
 const unavailable = new Set<string>();
@@ -69,7 +63,6 @@ const knownOrigins = new Map<string, string>();
 let generation = 0;
 /** The generation whose open loop is running. */
 let openingFor: number | null = null;
-let lastDropAt = 0;
 /** A main that failed is tried again after each of these, then left failed until the main or the set changes. */
 export const LIVE_TILE_MAIN_RETRY_MS = [5_000, 15_000, 45_000] as const;
 let mainRetries = 0;
@@ -92,11 +85,9 @@ function originKeyOf(channelId: string, details?: unknown): string | undefined {
   return fromItem ?? knownOrigins.get(channelId) ?? playlistChannelById(channelId)?.originKey ?? tiles.get(channelId)?.originKey;
 }
 
-/** A satellite whose provider has no slot for it: one connection, or two beside the main and the grabs' spare. */
+/** A satellite whose provider allows one connection, which is the main's. */
 function noRoomForSatellite(channelId: string): boolean {
-  const key = originKeyOf(channelId);
-  const limit = originConnectionLimit(key);
-  return limit === 1 || (limit === 2 && key !== undefined && key === originKeyOf(main() ?? ""));
+  return originConnectionLimit(originKeyOf(channelId)) === 1;
 }
 
 function main(): string | undefined {
@@ -114,8 +105,8 @@ function wanted(): string[] {
   return (live(head) && !mainInPlayer ? [head] : []).concat(satellites);
 }
 
-function priorityOf(channelId: string): "playback" | "preview" {
-  return channelId === main() ? "playback" : "preview";
+function priorityOf(channelId: string): "playback" | "ring" {
+  return channelId === main() ? "playback" : "ring";
 }
 
 function releaseHold(): void {
@@ -174,24 +165,8 @@ function endTile(tile: Tile, why: string, freed = true): void {
   engineLog().debug("Live tile ended", { service: "LiveTile", channel: liveChannels().name(tile.details), why });
 }
 
-/** The tile furthest from the main that plays live goes to its clip, no sooner than the last drop's spacing. */
-function dropFurthest(why: string): void {
-  const now = Date.now();
-  if (now - lastDropAt < LIVE_TILE_DROP_SPACING_MS) return;
-  const victim = [...order].reverse().find((channelId) => channelId !== main() && tiles.has(channelId));
-  if (!victim) return;
-  lastDropAt = now;
-  dropped.add(victim);
-  engineLog().info("Live tile dropped to its clip", { service: "LiveTile", channelId: victim, why });
-  reconcile();
-}
-
 function watch(tile: Tile): void {
-  const stopThroughput = subscribeEngineThroughput(tile.token, (sample) => {
-    // Read-bound alone is not slow: a tile drops only for a segment that also took longer than it plays.
-    if (readBound(sample) && belowRealtime(sample)) dropFurthest("read-bound segment");
-  });
-  const stopFailure = subscribeEngineFailure(tile.token, (failure) => {
+  tile.unsubscribe = subscribeEngineFailure(tile.token, (failure) => {
     if (tiles.get(tile.channelId) !== tile) return;
     const budget = isConnectionBudgetFailure(failure.message);
     endTile(tile, failure.message, !budget);
@@ -200,10 +175,6 @@ function watch(tile: Tile): void {
     reconcile();
     notify();
   });
-  tile.unsubscribe = () => {
-    stopThroughput();
-    stopFailure();
-  };
 }
 
 function adopt(channelId: string, details: unknown, url: string, token: string): Tile {
@@ -427,6 +398,16 @@ export function noteLiveTileFailed(channelId: string): void {
 /** The channel could not be opened live while the set on screen stays the same (a main between its retries included). */
 export function liveTileFailed(channelId: string): boolean {
   return failed.has(channelId);
+}
+
+/** The channel is on its way to live: waiting its turn to open, opening, or coming back from the player. */
+export function liveTileOpening(channelId: string): boolean {
+  return !tiles.has(channelId) && (channelId === handingBack || wanted().includes(channelId));
+}
+
+/** A channel on screen that is neither live nor on its way: it failed, its provider has no connection left, or it was let go. */
+export function liveTileOff(channelId: string): boolean {
+  return order.includes(channelId) && !tiles.has(channelId) && !(mainInPlayer && channelId === main()) && !liveTileOpening(channelId);
 }
 
 /** The tile's live URL, null while it shows its clip or picture. */

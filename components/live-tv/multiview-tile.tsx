@@ -1,12 +1,7 @@
-import { GlassSurface } from "@/components/glass-surface";
-import { RecordingPulse } from "@/components/live-tv/recording-pulse";
-import { INFO_PILL_RADIUS, pageViewerStyles } from "@/components/page-viewer";
-import { READER_CHROME_TINT, RemoteHintPill } from "@/components/remote-hint-pill";
 import { CARD_FOCUS, RAISED_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
-import { useLiveClip, useLiveFrame } from "@/hooks/useLiveFrame";
-import { useChannelRecording } from "@/hooks/useRecordingStatus";
+import { useLiveFrame } from "@/hooks/useLiveFrame";
 import { t } from "@/services/i18n";
 import { posterSource } from "@/services/itemArtwork";
 import { LIVE_FRAME_TRANSITION_MS } from "@/services/liveFrames";
@@ -20,23 +15,19 @@ import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeSyntheticEvent } from "react-native";
 
 const IS_TV = Platform.isTV;
-/** The title's glyphs, as tall as its text. */
-const TITLE_TEXT = IS_TV ? 22 : 15;
-/** The title's distance from the spot's top and left edges, the Play/Pause hint's from its corner. */
-const TITLE_INSET = 12;
 
 interface MultiviewTileProps {
   channel: JellyfinItem;
   rect: MultiviewRect;
   /** The tile plays with sound. */
   main: boolean;
-  /** The tile's live session, null while it shows its clip or picture. */
+  /** The tile's live session, null while it has none. */
   liveUrl: string | null;
   /** The channel could not be opened live: the tile says so softly over its picture. */
   failed?: boolean;
   /** False while the screen is covered: the tile lets its player go. */
   visible: boolean;
-  /** The programme airing, for the label; past its end it is not shown. */
+  /** The programme airing, for the accessibility label; past its end it is left out. */
   program?: Pick<JellyfinProgram, "Name" | "StartDate" | "EndDate"> | null;
   nowMs: number;
   hasTVPreferredFocus?: boolean;
@@ -44,14 +35,14 @@ interface MultiviewTileProps {
   /** The tile's player failed, or none was free for its live session. */
   onFailed: (channelId: string) => void;
   onLongPress?: (channelId: string) => void;
-  /** The app's player plays this spot over it: no player of its own, and the label's speaker follows that player. */
+  /** The app's player plays this spot over it: no player of its own. */
   inPlayer?: { playing: boolean };
-  /** Drawn over the app's player instead: the label, ring and buttons on a clear tile, no picture of its own. */
+  /** Drawn over the app's player instead: the ring and buttons on a clear tile, no picture of its own. */
   overlay?: { actions: React.ReactNode };
-  /** Apple TV: the focused spot names the Play/Pause key's action in its corner. */
-  hint?: string | null;
-  /** False hides the title. */
-  titled?: boolean;
+  /** The tile's live session is on its way: a spinner until it arrives. */
+  opening?: boolean;
+  /** A layout spot: the channel's logo until its live session first plays, a spinner whenever that session is not playing; never a still. */
+  spot?: boolean;
   /** Apple TV: the spot takes focus each time this changes to a number above 0. */
   focusToken?: number;
 }
@@ -66,7 +57,7 @@ export function airingLine(program: Pick<JellyfinProgram, "Name" | "StartDate" |
   return channelName !== undefined && name.trim().toLowerCase() === channelName.trim().toLowerCase() ? left : `${name} · ${left}`;
 }
 
-/** One multiview spot: its live session when it has one, else its clip, else its picture, else the channel's logo, under its name and programme. */
+/** One multiview tile. A spot: its live session, the channel's logo until that plays. A strip card: its picture, else the logo. */
 function MultiviewTileComponent({
   channel,
   rect,
@@ -82,13 +73,12 @@ function MultiviewTileComponent({
   onLongPress,
   inPlayer,
   overlay,
-  hint,
-  titled = true,
+  opening = false,
+  spot = false,
   focusToken = 0,
 }: MultiviewTileProps) {
   const { accent } = useCardPalette();
   const frame = useLiveFrame(channel.Id);
-  const clip = useLiveClip(channel.Id);
   const [focused, setFocused] = useState(false);
   const touchable = useRef<React.ComponentRef<typeof TouchableOpacity>>(null);
   useEffect(() => {
@@ -97,23 +87,35 @@ function MultiviewTileComponent({
   const handlePress = useCallback(() => onSelect(channel.Id), [onSelect, channel.Id]);
   const handleLongPress = useCallback(() => onLongPress?.(channel.Id), [onLongPress, channel.Id]);
   const handleFailed = useCallback(() => onFailed(channel.Id), [onFailed, channel.Id]);
-  const recording = useChannelRecording(channel.Id);
   const played = !!inPlayer || !!overlay;
   const live = !!liveUrl || played;
-  // The app's player draws this spot: the tile keeps its picture under it for the moments the player is parked.
-  const uri = visible && !played ? (liveUrl ?? clip?.uri ?? null) : visible && inPlayer && !inPlayer.playing ? (clip?.uri ?? null) : null;
-  // The session its player reported playing; the sound spot shows a spinner until its own session plays.
+  const uri = !visible || played ? null : liveUrl;
+  // The session its player reported playing, and the one that has played at all.
   const [playingUri, setPlayingUri] = useState<string | null>(null);
-  const handlePlaying = useCallback((event: NativeSyntheticEvent<{ playing: boolean }>) => setPlayingUri(event.nativeEvent.playing ? uri : null), [uri]);
-  const sounding = main && live && (played ? !!inPlayer?.playing || !!overlay : playingUri === uri);
-  // The tile is on its looping preview clip, not a live session: its picture is stale.
-  const looping = uri !== null && uri === clip?.uri;
+  const [startedUri, setStartedUri] = useState<string | null>(null);
+  const handlePlaying = useCallback(
+    (event: NativeSyntheticEvent<{ playing: boolean }>) => {
+      setPlayingUri(event.nativeEvent.playing ? uri : null);
+      if (event.nativeEvent.playing) setStartedUri(uri);
+    },
+    [uri],
+  );
+  const playing = inPlayer ? inPlayer.playing : overlay ? true : uri !== null && playingUri === uri;
+  const covered = spot && !overlay && (inPlayer ? !playing : uri === null || startedUri !== uri);
+  const waiting = !failed && !playing && (played || uri !== null || opening);
   const name = cleanLabel(channel.Name ?? "");
   const airing = airingLine(program, nowMs, name);
   // Touch screens have no focus: the spot with the sound wears the ring Apple TV gives the focused spot.
   const ringed = focused || (!IS_TV && main);
-  const logo = frame ? undefined : posterSource(channel, 300);
-  const titleColor = main ? accent : COLORS.TEXT_PRIMARY;
+  const still = spot ? undefined : frame;
+  const source = posterSource(channel, 300);
+  const logo = source ? (
+    <Image source={source} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
+  ) : (
+    <View style={[styles.logo, styles.glyph]} pointerEvents="none">
+      <Ionicons name="tv-outline" size={IS_TV ? 64 : 28} color={COLORS.TEXT_SECONDARY} />
+    </View>
+  );
   return (
     <TouchableOpacity
       ref={touchable}
@@ -126,15 +128,19 @@ function MultiviewTileComponent({
       accessibilityRole="button"
       accessibilityLabel={[name, airing].filter(Boolean).join(", ")}
       style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]}>
-      {overlay ? null : frame ? null : logo ? (
-        <Image source={logo} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
-      ) : (
-        <View style={[styles.logo, styles.glyph]} pointerEvents="none">
-          <Ionicons name="tv-outline" size={IS_TV ? 64 : 28} color={COLORS.TEXT_SECONDARY} />
-        </View>
-      )}
-      {frame && !overlay ? <Image source={frame} style={StyleSheet.absoluteFill} contentFit="cover" transition={LIVE_FRAME_TRANSITION_MS} cachePolicy="none" /> : null}
+      {overlay || spot || still ? null : logo}
+      {still && !overlay ? <Image source={still} style={StyleSheet.absoluteFill} contentFit="cover" transition={LIVE_FRAME_TRANSITION_MS} cachePolicy="none" /> : null}
       {uri !== null ? <LiveClipView uri={uri} live={!played && live} muted={!main || played} onFailed={handleFailed} onPlaying={handlePlaying} style={StyleSheet.absoluteFill} /> : null}
+      {covered ? (
+        <View style={styles.cover} pointerEvents="none" testID="multiview-tile-logo">
+          {logo}
+        </View>
+      ) : null}
+      {waiting ? (
+        <View style={covered ? styles.waitingUnderLogo : styles.waiting} pointerEvents="none" testID="multiview-tile-waiting">
+          <ActivityIndicator size={IS_TV ? "large" : "small"} color={COLORS.TEXT_BRIGHT} />
+        </View>
+      ) : null}
       {overlay ? overlay.actions : null}
       {failed && !live ? (
         <View style={styles.warn} pointerEvents="none" testID="multiview-tile-warn">
@@ -148,28 +154,6 @@ function MultiviewTileComponent({
       ) : null}
       <View style={[styles.edge, ringed && styles.edgeFocused]} pointerEvents="none" />
       {ringed ? <View style={[styles.focusRing, { borderColor: accent }]} pointerEvents="none" /> : null}
-      {titled ? (
-        <GlassSurface style={[pageViewerStyles.infoPill, styles.title, { maxWidth: rect.width - 2 * TITLE_INSET }]} radius={INFO_PILL_RADIUS} tintColor={READER_CHROME_TINT} pointerEvents="none">
-          {sounding ? (
-            <Ionicons name="volume-high" size={TITLE_TEXT} color={titleColor} />
-          ) : main && live ? (
-            <View style={styles.loading} testID="multiview-tile-loading">
-              <ActivityIndicator size="small" color={titleColor} style={styles.spinner} />
-            </View>
-          ) : looping ? (
-            <Ionicons name="repeat" size={TITLE_TEXT} color={COLORS.TEXT_SECONDARY} testID="multiview-tile-loop" />
-          ) : null}
-          {recording ? (
-            <RecordingPulse active>
-              <View style={styles.recordingDot} testID="multiview-tile-recording" />
-            </RecordingPulse>
-          ) : null}
-          <Text style={[pageViewerStyles.infoName, { color: titleColor }]} numberOfLines={1}>
-            {[name, main ? airing : null].filter(Boolean).join(" · ")}
-          </Text>
-        </GlassSurface>
-      ) : null}
-      {hint && focused ? <RemoteHintPill symbol="playpause.fill" label={hint} tintColor={READER_CHROME_TINT} style={styles.hint} /> : null}
     </TouchableOpacity>
   );
 }
@@ -185,12 +169,6 @@ const styles = StyleSheet.create({
   clear: {
     backgroundColor: "transparent",
   },
-  recordingDot: {
-    width: TITLE_TEXT * 0.75,
-    height: TITLE_TEXT * 0.75,
-    borderRadius: TITLE_TEXT * 0.375,
-    backgroundColor: COLORS.DESTRUCTIVE,
-  },
   // Over the picture, inside the spot: focus takes no space, so the lines between spots stay 2 pt.
   // The Live TV grid card's lit edge, square; under the focus ring it would read as a second ring.
   edge: {
@@ -200,25 +178,27 @@ const styles = StyleSheet.create({
   edgeFocused: {
     boxShadow: "none",
   },
-  title: {
-    top: TITLE_INSET,
-    left: TITLE_INSET,
-    bottom: "auto",
-    alignSelf: "flex-start",
-  },
-  // The speaker icon's slot; the spinner is drawn inside it.
-  loading: {
-    width: TITLE_TEXT,
-    height: TITLE_TEXT,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  spinner: {
-    transform: [{ scale: IS_TV ? 0.5 : 0.7 }],
-  },
   focusRing: {
     ...StyleSheet.absoluteFill,
     borderWidth: CARD_FOCUS.BORDER_WIDTH_FOCUSED,
+  },
+  cover: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: COLORS.MEDIA_BACKGROUND,
+  },
+  waiting: {
+    ...StyleSheet.absoluteFill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  waitingUnderLogo: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    height: "35%",
+    alignItems: "center",
+    justifyContent: "center",
   },
   logo: {
     position: "absolute",
@@ -244,11 +224,6 @@ const styles = StyleSheet.create({
     flexShrink: 1,
     color: COLORS.TEXT_BRIGHT,
     fontSize: IS_TV ? 22 : 12,
-  },
-  hint: {
-    top: "auto",
-    right: 12,
-    bottom: 12,
   },
   glyph: {
     alignItems: "center",
