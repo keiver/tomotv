@@ -15,7 +15,7 @@ final class TsLayoutTests: XCTestCase {
     private let ac3: UInt8 = 0x81
 
     func testASegmentOnTheFirstSegmentsIdsIsLeftAsItCame() {
-        let layout = TsLayout(dropsAudio: false)
+        let layout = TsLayout()
         XCTAssertEqual(layout.rewrite(packet(pid: 0x50, counter: 0, fill: 0x11)), .asItCame) // no tables yet
         let segment = tables(map: 0x20, clock: 0x50, [Listed(type: h264, pid: 0x50), Listed(type: aac, pid: 0x51)]) + packet(pid: 0x50, counter: 1, fill: 0x11)
         XCTAssertEqual(layout.rewrite(segment), .asItCame)
@@ -23,7 +23,7 @@ final class TsLayoutTests: XCTestCase {
     }
 
     func testASegmentOnOtherIdsIsRenumberedOntoTheFirstSegmentsIds() {
-        let layout = TsLayout(dropsAudio: false)
+        let layout = TsLayout()
         let first = [Listed(type: h264, pid: 0x50), Listed(type: aac, pid: 0x51)]
         XCTAssertEqual(layout.rewrite(tables(map: 0x20, clock: 0x50, first) + packet(pid: 0x50, counter: 0, fill: 0x11)), .asItCame)
 
@@ -33,8 +33,8 @@ final class TsLayoutTests: XCTestCase {
         XCTAssertEqual(layout.rewrite(other), .renumbered(onFirstIds))
     }
 
-    func testAVideoPlaylistWhoseAudioHasItsOwnPlaylistsLeavesOutAudioPackagedWithTheVideo() {
-        let layout = TsLayout(dropsAudio: true)
+    func testAStreamOnOtherIdsThatTheFirstSegmentHasNoneOfItsKindForIsLeftOut() {
+        let layout = TsLayout()
         let show = [Listed(type: h264, pid: 0x50)]
         XCTAssertEqual(layout.rewrite(tables(map: 0x20, clock: 0x50, show) + packet(pid: 0x50, counter: 0, fill: 0x11)), .asItCame)
 
@@ -43,30 +43,13 @@ final class TsLayoutTests: XCTestCase {
         XCTAssertEqual(layout.rewrite(ad), .renumbered(tables(map: 0x20, clock: 0x50, show) + packet(pid: 0x50, counter: 7, fill: 0xA1)))
     }
 
-    func testAPlaylistThatOpensOnASegmentWithAudioToLeaveOutListsItsVideoAlone() {
-        let layout = TsLayout(dropsAudio: true)
-        let ad = tables(map: 0x100, clock: 0x101, [Listed(type: aac, pid: 0x101), Listed(type: h264, pid: 0x102)])
-            + packet(pid: 0x101, counter: 3, fill: 0xB2) + packet(pid: 0x102, counter: 7, fill: 0xA1)
-        guard case .renumbered(let served) = layout.rewrite(ad) else { return XCTFail("the opening segment was not rewritten") }
-        guard case .program(let program, _, let map) = TsLayout.tables(in: served) else { return XCTFail("the served segment has no tables") }
-        XCTAssertEqual(program.streams.map(\.pid), [0x102])
-        XCTAssertEqual(program.clockPid, 0x1FFF) // the clock was on the audio left out
-        XCTAssertEqual(av_crc(av_crc_get_table(AV_CRC_32_IEEE), UInt32.max, map, map.count), 0) // the check FFmpeg's mpegts.c runs on a section
-        XCTAssertEqual(served.count, 3 * 188)
-        XCTAssertEqual(Array(served.suffix(188)), packet(pid: 0x102, counter: 7, fill: 0xA1))
-
-        let show = tables(map: 0x20, clock: 0x50, [Listed(type: h264, pid: 0x50)]) + packet(pid: 0x50, counter: 1, fill: 0x11)
-        guard case .renumbered(let next) = layout.rewrite(show) else { return XCTFail("the next period was not renumbered") }
-        XCTAssertEqual(Array(next.suffix(188)), packet(pid: 0x102, counter: 1, fill: 0x11))
-    }
-
     func testASegmentInAnotherCodecOrWithSeveralProgramsCannotBeRead() {
         let first = tables(map: 0x20, clock: 0x50, [Listed(type: h264, pid: 0x50), Listed(type: aac, pid: 0x51)])
-        let otherCodec = TsLayout(dropsAudio: false)
+        let otherCodec = TsLayout()
         XCTAssertEqual(otherCodec.rewrite(first), .asItCame)
         XCTAssertEqual(otherCodec.rewrite(tables(map: 0x100, clock: 0x102, [Listed(type: ac3, pid: 0x101), Listed(type: h264, pid: 0x102)])), .cannot)
 
-        let severalPrograms = TsLayout(dropsAudio: false)
+        let severalPrograms = TsLayout()
         XCTAssertEqual(severalPrograms.rewrite(first), .asItCame)
         XCTAssertEqual(severalPrograms.rewrite(association(maps: [0x20, 0x30])), .cannot)
     }

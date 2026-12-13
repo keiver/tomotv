@@ -33,7 +33,6 @@ final class LiveHlsFeed {
     private var awaitsDiscontinuity: Set<String> = [] // served through, owned from the read that shows a discontinuity
     private var carried: [String: Int] = [:] // id -> the discontinuity FFmpeg was reading off the origin when the feed took the playlist
     private var layouts: [String: TsLayout] = [:]
-    private var videoCarriesAudio = true
     private var servesAsItCame = false // set by a segment its playlist's first ids cannot carry, for every playlist
 
     private let segmentCacheLimit = 12
@@ -59,13 +58,6 @@ final class LiveHlsFeed {
     func addRendition(id: String, sourceURL: URL) {
         lock.lock()
         sourceURLs[id] = sourceURL
-        lock.unlock()
-    }
-
-    /// Whether the master places an audio rendition in the video rendition's own playlist.
-    func setVideoCarriesAudio(_ carries: Bool) {
-        lock.lock()
-        videoCarriesAudio = carries
         lock.unlock()
     }
 
@@ -251,7 +243,7 @@ final class LiveHlsFeed {
         lock.lock()
         defer { lock.unlock() }
         if let made = layouts[id] { return made }
-        let made = TsLayout(dropsAudio: id == Self.videoId && !videoCarriesAudio)
+        let made = TsLayout()
         layouts[id] = made
         return made
     }

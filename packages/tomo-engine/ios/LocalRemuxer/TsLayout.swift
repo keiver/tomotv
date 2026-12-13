@@ -25,7 +25,6 @@ final class TsLayout {
 
     struct Program: Equatable {
         let mapPid: Int
-        let clockPid: Int
         let streams: [Stream]
     }
 
@@ -42,20 +41,13 @@ final class TsLayout {
     }
 
     private static let packetSize = 188
-    private static let noPid = 0x1FFF
 
-    private let dropsAudio: Bool
     private let lock = NSLock()
     private var reference: Program?
     private var referenceTables: [(pid: Int, section: [UInt8])] = []
     private var mapping: [Int: Int] = [:]
     private var leavesAsItCame = true
     private var tableCounters: [Int: UInt8] = [:]
-
-    /// `dropsAudio`: a video playlist whose audio comes from audio playlists alone leaves out audio packaged with the video.
-    init(dropsAudio: Bool) {
-        self.dropsAudio = dropsAudio
-    }
 
     /// `cannot`: the segment lists several programs, none of the first segment's streams, or one in another codec.
     func rewrite(_ bytes: [UInt8]) -> Outcome {
@@ -67,17 +59,14 @@ final class TsLayout {
         case .severalPrograms:
             return reference == nil ? .asItCame : .cannot
         case .program(let program, let association, let map):
-            let kept = dropsAudio ? program.streams.filter { $0.kind != .audio } : program.streams
             if reference == nil {
-                guard !kept.isEmpty else { return .asItCame }
-                let clockLeftOut = program.streams.contains { $0.pid == program.clockPid } && !kept.contains { $0.pid == program.clockPid }
-                let first = Program(mapPid: program.mapPid, clockPid: clockLeftOut ? Self.noPid : program.clockPid, streams: kept)
-                reference = first
-                referenceTables = [(0, association), (program.mapPid, kept == program.streams ? map : Self.programMap(first, like: map))]
+                guard !program.streams.isEmpty else { return .asItCame }
+                reference = program
+                referenceTables = [(0, association), (program.mapPid, map)]
             }
-            guard let reference, let mapped = Self.map(kept, onto: reference.streams), !mapped.isEmpty else { return .cannot }
+            guard let reference, let mapped = Self.map(program.streams, onto: reference.streams), !mapped.isEmpty else { return .cannot }
             mapping = mapped
-            leavesAsItCame = kept == program.streams && mapped.allSatisfy { $0.key == $0.value }
+            leavesAsItCame = mapped.allSatisfy { $0.key == $0.value }
         }
         guard reference != nil, !leavesAsItCame else { return .asItCame }
 
@@ -111,7 +100,6 @@ final class TsLayout {
         guard mapPids.count <= 1 else { return .severalPrograms }
         guard let mapPid = mapPids.first, let map = section(on: mapPid, in: bytes), map.count >= 16, map[0] == 0x02 else { return .none }
         let end = map.count - 4
-        let clock = Int(map[8] & 0x1F) << 8 | Int(map[9])
         var i = 12 + (Int(map[10] & 0x0F) << 8 | Int(map[11]))
         guard i <= end else { return .none }
         var streams: [Stream] = []
@@ -124,7 +112,7 @@ final class TsLayout {
             streams.append(Stream(kind: kind(streamType: streamType, descriptors: descriptors), streamType: streamType, pid: pid, descriptors: descriptors))
             i += 5 + length
         }
-        return .program(Program(mapPid: mapPid, clockPid: clock, streams: streams), association: association, map: map)
+        return .program(Program(mapPid: mapPid, streams: streams), association: association, map: map)
     }
 
     private static func kind(streamType: UInt8, descriptors: [UInt8]) -> Kind {
@@ -191,29 +179,6 @@ final class TsLayout {
             if collected.count >= needed { return collected }
         }
         return nil
-    }
-
-    /// `original` listing `program`'s streams alone.
-    private static func programMap(_ program: Program, like original: [UInt8]) -> [UInt8] {
-        let infoEnd = 12 + (Int(original[10] & 0x0F) << 8 | Int(original[11]))
-        var body = Array(original[0..<8])
-        body += [0xE0 | UInt8(program.clockPid >> 8), UInt8(program.clockPid & 0xFF)]
-        body += original[10..<infoEnd]
-        for stream in program.streams {
-            body += [stream.streamType, 0xE0 | UInt8(stream.pid >> 8), UInt8(stream.pid & 0xFF),
-                     0xF0 | UInt8(stream.descriptors.count >> 8), UInt8(stream.descriptors.count & 0xFF)]
-            body += stream.descriptors
-        }
-        let length = body.count - 3 + 4
-        body[1] = (original[1] & 0xF0) | UInt8(length >> 8)
-        body[2] = UInt8(length & 0xFF)
-        // CRC-32/MPEG-2 over the section.
-        var crc: UInt32 = 0xFFFF_FFFF
-        for byte in body {
-            crc ^= UInt32(byte) << 24
-            for _ in 0..<8 { crc = crc & 0x8000_0000 != 0 ? (crc << 1) ^ 0x04C1_1DB7 : crc << 1 }
-        }
-        return body + [UInt8(crc >> 24), UInt8((crc >> 16) & 0xFF), UInt8((crc >> 8) & 0xFF), UInt8(crc & 0xFF)]
     }
 
     private func appendSection(_ section: [UInt8], pid: Int, to out: inout [UInt8]) {

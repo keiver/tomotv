@@ -162,13 +162,4 @@ final class LiveMediaPlaylistTests: XCTestCase {
         XCTAssertEqual(rewritten.audio.map(\.id), ["la0"]) // the master's la0 and the feed's la0 are the same rendition
         XCTAssertEqual(rewritten.audio.first?.url.absoluteString, "https://pluto.example/audio.m3u8")
     }
-
-    func testTheMasterSaysWhetherTheVideoPlaylistCarriesAudio() {
-        let variant = "#EXT-X-STREAM-INF:BANDWIDTH=900000,AUDIO=\"audio\"\nhttps://host.example/v.m3u8\n"
-        let withUri = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"English\",URI=\"https://host.example/a.m3u8\"\n"
-        let withoutUri = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Main\"\n"
-        XCTAssertFalse(RemuxSession.loopbackMaster("#EXTM3U\n" + withUri + withUri + variant).videoCarriesAudio)
-        XCTAssertTrue(RemuxSession.loopbackMaster("#EXTM3U\n" + withoutUri + withUri + variant).videoCarriesAudio)
-        XCTAssertTrue(RemuxSession.loopbackMaster("#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nhttps://host.example/v.m3u8\n").videoCarriesAudio)
-    }
 }
