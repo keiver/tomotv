@@ -185,7 +185,7 @@ describe("the Jellyfin layout", () => {
   it("drops the launch claim once a card holds focus, and holds that card's row in place", async () => {
     mockSetup = { sections: ["smalllibrarytiles", "nextup", "latestmedia"], latestExcludes: [] };
     const tree = await render();
-    expect(tree.root.findByType(FlatList).props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(tree.root.findByType(FlatList).props.maintainVisibleContentPosition).toBeUndefined();
 
     act(() => rowNamed(tree, "latest").onItemFocus());
     expect(tree.root.findByType(FlatList).props.maintainVisibleContentPosition).toEqual({ minIndexForVisible: 2 });

@@ -264,8 +264,11 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
     );
   }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
 
-  // The row in hand keeps its place on screen when a row above it fills, empties or resizes.
-  const heldRow = useMemo(() => ({ minIndexForVisible: Math.max(0, keys.indexOf(focusedKey ?? "")) }), [keys, focusedKey]);
+  // Hold the focused row when a row above it resizes; no anchor at the top, which the launch scroll would capture.
+  const heldRow = useMemo(() => {
+    const index = keys.indexOf(focusedKey ?? "");
+    return index > 0 ? { minIndexForVisible: index } : undefined;
+  }, [keys, focusedKey]);
 
   // The shortest shelf decides the count, so the first commit fills the screen whatever shapes the rows hold.
   const shortestShelf = useShortestShelfHeight();
