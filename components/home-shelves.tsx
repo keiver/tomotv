@@ -264,10 +264,10 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
     );
   }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
 
-  // Hold the focused row when a row above it resizes; no anchor at the top, which the launch scroll would capture.
+  // Hold a focused lower row when a row above it resizes; anchor nothing at the top, which would freeze the launch scroll under the bar.
   const heldRow = useMemo(() => {
     const index = keys.indexOf(focusedKey ?? "");
-    return index > 0 ? { minIndexForVisible: index } : undefined;
+    return { minIndexForVisible: index > 0 ? index : keys.length };
   }, [keys, focusedKey]);
 
   // The shortest shelf decides the count, so the first commit fills the screen whatever shapes the rows hold.
