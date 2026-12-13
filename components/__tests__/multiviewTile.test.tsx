@@ -1,6 +1,6 @@
 /** A multiview tile. A spot: its live session, the channel's logo until that plays, a spinner while it is not playing. A strip card: its picture, else the logo. No name drawn; a focus ring that takes no space. */
 import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
 let mockFrame: { uri: string; cacheKey: string } | undefined;
@@ -12,6 +12,7 @@ jest.mock("@/services/itemArtwork", () => ({ posterSource: () => mockLogo }));
 jest.mock("@/services/i18n", () => ({ t: (key: string) => (key === "liveTv.timeLeft" ? "{time} left" : key === "common.durationMinutes" ? "{minutes}m" : key) }));
 jest.mock("expo-image", () => ({ Image: (props: object) => require("react").createElement("Image", props) }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: (props: object) => require("react").createElement("Ionicons", props) }));
+jest.mock("@/components/live-tv/multiview-preview-badge", () => ({ MultiviewPreviewBadge: (props: object) => require("react").createElement("MultiviewPreviewBadge", props) }));
 
 import { airingLine, MultiviewTile } from "@/components/live-tv/multiview-tile";
 
@@ -52,8 +53,21 @@ describe("MultiviewTile", () => {
     it("shows its picture and plays nothing: no player and no spinner", () => {
       const { tree, clip } = render();
       expect(clip).toBeUndefined();
-      expect(images(tree)).toEqual([mockFrame]);
+      expect(images(tree)).toEqual([mockFrame, LOGO]);
       expect(spinner(tree)).toHaveLength(0);
+    });
+
+    it("marks its picture with the channel logo top-right over a corner scrim and a freshness badge", () => {
+      const { tree } = render();
+      expect(tree.root.findAll((node) => node.type === View && node.props.testID === "multiview-tile-corner-logo")).toHaveLength(1);
+      expect(tree.root.findAllByType("MultiviewPreviewBadge" as never)).toHaveLength(1);
+    });
+
+    it("has no logo badge before its first picture", () => {
+      mockFrame = undefined;
+      const { tree } = render();
+      expect(tree.root.findAll((node) => node.type === View && node.props.testID === "multiview-tile-corner-logo")).toHaveLength(0);
+      expect(tree.root.findAllByType("MultiviewPreviewBadge" as never)).toHaveLength(0);
     });
 
     it("shows the channel's logo, never black, until a picture arrives", () => {
@@ -77,20 +91,21 @@ describe("MultiviewTile", () => {
       expect(images(tree)).toEqual([LOGO]);
       expect(logoCover(tree)).toHaveLength(1);
       expect(spinner(tree)).toHaveLength(0);
+      expect(tree.root.findAllByType("MultiviewPreviewBadge" as never)).toHaveLength(0);
     });
 
-    it("shows the logo and a spinner over its live session until that plays, then a spinner over the picture whenever it stops playing", () => {
+    it("shows the logo and a spinner until it first plays, then holds its picture through a rebuffer with no spinner", () => {
       const { tree, clip } = render({ spot: true, main: true, liveUrl: URL });
       expect(clip).toMatchObject({ uri: URL, live: true });
       expect(images(tree)).toEqual([LOGO]);
       expect(spinner(tree)).toHaveLength(1);
+      expect(tree.root.findByType(ActivityIndicator).props.color).toBe("#FFC312");
       act(() => clip!.onPlaying({ nativeEvent: { playing: true } }));
       expect(logoCover(tree)).toHaveLength(0);
       expect(spinner(tree)).toHaveLength(0);
+      // The live edge dips out of playing: the picture stays, no spinner returns over a channel that already played.
       act(() => tree.root.findAllByType("LiveClipView" as never)[0].props.onPlaying({ nativeEvent: { playing: false } }));
       expect(logoCover(tree)).toHaveLength(0);
-      expect(spinner(tree)).toHaveLength(1);
-      act(() => tree.root.findAllByType("LiveClipView" as never)[0].props.onPlaying({ nativeEvent: { playing: true } }));
       expect(spinner(tree)).toHaveLength(0);
     });
 

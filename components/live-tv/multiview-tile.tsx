@@ -1,3 +1,5 @@
+import { CardCornerScrim } from "@/components/card-corner-scrim";
+import { MultiviewPreviewBadge } from "@/components/live-tv/multiview-preview-badge";
 import { CARD_FOCUS, RAISED_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
@@ -102,12 +104,16 @@ function MultiviewTileComponent({
   );
   const playing = inPlayer ? inPlayer.playing : overlay ? true : uri !== null && playingUri === uri;
   const covered = spot && !overlay && (inPlayer ? !playing : uri === null || startedUri !== uri);
-  const waiting = !failed && !playing && (played || uri !== null || opening);
+  // This uri has played at least once: the spinner is for the opening, not for a session that already started.
+  const startedHere = uri !== null && startedUri === uri;
+  const waiting = !failed && !playing && !startedHere && (played || uri !== null || opening);
   const name = cleanLabel(channel.Name ?? "");
   const airing = airingLine(program, nowMs, name);
   // Touch screens have no focus: the spot with the sound wears the ring Apple TV gives the focused spot.
   const ringed = focused || (!IS_TV && main);
   const still = spot ? undefined : frame;
+  // A scroll-list card showing a sampled still: its channel logo and a freshness mark sit over the picture.
+  const preview = !!still && !overlay;
   const source = posterSource(channel, 300);
   const logo = source ? (
     <Image source={source} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
@@ -133,13 +139,28 @@ function MultiviewTileComponent({
       {uri !== null ? <LiveClipView uri={uri} live={!played && live} muted={!main || played} onFailed={handleFailed} onPlaying={handlePlaying} style={StyleSheet.absoluteFill} /> : null}
       {covered ? (
         <View style={styles.cover} pointerEvents="none" testID="multiview-tile-logo">
-          {logo}
+          <View style={[StyleSheet.absoluteFill, waiting && styles.dim]}>{logo}</View>
         </View>
       ) : null}
       {waiting ? (
-        <View style={covered ? styles.waitingUnderLogo : styles.waiting} pointerEvents="none" testID="multiview-tile-waiting">
-          <ActivityIndicator size={IS_TV ? "large" : "small"} color={COLORS.TEXT_BRIGHT} />
+        <View style={styles.waiting} pointerEvents="none" testID="multiview-tile-waiting">
+          <ActivityIndicator size={IS_TV ? 28 : 16} color={accent} />
         </View>
+      ) : null}
+      {preview ? (
+        <>
+          <View style={styles.previewBadge} pointerEvents="none">
+            <MultiviewPreviewBadge channelId={channel.Id} />
+          </View>
+          {source ? (
+            <>
+              <CardCornerScrim corner="right" />
+              <View style={styles.cornerLogo} pointerEvents="none" testID="multiview-tile-corner-logo">
+                <Image source={source} style={styles.cornerLogoImage} contentFit="contain" cachePolicy="memory-disk" />
+              </View>
+            </>
+          ) : null}
+        </>
       ) : null}
       {overlay ? overlay.actions : null}
       {failed && !live ? (
@@ -191,14 +212,25 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  waitingUnderLogo: {
+  // Dimmed under the opening spinner.
+  dim: {
+    opacity: 0.4,
+  },
+  previewBadge: {
     position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    height: "35%",
-    alignItems: "center",
-    justifyContent: "center",
+    top: IS_TV ? 10 : 6,
+    left: IS_TV ? 10 : 6,
+  },
+  cornerLogo: {
+    position: "absolute",
+    top: IS_TV ? 10 : 6,
+    right: IS_TV ? 10 : 6,
+    width: IS_TV ? 56 : 32,
+    height: IS_TV ? 30 : 18,
+  },
+  cornerLogoImage: {
+    width: "100%",
+    height: "100%",
   },
   logo: {
     position: "absolute",
