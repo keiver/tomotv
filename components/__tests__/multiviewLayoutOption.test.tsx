@@ -109,7 +109,7 @@ describe("MultiviewLayoutOption", () => {
     expect((spots[1].left as number) + (spots[1].width as number)).toBeCloseTo(screen.width, 5);
   });
 
-  it("on Apple TV marks the spot with the sound with its speaker and the current layout with a checkmark, with no ring", () => {
+  it("on Apple TV marks the current layout with a checkmark, with no ring and no speaker on any spot", () => {
     jest.isolateModules(() => {
       const RN = require("react-native");
       jest.spyOn(RN.Platform, "isTV", "get").mockReturnValue(true);
@@ -129,7 +129,7 @@ describe("MultiviewLayoutOption", () => {
       ).toHaveLength(0);
       const spots = tree.root.findAll((node: TestRenderer.ReactTestInstance) => node.props.testID === "multiview-layout-spot" && typeof node.type === "string");
       expect(spots).toHaveLength(4);
-      expect(tree.root.findAll((node: TestRenderer.ReactTestInstance) => node.props.testID === "multiview-layout-sound" && (node.type as unknown) === "Ionicons")).toHaveLength(1);
+      expect(tree.root.findAll((node: TestRenderer.ReactTestInstance) => node.props.testID === "multiview-layout-sound")).toHaveLength(0);
     });
   });
 
