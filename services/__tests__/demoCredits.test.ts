@@ -1,5 +1,5 @@
 import bundledJson from "@/constants/demo-credits.json";
-import { BUNDLED_DEMO_CREDITS, creditLibraries, DEMO_CREDITS_URL, distinctLicences, fetchDemoCredits, licenceShortName, newerManifest, parseDemoCredits, type DemoCredit } from "../demoCredits";
+import { BUNDLED_DEMO_CREDITS, creditLibraries, DEMO_CREDITS_URL, distinctLicenses, fetchDemoCredits, licenseShortName, newerManifest, parseDemoCredits, type DemoCredit } from "../demoCredits";
 
 const mockFetchWithTimeout = jest.fn();
 jest.mock("@/services/jellyfin/http", () => ({ fetchWithTimeout: (...args: unknown[]) => mockFetchWithTimeout(...args) }));
@@ -10,8 +10,8 @@ const credit = (library: string, title: string, more: Partial<DemoCredit> = {}):
   title,
   by: "Someone",
   year: 2000,
-  licence: "CC0",
-  licenceUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
+  license: "CC0",
+  licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
   source: `https://example.org/${title}`,
   image: `https://example.org/${title}.jpg`,
   ...more,
@@ -27,12 +27,18 @@ describe("parseDemoCredits", () => {
     expect(parsed?.items.map((item) => item.image)).toEqual(["https://example.org/A clip.jpg", null, null]);
   });
 
-  it("rejects a manifest missing a field, a licence, the generated stamp or with an empty image", () => {
+  it("rejects a manifest missing a field, a license, the generated stamp or with an empty image", () => {
     expect(parseDemoCredits(null)).toBeNull();
     expect(parseDemoCredits({ items: [credit("Space", "A clip")] })).toBeNull();
-    expect(parseDemoCredits({ generated: "now", items: [credit("Space", "A clip", { licence: "" })] })).toBeNull();
+    expect(parseDemoCredits({ generated: "now", items: [credit("Space", "A clip", { license: "" })] })).toBeNull();
     expect(parseDemoCredits({ generated: "now", items: [credit("Space", "A clip", { image: "" })] })).toBeNull();
     expect(parseDemoCredits({ generated: "now", items: [{ title: "No source" }] })).toBeNull();
+  });
+
+  it("reads a manifest that spells the license fields licence and licenceUrl", () => {
+    const { license, licenseUrl, ...rest } = credit("Space", "A clip");
+    const parsed = parseDemoCredits({ generated: "now", items: [{ ...rest, licence: license, licenceUrl: licenseUrl }] });
+    expect(parsed?.items).toEqual([credit("Space", "A clip")]);
   });
 });
 
@@ -57,20 +63,20 @@ describe("creditLibraries", () => {
   });
 });
 
-describe("licenceShortName", () => {
-  it("keeps the licence's first clause and drops a trailing 'text'", () => {
-    expect(licenceShortName("CC BY 4.0")).toBe("CC BY 4.0");
-    expect(licenceShortName("Public domain")).toBe("Public domain");
-    expect(licenceShortName("CC0 1.0, public domain dedication")).toBe("CC0 1.0");
-    expect(licenceShortName("Public domain text; this edition by Standard Ebooks released under CC0")).toBe("Public domain");
+describe("licenseShortName", () => {
+  it("keeps the license's first clause and drops a trailing 'text'", () => {
+    expect(licenseShortName("CC BY 4.0")).toBe("CC BY 4.0");
+    expect(licenseShortName("Public domain")).toBe("Public domain");
+    expect(licenseShortName("CC0 1.0, public domain dedication")).toBe("CC0 1.0");
+    expect(licenseShortName("Public domain text; this edition by Standard Ebooks released under CC0")).toBe("Public domain");
   });
 });
 
-describe("distinctLicences", () => {
-  it("names each licence once with its page, in first-seen order", () => {
-    const nasa = { licence: "Public domain", licenceUrl: "https://nasa.example/licence" };
-    const cc = { licence: "CC BY 4.0", licenceUrl: "https://creativecommons.org/licenses/by/4.0/" };
-    expect(distinctLicences([credit("Photos", "Earthrise", nasa), credit("Photos", "Carina", cc), credit("Space", "Pillars", nasa)])).toEqual([nasa, cc]);
+describe("distinctLicenses", () => {
+  it("names each license once with its page, in first-seen order", () => {
+    const nasa = { license: "Public domain", licenseUrl: "https://nasa.example/license" };
+    const cc = { license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" };
+    expect(distinctLicenses([credit("Photos", "Earthrise", nasa), credit("Photos", "Carina", cc), credit("Space", "Pillars", nasa)])).toEqual([nasa, cc]);
   });
 });
 
@@ -99,6 +105,6 @@ describe("the bundled manifest", () => {
   it("has the full shape, keeps every item and lists every demo library", () => {
     expect(BUNDLED_DEMO_CREDITS.items).toHaveLength(bundledJson.items.length);
     expect(BUNDLED_DEMO_CREDITS.items.length).toBeGreaterThan(0);
-    expect(creditLibraries(BUNDLED_DEMO_CREDITS.items).map((group) => group.library)).toEqual(["Space", "Music", "Books", "Photos", "Shows", "Live TV"]);
+    expect(creditLibraries(BUNDLED_DEMO_CREDITS.items).map((group) => group.library)).toEqual(["Space", "Music", "Books", "Photos", "Shows", "Live TV", "Films"]);
   });
 });

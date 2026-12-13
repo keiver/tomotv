@@ -8,7 +8,7 @@ import { t } from "@/services/i18n";
 /**
  * AboutSection: the app's two reference destinations. `app/licenses.tsx` carries the license
  * texts and the LGPL source offer for FFmpeg and GNU FriBidi (constants/licenses.ts); this row
- * is its only entry point. `app/demo-credits.tsx` carries the licence and source of every item
+ * is its only entry point. `app/demo-credits.tsx` carries the license and source of every item
  * on the demo server, on every server, so the credits stay reachable after the viewer leaves
  * the demo. The build's version heads the Licenses page and the Diagnostics log, rather than
  * sitting on a row here that nobody came to this screen to read.

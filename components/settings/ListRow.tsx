@@ -54,7 +54,7 @@ interface ListRowProps {
   trailingIcon?: IoniconName | LeadingMark;
   /** A second press target before the trailing mark, a glyph or a short thin-lettered word. Phone and iPad only: on tvOS it would be a focusable of its own. */
   trailingAction?: ({ icon: IoniconName; text?: undefined } | { text: string; icon?: undefined }) & { label: string; hint?: string; onPress: () => void };
-  /** A short thin-lettered word before the trailing mark that only states something (a licence name on tvOS). Ignored when trailingAction is set. */
+  /** A short thin-lettered word before the trailing mark that only states something (a license name on tvOS). Ignored when trailingAction is set. */
   trailingText?: string;
   /** A folder member: stepped in from the rows around it (Downloads). */
   nested?: boolean;

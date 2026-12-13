@@ -11,16 +11,16 @@ const credit = (library: string, title: string, more: Partial<DemoCredit> = {}):
   title,
   by: "NASA",
   year: 2016,
-  licence: "Public domain",
-  licenceUrl: "https://nasa.example/licence",
+  license: "Public domain",
+  licenseUrl: "https://nasa.example/license",
   source: `https://example.org/${title}`,
   image: `https://example.org/${title}.jpg`,
   ...more,
 });
 const mockItems = [
   credit("Space", "Aurora"),
-  credit("Space", "Carina", { by: "ESA", licence: "CC BY 4.0", licenceUrl: "https://creativecommons.org/licenses/by/4.0/" }),
-  credit("Live TV", "Sintel", { by: "Blender Foundation", licence: "CC BY 3.0", licenceUrl: "https://creativecommons.org/licenses/by/3.0/", image: null }),
+  credit("Space", "Carina", { by: "ESA", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" }),
+  credit("Live TV", "Sintel", { by: "Blender Foundation", license: "CC BY 3.0", licenseUrl: "https://creativecommons.org/licenses/by/3.0/", image: null }),
 ];
 
 jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 0 }));
@@ -48,7 +48,7 @@ describe("the Demo credits screen", () => {
   const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   beforeEach(() => openURL.mockClear());
 
-  it("lists one row per item under its library heading in one card: the maker below the title, the licence's short name at the edge, no trailing glyph, no licence rows off TV", () => {
+  it("lists one row per item under its library heading in one card: the maker below the title, the license's short name at the edge, no trailing glyph, no license rows off TV", () => {
     const tree = render();
     const headers = tree.root.findAllByType(Text).map((text) => text.props.children);
     expect(headers).toEqual(expect.arrayContaining(["Space", "Live TV"]));
@@ -76,7 +76,7 @@ describe("the Demo credits screen", () => {
     act(() => tree.unmount());
   });
 
-  it("opens the source page from the row and the licence page from the licence name at its edge", () => {
+  it("opens the source page from the row and the license page from the license name at its edge", () => {
     const tree = render();
     const rows = tree.root.findAllByType(ListRow);
     act(() => rows[1].props.onPress());

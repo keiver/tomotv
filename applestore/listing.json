@@ -14,7 +14,7 @@
     "1. Open the app and choose Demo on the \"Who's watching?\" screen. It signs in to this same server with the public demo account, nothing to type.",
     "2. Or choose Add Account, enter tomotv.cubita.studio, then sign in with the credentials above.",
     "",
-    "All media on this server is free and openly licensed, and is there for demo purposes only. Every item is credited with its maker, licence and source at https://tomotv.cubita.studio/credits.json, and the same list is in the app's Credits screen.",
+    "All media on this server is free and openly licensed, and is there for demo purposes only. Every item is credited with its maker, license and source at https://tomotv.cubita.studio/credits.json, and the same list is in the app's Credits screen.",
     "",
     "Tomo TV is an independent app and is not affiliated with the Jellyfin project.",
     "",
@@ -64,7 +64,7 @@
         "",
         "No analytics, no tracking, no ads, no account with us. Your credentials stay in the device Keychain. Your library streams straight from your server to your device.",
         "",
-        "Apart from an optional demo library of openly licensed media, each item crediting its source and licence, Tomo TV provides no content of its own. It plays what your Jellyfin server and the sources you add provide, and you are responsible for having the right to access them.",
+        "Apart from an optional demo library of openly licensed media, each item crediting its source and license, Tomo TV provides no content of its own. It plays what your Jellyfin server and the sources you add provide, and you are responsible for having the right to access them.",
         "",
         "Tomo TV is a free, open-source, independent client for Jellyfin and is not affiliated with or endorsed by the Jellyfin project. Jellyfin is a trademark of its respective owner."
       ]
