@@ -1,4 +1,4 @@
-/** A multiview tile. A spot: its live session, the channel's logo until that plays, a spinner while it is not playing. A strip card: its picture, else the logo. No name drawn; a focus ring that takes no space. */
+/** A multiview tile. A spot: its live session, the channel's logo until that plays. A strip card: its picture, else the logo. The focused spot and the sound spot wear a glass title pill; a focus ring that takes no space. */
 import React from "react";
 import { ActivityIndicator, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
@@ -12,7 +12,7 @@ jest.mock("@/services/itemArtwork", () => ({ posterSource: () => mockLogo }));
 jest.mock("@/services/i18n", () => ({ t: (key: string) => (key === "liveTv.timeLeft" ? "{time} left" : key === "common.durationMinutes" ? "{minutes}m" : key) }));
 jest.mock("expo-image", () => ({ Image: (props: object) => require("react").createElement("Image", props) }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: (props: object) => require("react").createElement("Ionicons", props) }));
-jest.mock("@/components/live-tv/multiview-preview-badge", () => ({ MultiviewPreviewBadge: (props: object) => require("react").createElement("MultiviewPreviewBadge", props) }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessCaption: (props: object) => require("react").createElement("MultiviewFreshnessCaption", props) }));
 
 import { airingLine, MultiviewTile } from "@/components/live-tv/multiview-tile";
 
@@ -39,8 +39,14 @@ const logoCover = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((n
 const spinner = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((node) => node.type === View && node.props.testID === "multiview-tile-waiting");
 
 beforeEach(() => {
+  jest.useFakeTimers();
   mockFrame = { uri: "file:///pool/c1/live-1-3.jpg", cacheKey: "live-c1-1-3" };
   mockLogo = LOGO;
+});
+
+afterEach(() => {
+  jest.clearAllTimers();
+  jest.useRealTimers();
 });
 
 describe("MultiviewTile", () => {
@@ -57,17 +63,29 @@ describe("MultiviewTile", () => {
       expect(spinner(tree)).toHaveLength(0);
     });
 
-    it("marks its picture with the channel logo top-right over a corner scrim and a freshness badge", () => {
+    it("marks its picture with the channel logo top-right over a corner scrim", () => {
       const { tree } = render();
       expect(tree.root.findAll((node) => node.type === View && node.props.testID === "multiview-tile-corner-logo")).toHaveLength(1);
-      expect(tree.root.findAllByType("MultiviewPreviewBadge" as never)).toHaveLength(1);
     });
 
-    it("has no logo badge before its first picture", () => {
+    it("names the channel and its freshness in the pill only once focused", () => {
+      const { tree } = render();
+      const caption = () => tree.root.findAllByType("MultiviewFreshnessCaption" as never);
+      expect(caption()).toHaveLength(0);
+      act(() => tree.root.findByType(TouchableOpacity).props.onFocus());
+      expect(caption()).toHaveLength(1);
+      expect(
+        tree.root
+          .findAllByType(Text)
+          .map((node) => node.props.children)
+          .filter((child) => typeof child === "string"),
+      ).toEqual(["Channel One"]);
+    });
+
+    it("shows no corner logo before its first picture", () => {
       mockFrame = undefined;
       const { tree } = render();
       expect(tree.root.findAll((node) => node.type === View && node.props.testID === "multiview-tile-corner-logo")).toHaveLength(0);
-      expect(tree.root.findAllByType("MultiviewPreviewBadge" as never)).toHaveLength(0);
     });
 
     it("shows the channel's logo, never black, until a picture arrives", () => {
@@ -91,7 +109,6 @@ describe("MultiviewTile", () => {
       expect(images(tree)).toEqual([LOGO]);
       expect(logoCover(tree)).toHaveLength(1);
       expect(spinner(tree)).toHaveLength(0);
-      expect(tree.root.findAllByType("MultiviewPreviewBadge" as never)).toHaveLength(0);
     });
 
     it("shows the logo and a spinner until it first plays, then holds its picture through a rebuffer with no spinner", () => {
@@ -137,16 +154,39 @@ describe("MultiviewTile", () => {
     });
   });
 
-  it("draws no name, glass or hint, and keeps the channel and programme in its accessibility label", () => {
+  it("shows a glass title pill on the focused spot: channel, programme and time left, one name when they match", () => {
+    const names = (tree: TestRenderer.ReactTestRenderer) =>
+      tree.root
+        .findAllByType(Text)
+        .map((node) => node.props.children)
+        .filter((child) => typeof child === "string");
     expect(airingLine(program, NOW)).toBe("Evening News · 45m left");
     expect(airingLine(program, Date.parse("2026-11-05T21:00:00Z"))).toBeNull();
     expect(airingLine({ ...program, Name: "channel one" }, NOW, "Channel One")).toBe("45m left");
-    for (const props of [{}, { spot: true }, { spot: true, main: true, liveUrl: URL }]) {
-      const { tree } = render({ program, ...props });
-      act(() => tree.root.findByType(TouchableOpacity).props.onFocus());
-      expect(tree.root.findAllByType(Text)).toHaveLength(0);
-      expect(tree.root.findByType(TouchableOpacity).props.accessibilityLabel).toBe("Channel One, Evening News · 45m left");
-    }
+    // A satellite spot draws the pill only once it is focused.
+    const spot = render({ spot: true, liveUrl: URL, program });
+    expect(names(spot.tree)).toHaveLength(0);
+    act(() => spot.tree.root.findByType(TouchableOpacity).props.onFocus());
+    expect(names(spot.tree)).toEqual(["Channel One · Evening News · 45m left"]);
+    expect(spot.tree.root.findByType(TouchableOpacity).props.accessibilityLabel).toBe("Channel One, Evening News · 45m left");
+    // The programme shares the channel's name: one name on the pill.
+    const same = render({ spot: true, liveUrl: URL, program: { ...program, Name: "Channel One" } });
+    act(() => same.tree.root.findByType(TouchableOpacity).props.onFocus());
+    expect(names(same.tree)).toEqual(["Channel One · 45m left"]);
+    // A focused strip card names the channel alone, with the freshness as the pill's caption.
+    const strip = render({ program });
+    act(() => strip.tree.root.findByType(TouchableOpacity).props.onFocus());
+    expect(names(strip.tree)).toEqual(["Channel One"]);
+    expect(strip.tree.root.findAllByType("MultiviewFreshnessCaption" as never)).toHaveLength(1);
+  });
+
+  it("fades the focused title pill out a short while after it takes focus", () => {
+    const { tree } = render({ spot: true, liveUrl: URL, program });
+    const named = () => tree.root.findAllByType(Text).some((node) => node.props.children === "Channel One · Evening News · 45m left");
+    act(() => tree.root.findByType(TouchableOpacity).props.onFocus());
+    expect(named()).toBe(true);
+    act(() => jest.advanceTimersByTime(2500));
+    expect(named()).toBe(false);
   });
 
   it("takes no border space, so its picture meets the line, and draws focus as a ring over the picture", () => {

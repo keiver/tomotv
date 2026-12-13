@@ -1,5 +1,8 @@
 import { CardCornerScrim } from "@/components/card-corner-scrim";
-import { MultiviewPreviewBadge } from "@/components/live-tv/multiview-preview-badge";
+import { GlassSurface } from "@/components/glass-surface";
+import { MultiviewFreshnessCaption } from "@/components/live-tv/multiview-freshness";
+import { INFO_PILL_RADIUS, pageViewerStyles } from "@/components/page-viewer";
+import { READER_CHROME_TINT } from "@/components/remote-hint-pill";
 import { CARD_FOCUS, RAISED_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
@@ -17,6 +20,10 @@ import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeSyntheticEvent } from "react-native";
 
 const IS_TV = Platform.isTV;
+/** The title pill's distance from the spot's top and left edges. */
+const TITLE_INSET = 12;
+/** The focused tile's title pill fades out this long after it takes focus. */
+const TITLE_MS = 2500;
 
 interface MultiviewTileProps {
   channel: JellyfinItem;
@@ -43,7 +50,7 @@ interface MultiviewTileProps {
   overlay?: { actions: React.ReactNode };
   /** The tile's live session is on its way: a spinner until it arrives. */
   opening?: boolean;
-  /** A layout spot: the channel's logo until its live session first plays, a spinner whenever that session is not playing; never a still. */
+  /** A layout spot: the channel's logo until its live session first plays; never a still. */
   spot?: boolean;
   /** Apple TV: the spot takes focus each time this changes to a number above 0. */
   focusToken?: number;
@@ -82,6 +89,17 @@ function MultiviewTileComponent({
   const { accent } = useCardPalette();
   const frame = useLiveFrame(channel.Id);
   const [focused, setFocused] = useState(false);
+  // The title pill shows when the spot takes focus and fades out TITLE_MS later.
+  const [titleShown, setTitleShown] = useState(false);
+  const hideTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const handleFocus = useCallback(() => {
+    setFocused(true);
+    setTitleShown(true);
+    if (hideTimer.current) clearTimeout(hideTimer.current);
+    hideTimer.current = setTimeout(() => setTitleShown(false), TITLE_MS);
+  }, []);
+  const handleBlur = useCallback(() => setFocused(false), []);
+  useEffect(() => () => clearTimeout(hideTimer.current), []);
   const touchable = useRef<React.ComponentRef<typeof TouchableOpacity>>(null);
   useEffect(() => {
     if (focusToken > 0) (touchable.current as unknown as { requestTVFocus?: () => void } | null)?.requestTVFocus?.();
@@ -111,9 +129,14 @@ function MultiviewTileComponent({
   const airing = airingLine(program, nowMs, name);
   // Touch screens have no focus: the spot with the sound wears the ring Apple TV gives the focused spot.
   const ringed = focused || (!IS_TV && main);
+  const titleColor = main ? accent : COLORS.TEXT_PRIMARY;
   const still = spot ? undefined : frame;
-  // A scroll-list card showing a sampled still: its channel logo and a freshness mark sit over the picture.
+  // A scroll-list card showing a sampled still: its channel logo sits over the picture, its freshness in the focus pill.
   const preview = !!still && !overlay;
+  // The sound spot keeps its label on touch, where there is no focus to time; focus times it everywhere else.
+  const titlePill = ringed && (titleShown || (!IS_TV && main));
+  // A strip card names the channel alone; a spot carries its programme and the time left on the same line.
+  const titleText = preview ? name : [name, airing].filter(Boolean).join(" · ");
   const source = posterSource(channel, 300);
   const logo = source ? (
     <Image source={source} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
@@ -127,8 +150,8 @@ function MultiviewTileComponent({
       ref={touchable}
       onPress={handlePress}
       onLongPress={onLongPress ? handleLongPress : undefined}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
+      onFocus={handleFocus}
+      onBlur={handleBlur}
       activeOpacity={0.95}
       hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
@@ -139,27 +162,15 @@ function MultiviewTileComponent({
       {uri !== null ? <LiveClipView uri={uri} live={!played && live} muted={!main || played} onFailed={handleFailed} onPlaying={handlePlaying} style={StyleSheet.absoluteFill} /> : null}
       {covered ? (
         <View style={styles.cover} pointerEvents="none" testID="multiview-tile-logo">
-          <View style={[StyleSheet.absoluteFill, waiting && styles.dim]}>{logo}</View>
+          {logo}
         </View>
       ) : null}
-      {waiting ? (
-        <View style={styles.waiting} pointerEvents="none" testID="multiview-tile-waiting">
-          <ActivityIndicator size={IS_TV ? 28 : 16} color={accent} />
-        </View>
-      ) : null}
-      {preview ? (
+      {preview && source ? (
         <>
-          <View style={styles.previewBadge} pointerEvents="none">
-            <MultiviewPreviewBadge channelId={channel.Id} />
+          <CardCornerScrim corner="right" />
+          <View style={styles.cornerLogo} pointerEvents="none" testID="multiview-tile-corner-logo">
+            <Image source={source} style={styles.cornerLogoImage} contentFit="contain" cachePolicy="memory-disk" />
           </View>
-          {source ? (
-            <>
-              <CardCornerScrim corner="right" />
-              <View style={styles.cornerLogo} pointerEvents="none" testID="multiview-tile-corner-logo">
-                <Image source={source} style={styles.cornerLogoImage} contentFit="contain" cachePolicy="memory-disk" />
-              </View>
-            </>
-          ) : null}
         </>
       ) : null}
       {overlay ? overlay.actions : null}
@@ -175,6 +186,21 @@ function MultiviewTileComponent({
       ) : null}
       <View style={[styles.edge, ringed && styles.edgeFocused]} pointerEvents="none" />
       {ringed ? <View style={[styles.focusRing, { borderColor: accent }]} pointerEvents="none" /> : null}
+      {titlePill ? (
+        <GlassSurface style={[pageViewerStyles.infoPill, styles.title, { maxWidth: rect.width - 2 * TITLE_INSET }]} radius={INFO_PILL_RADIUS} tintColor={READER_CHROME_TINT} pointerEvents="none">
+          {waiting ? (
+            <View style={styles.loading} testID="multiview-tile-waiting">
+              <ActivityIndicator size="small" color={titleColor} style={styles.spinner} />
+            </View>
+          ) : null}
+          <View style={styles.titleLines}>
+            <Text style={[styles.name, { color: titleColor }]} numberOfLines={1}>
+              {titleText}
+            </Text>
+            {preview ? <MultiviewFreshnessCaption channelId={channel.Id} /> : null}
+          </View>
+        </GlassSurface>
+      ) : null}
     </TouchableOpacity>
   );
 }
@@ -207,19 +233,29 @@ const styles = StyleSheet.create({
     ...StyleSheet.absoluteFill,
     backgroundColor: COLORS.MEDIA_BACKGROUND,
   },
-  waiting: {
-    ...StyleSheet.absoluteFill,
+  title: {
+    top: TITLE_INSET,
+    left: TITLE_INSET,
+    bottom: "auto",
+    alignSelf: "flex-start",
+  },
+  titleLines: {
+    flexShrink: 1,
+  },
+  name: {
+    flexShrink: 1,
+    fontSize: IS_TV ? 18 : 12,
+    color: COLORS.TEXT_PRIMARY,
+  },
+  // The spinner's slot at the head of the title, sized to the text.
+  loading: {
+    width: IS_TV ? 22 : 12,
+    height: IS_TV ? 22 : 12,
     alignItems: "center",
     justifyContent: "center",
   },
-  // Dimmed under the opening spinner.
-  dim: {
-    opacity: 0.4,
-  },
-  previewBadge: {
-    position: "absolute",
-    top: IS_TV ? 10 : 6,
-    left: IS_TV ? 10 : 6,
+  spinner: {
+    transform: [{ scale: IS_TV ? 0.5 : 0.7 }],
   },
   cornerLogo: {
     position: "absolute",
