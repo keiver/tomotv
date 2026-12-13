@@ -232,15 +232,21 @@ describe("InfoActionRow toggles and actions", () => {
     expect(borders).toEqual([0, BUTTON_BORDER_WIDTH, BUTTON_BORDER_WIDTH]);
   });
 
-  it("puts extra space before the first action only when toggles come before it", async () => {
+  it("drops the actions to their own row below the toggles with vertical space and no left margin, and keeps an actions-only set on one row", async () => {
     const { StyleSheet } = jest.requireActual("react-native");
     const extras = [{ key: "subtitles", icon: "text-outline" as const, label: "info.findSubtitles", onPress: jest.fn() }];
     const leftMargins = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType(FocusableButton).map((node) => StyleSheet.flatten(node.parent!.props.style).marginLeft ?? 0);
+    const rowTop = (renderer: TestRenderer.ReactTestRenderer, label: string) => {
+      const button = renderer.root.findAllByType(FocusableButton).find((node) => (node.props as CircleProps).accessibilityLabel === label)!;
+      // Each react-native View is a composite wrapping a host view, so the row sits three parents up from the circle.
+      return StyleSheet.flatten(button.parent!.parent!.parent!.props.style).marginTop ?? 0;
+    };
     const mixed = await mountRow({ onToggleFavorite: jest.fn(async () => true), onToggleDownload: jest.fn(async () => true), downloadState: "none", extras });
-    const [toggle, firstAction, secondAction] = leftMargins(mixed);
-    expect(toggle).toBe(0);
-    expect(firstAction).toBeGreaterThan(0);
-    expect(secondAction).toBe(0);
+    // The toggle row sits flush; the action row is pushed down below it, and no circle carries a left margin.
+    expect(rowTop(mixed, "info.addFavorite")).toBe(0);
+    expect(rowTop(mixed, "info.download")).toBeGreaterThan(0);
+    expect(leftMargins(mixed)).toEqual([0, 0, 0]);
+    // Actions with no toggles before them stay on a single row.
     expect(leftMargins(await mountRow({ extras }))).toEqual([0]);
   });
 

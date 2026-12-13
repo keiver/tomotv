@@ -18,8 +18,10 @@ const LABEL_GAP = 8;
 /** The widest a slot grows when the row has room to spare; its label widens with it. */
 const MAX_SLOT = IS_TV ? 140 : 84;
 const REST_FILL = withAlpha(COLORS.TEXT_PRIMARY, 0.14);
-/** Extra space between the toggles and the actions after them. */
+/** Extra space between the toggles and the actions after them, when they share one row (tvOS). */
 const GROUP_GAP = IS_TV ? 40 : 14;
+/** Vertical space between the toggle row and the action row when touch drops the actions to their own line. */
+const ROW_GAP = 22;
 /** The smallest circle the phone row narrows to; past it the row wraps. */
 const MIN_CIRCLE = 56;
 /** How long an action report holds the caption before focus takes it back. */
@@ -227,82 +229,100 @@ export function InfoActionRow({
   const count = toggles.length + (onStopRecording || stopSpent ? 1 : 0) + (onToggleDownload && downloadState ? 1 : 0) + extras.length;
   const firstAction: ActionKey | undefined =
     toggles.length === 0 ? undefined : onStopRecording || stopSpent ? "stop" : onToggleDownload && downloadState ? "download" : extras[0] && `extra:${extras[0].key}`;
-  const gap = firstAction ? GROUP_GAP : 0;
-  const fitted = fittedSlot(rowWidth - gap, count);
+  const actionCount = count - toggles.length;
+  // On touch the actions drop to their own line under the toggles, with ROW_GAP between; tvOS keeps the whole set on one row.
+  const splitRows = !IS_TV && toggles.length > 0 && actionCount > 0;
+  const gap = IS_TV && firstAction ? GROUP_GAP : 0;
+  const fitted = IS_TV ? fittedSlot(rowWidth - gap, count) : fittedSlot(rowWidth, Math.max(toggles.length, actionCount) || 1);
   const slotStyle = [styles.slot, { width: fitted.slot }];
   const actionSlot = (key: ActionKey) => (key === firstAction ? [...slotStyle, { marginLeft: gap }] : slotStyle);
   const circleStyle = { ...styles.circle, width: fitted.circle, height: fitted.circle, minHeight: fitted.circle };
 
+  const toggleGroup = toggles.map((toggle) => (
+    <View key={toggle.key} style={slotStyle}>
+      <FocusableButton
+        variant="secondary"
+        style={circleFor(toggle.key)}
+        icon={symbol(toggle.key, toggle.selected ? toggle.icon : toggle.offIcon)}
+        accessibilityLabel={toggle.label}
+        accessibilityState={{ selected: toggle.selected }}
+        onFocus={() => setFocused(toggle.key)}
+        onBlur={() => blur(toggle.key)}
+        onPress={press(toggle.run, toggle.done)}
+      />
+      {labelFor(toggle.key, toggle.label)}
+    </View>
+  ));
+
+  const actionGroup = (
+    <>
+      {(!!onStopRecording || stopSpent) && (
+        // Always lit and red: one irreversible press, never a toggle. A bare glyph, since the
+        // button is the circle (see the download arrow).
+        <View style={actionSlot("stop")}>
+          <FocusableButton
+            variant="secondary"
+            style={actionFor("stop", true)}
+            icon={glyph("stop", "stop", COLORS.DESTRUCTIVE, true)}
+            accessibilityLabel={t("liveTv.stopRecording")}
+            accessibilityState={{ disabled: stopSpent }}
+            onFocus={() => setFocused("stop")}
+            onBlur={() => blur("stop")}
+            onPress={onStopRecording ? press(onStopRecording, t("liveTv.recordingStopped")) : undefined}
+          />
+          {labelFor("stop", t("liveTv.stopRecording"))}
+        </View>
+      )}
+      {!!onToggleDownload && !!downloadState && (
+        // Always lit: this is an action, not a toggle. Every state it renders in is a press
+        // worth making, "none" most of all. Failure takes the ink; the label carries state.
+        <View style={actionSlot("download")}>
+          <FocusableButton
+            variant="secondary"
+            style={actionFor("download", downloadState === "failed")}
+            icon={glyph("download", "arrow-down", downloadState === "failed" ? COLORS.DESTRUCTIVE : accent, downloadState === "failed")}
+            accessibilityLabel={download.label}
+            accessibilityState={{ selected: downloadState === "ready" }}
+            onFocus={() => setFocused("download")}
+            onBlur={() => blur("download")}
+            onPress={press(onToggleDownload, download.done)}
+          />
+          {labelFor("download", download.label)}
+        </View>
+      )}
+      {extras.map((extra) => {
+        const key = `extra:${extra.key}` as const;
+        return (
+          <View key={extra.key} style={actionSlot(key)}>
+            <FocusableButton
+              variant="secondary"
+              style={actionFor(key, extra.destructive)}
+              icon={extra.symbol !== undefined ? symbol(key, extra.symbol) : glyph(key, extra.icon, extra.destructive ? COLORS.DESTRUCTIVE : accent, extra.destructive)}
+              accessibilityLabel={extra.label}
+              onFocus={() => setFocused(key)}
+              onBlur={() => blur(key)}
+              onPress={extra.onPress}
+            />
+            {labelFor(key, extra.label)}
+          </View>
+        );
+      })}
+    </>
+  );
+
   return (
     <View style={styles.wrap} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
-      <View style={styles.row}>
-        {toggles.map((toggle) => (
-          <View key={toggle.key} style={slotStyle}>
-            <FocusableButton
-              variant="secondary"
-              style={circleFor(toggle.key)}
-              icon={symbol(toggle.key, toggle.selected ? toggle.icon : toggle.offIcon)}
-              accessibilityLabel={toggle.label}
-              accessibilityState={{ selected: toggle.selected }}
-              onFocus={() => setFocused(toggle.key)}
-              onBlur={() => blur(toggle.key)}
-              onPress={press(toggle.run, toggle.done)}
-            />
-            {labelFor(toggle.key, toggle.label)}
-          </View>
-        ))}
-        {(!!onStopRecording || stopSpent) && (
-          // Always lit and red: one irreversible press, never a toggle. A bare glyph, since the
-          // button is the circle (see the download arrow).
-          <View style={actionSlot("stop")}>
-            <FocusableButton
-              variant="secondary"
-              style={actionFor("stop", true)}
-              icon={glyph("stop", "stop", COLORS.DESTRUCTIVE, true)}
-              accessibilityLabel={t("liveTv.stopRecording")}
-              accessibilityState={{ disabled: stopSpent }}
-              onFocus={() => setFocused("stop")}
-              onBlur={() => blur("stop")}
-              onPress={onStopRecording ? press(onStopRecording, t("liveTv.recordingStopped")) : undefined}
-            />
-            {labelFor("stop", t("liveTv.stopRecording"))}
-          </View>
-        )}
-        {!!onToggleDownload && !!downloadState && (
-          // Always lit: this is an action, not a toggle. Every state it renders in is a press
-          // worth making, "none" most of all. Failure takes the ink; the label carries state.
-          <View style={actionSlot("download")}>
-            <FocusableButton
-              variant="secondary"
-              style={actionFor("download", downloadState === "failed")}
-              icon={glyph("download", "arrow-down", downloadState === "failed" ? COLORS.DESTRUCTIVE : accent, downloadState === "failed")}
-              accessibilityLabel={download.label}
-              accessibilityState={{ selected: downloadState === "ready" }}
-              onFocus={() => setFocused("download")}
-              onBlur={() => blur("download")}
-              onPress={press(onToggleDownload, download.done)}
-            />
-            {labelFor("download", download.label)}
-          </View>
-        )}
-        {extras.map((extra) => {
-          const key = `extra:${extra.key}` as const;
-          return (
-            <View key={extra.key} style={actionSlot(key)}>
-              <FocusableButton
-                variant="secondary"
-                style={actionFor(key, extra.destructive)}
-                icon={extra.symbol !== undefined ? symbol(key, extra.symbol) : glyph(key, extra.icon, extra.destructive ? COLORS.DESTRUCTIVE : accent, extra.destructive)}
-                accessibilityLabel={extra.label}
-                onFocus={() => setFocused(key)}
-                onBlur={() => blur(key)}
-                onPress={extra.onPress}
-              />
-              {labelFor(key, extra.label)}
-            </View>
-          );
-        })}
-      </View>
+      {splitRows ? (
+        <>
+          <View style={styles.row}>{toggleGroup}</View>
+          <View style={[styles.row, styles.actionRow]}>{actionGroup}</View>
+        </>
+      ) : (
+        <View style={styles.row}>
+          {toggleGroup}
+          {actionGroup}
+        </View>
+      )}
       {/* Height is reserved, so the panel never reflows when a report comes and goes. */}
       <Text
         style={[styles.caption, message && (message.failed ? styles.captionFailed : styles.captionStatus)]}
@@ -329,6 +349,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
+  },
+  actionRow: {
+    marginTop: ROW_GAP,
   },
   slot: {
     width: SLOT,
