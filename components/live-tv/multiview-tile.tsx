@@ -278,8 +278,8 @@ const styles = StyleSheet.create({
     position: "absolute",
     left: "25%",
     right: "25%",
-    top: "20%",
-    bottom: "35%",
+    top: "25%",
+    bottom: "25%",
   },
   warn: {
     ...StyleSheet.absoluteFill,
