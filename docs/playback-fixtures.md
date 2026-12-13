@@ -1,6 +1,6 @@
 # Playback fixtures
 
-Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-11-05. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
+Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-12. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
 
 ### T01
 
@@ -1695,7 +1695,7 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Container tags | ENCODER=Lavf62.12.102 |
 | Origin | unverified |
 | Expected lane | On-device remux, validate none |
-| Harness expects | `{"subtitles":2,"subtitleRenditions":[{"name":"English - Hearing Impaired - PGSSUB","characteristics":"public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound"},{"name":"English - Forced - PGSSUB","characteristics":null}],"imageSubtitleSets":4}` |
+| Harness expects | `{"subtitles":2,"subtitleRenditions":[{"name":"English - Forced - PGSSUB","characteristics":null},{"name":"English - Hearing Impaired - PGSSUB","characteristics":"public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound"}],"imageSubtitleSets":4}` |
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |
