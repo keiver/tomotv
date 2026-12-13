@@ -1,6 +1,8 @@
+import { GlassSurface } from "@/components/glass-surface";
 import { RecordingPulse } from "@/components/live-tv/recording-pulse";
+import { INFO_PILL_RADIUS, pageViewerStyles } from "@/components/page-viewer";
 import { READER_CHROME_TINT, RemoteHintPill } from "@/components/remote-hint-pill";
-import { CARD_CHROME, CARD_FOCUS, RAISED_EDGE, STAND_HEIGHT } from "@/constants/app";
+import { CARD_FOCUS, RAISED_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useLiveClip, useLiveFrame } from "@/hooks/useLiveFrame";
@@ -14,13 +16,14 @@ import { durationLabel, programTimes } from "@/utils/guide";
 import { Ionicons } from "@expo/vector-icons";
 import { LiveClipView, type MultiviewRect } from "@keiver/tomo-live";
 import { Image } from "expo-image";
-import React, { memo, useCallback, useState } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Platform, StyleSheet, Text, TouchableOpacity, View, type NativeSyntheticEvent } from "react-native";
 
 const IS_TV = Platform.isTV;
-/** The channel's name: a thin square label half the height of a card's name tab. */
-const LABEL_HEIGHT = STAND_HEIGHT / 2;
-const LABEL_TEXT = IS_TV ? 12 : 8;
+/** The title's glyphs, as tall as its text. */
+const TITLE_TEXT = IS_TV ? 22 : 15;
+/** The title's distance from the spot's top and left edges, the Play/Pause hint's from its corner. */
+const TITLE_INSET = 12;
 
 interface MultiviewTileProps {
   channel: JellyfinItem;
@@ -47,22 +50,50 @@ interface MultiviewTileProps {
   overlay?: { actions: React.ReactNode };
   /** Apple TV: the focused spot names the Play/Pause key's action in its corner. */
   hint?: string | null;
+  /** False hides the title. */
+  titled?: boolean;
+  /** Apple TV: the spot takes focus each time this changes to a number above 0. */
+  focusToken?: number;
 }
 
-/** A programme's name and time left while it airs; null outside it. */
-export function airingLine(program: Pick<JellyfinProgram, "Name" | "StartDate" | "EndDate"> | null | undefined, nowMs: number): string | null {
+/** A programme's name and time left while it airs, the time left alone when it is named as `channelName`; null outside it. */
+export function airingLine(program: Pick<JellyfinProgram, "Name" | "StartDate" | "EndDate"> | null | undefined, nowMs: number, channelName?: string): string | null {
   if (!program?.Name) return null;
   const { startMs, endMs } = programTimes(program);
   if (!(startMs <= nowMs && nowMs < endMs)) return null;
-  return `${cleanLabel(program.Name)} · ${t("liveTv.timeLeft").replace("{time}", durationLabel(endMs - nowMs))}`;
+  const name = cleanLabel(program.Name);
+  const left = t("liveTv.timeLeft").replace("{time}", durationLabel(endMs - nowMs));
+  return channelName !== undefined && name.trim().toLowerCase() === channelName.trim().toLowerCase() ? left : `${name} · ${left}`;
 }
 
 /** One multiview spot: its live session when it has one, else its clip, else its picture, else the channel's logo, under its name and programme. */
-function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible, program, nowMs, hasTVPreferredFocus, onSelect, onFailed, onLongPress, inPlayer, overlay, hint }: MultiviewTileProps) {
-  const { accent, ink } = useCardPalette();
+function MultiviewTileComponent({
+  channel,
+  rect,
+  main,
+  liveUrl,
+  failed,
+  visible,
+  program,
+  nowMs,
+  hasTVPreferredFocus,
+  onSelect,
+  onFailed,
+  onLongPress,
+  inPlayer,
+  overlay,
+  hint,
+  titled = true,
+  focusToken = 0,
+}: MultiviewTileProps) {
+  const { accent } = useCardPalette();
   const frame = useLiveFrame(channel.Id);
   const clip = useLiveClip(channel.Id);
   const [focused, setFocused] = useState(false);
+  const touchable = useRef<React.ComponentRef<typeof TouchableOpacity>>(null);
+  useEffect(() => {
+    if (focusToken > 0) (touchable.current as unknown as { requestTVFocus?: () => void } | null)?.requestTVFocus?.();
+  }, [focusToken]);
   const handlePress = useCallback(() => onSelect(channel.Id), [onSelect, channel.Id]);
   const handleLongPress = useCallback(() => onLongPress?.(channel.Id), [onLongPress, channel.Id]);
   const handleFailed = useCallback(() => onFailed(channel.Id), [onFailed, channel.Id]);
@@ -75,12 +106,17 @@ function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible,
   const [playingUri, setPlayingUri] = useState<string | null>(null);
   const handlePlaying = useCallback((event: NativeSyntheticEvent<{ playing: boolean }>) => setPlayingUri(event.nativeEvent.playing ? uri : null), [uri]);
   const sounding = main && live && (played ? !!inPlayer?.playing || !!overlay : playingUri === uri);
-  const airing = airingLine(program, nowMs);
+  // The tile is on its looping preview clip, not a live session: its picture is stale.
+  const looping = uri !== null && uri === clip?.uri;
+  const name = cleanLabel(channel.Name ?? "");
+  const airing = airingLine(program, nowMs, name);
   // Touch screens have no focus: the spot with the sound wears the ring Apple TV gives the focused spot.
   const ringed = focused || (!IS_TV && main);
   const logo = frame ? undefined : posterSource(channel, 300);
+  const titleColor = main ? accent : COLORS.TEXT_PRIMARY;
   return (
     <TouchableOpacity
+      ref={touchable}
       onPress={handlePress}
       onLongPress={onLongPress ? handleLongPress : undefined}
       onFocus={() => setFocused(true)}
@@ -88,7 +124,7 @@ function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible,
       activeOpacity={0.95}
       hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
-      accessibilityLabel={[cleanLabel(channel.Name ?? ""), airing].filter(Boolean).join(", ")}
+      accessibilityLabel={[name, airing].filter(Boolean).join(", ")}
       style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]}>
       {overlay ? null : frame ? null : logo ? (
         <Image source={logo} style={styles.logo} contentFit="contain" cachePolicy="memory-disk" />
@@ -112,23 +148,27 @@ function MultiviewTileComponent({ channel, rect, main, liveUrl, failed, visible,
       ) : null}
       <View style={[styles.edge, ringed && styles.edgeFocused]} pointerEvents="none" />
       {ringed ? <View style={[styles.focusRing, { borderColor: accent }]} pointerEvents="none" /> : null}
-      <View style={[styles.label, ringed && { backgroundColor: accent }]} pointerEvents="none">
-        {sounding ? (
-          <Ionicons name="volume-high" size={LABEL_TEXT} color={ringed ? ink : COLORS.TEXT_PRIMARY} />
-        ) : main && live ? (
-          <View style={styles.loading} testID="multiview-tile-loading">
-            <ActivityIndicator size="small" color={ringed ? ink : COLORS.TEXT_PRIMARY} style={styles.spinner} />
-          </View>
-        ) : null}
-        {recording ? (
-          <RecordingPulse active>
-            <View style={styles.recordingDot} testID="multiview-tile-recording" />
-          </RecordingPulse>
-        ) : null}
-        <Text style={[styles.labelText, ringed && { color: ink }]} numberOfLines={1}>
-          {[cleanLabel(channel.Name ?? ""), main ? airing : null].filter(Boolean).join(" · ")}
-        </Text>
-      </View>
+      {titled ? (
+        <GlassSurface style={[pageViewerStyles.infoPill, styles.title, { maxWidth: rect.width - 2 * TITLE_INSET }]} radius={INFO_PILL_RADIUS} tintColor={READER_CHROME_TINT} pointerEvents="none">
+          {sounding ? (
+            <Ionicons name="volume-high" size={TITLE_TEXT} color={titleColor} />
+          ) : main && live ? (
+            <View style={styles.loading} testID="multiview-tile-loading">
+              <ActivityIndicator size="small" color={titleColor} style={styles.spinner} />
+            </View>
+          ) : looping ? (
+            <Ionicons name="repeat" size={TITLE_TEXT} color={COLORS.TEXT_SECONDARY} testID="multiview-tile-loop" />
+          ) : null}
+          {recording ? (
+            <RecordingPulse active>
+              <View style={styles.recordingDot} testID="multiview-tile-recording" />
+            </RecordingPulse>
+          ) : null}
+          <Text style={[pageViewerStyles.infoName, { color: titleColor }]} numberOfLines={1}>
+            {[name, main ? airing : null].filter(Boolean).join(" · ")}
+          </Text>
+        </GlassSurface>
+      ) : null}
       {hint && focused ? <RemoteHintPill symbol="playpause.fill" label={hint} tintColor={READER_CHROME_TINT} style={styles.hint} /> : null}
     </TouchableOpacity>
   );
@@ -146,9 +186,9 @@ const styles = StyleSheet.create({
     backgroundColor: "transparent",
   },
   recordingDot: {
-    width: LABEL_TEXT * 0.75,
-    height: LABEL_TEXT * 0.75,
-    borderRadius: LABEL_TEXT * 0.375,
+    width: TITLE_TEXT * 0.75,
+    height: TITLE_TEXT * 0.75,
+    borderRadius: TITLE_TEXT * 0.375,
     backgroundColor: COLORS.DESTRUCTIVE,
   },
   // Over the picture, inside the spot: focus takes no space, so the lines between spots stay 2 pt.
@@ -160,33 +200,21 @@ const styles = StyleSheet.create({
   edgeFocused: {
     boxShadow: "none",
   },
-  label: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    maxWidth: "100%",
-    height: LABEL_HEIGHT,
-    paddingHorizontal: IS_TV ? 6 : 4,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: IS_TV ? 4 : 2,
-    backgroundColor: CARD_CHROME,
+  title: {
+    top: TITLE_INSET,
+    left: TITLE_INSET,
+    bottom: "auto",
+    alignSelf: "flex-start",
   },
-  // The speaker icon's slot; the spinner is drawn small inside it, as on the card badge.
+  // The speaker icon's slot; the spinner is drawn inside it.
   loading: {
-    width: LABEL_TEXT,
-    height: LABEL_TEXT,
+    width: TITLE_TEXT,
+    height: TITLE_TEXT,
     alignItems: "center",
     justifyContent: "center",
   },
   spinner: {
-    transform: [{ scale: IS_TV ? 0.22 : 0.3 }],
-  },
-  labelText: {
-    flexShrink: 1,
-    color: COLORS.TEXT_PRIMARY,
-    fontSize: LABEL_TEXT,
-    fontWeight: "600",
+    transform: [{ scale: IS_TV ? 0.5 : 0.7 }],
   },
   focusRing: {
     ...StyleSheet.absoluteFill,

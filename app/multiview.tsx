@@ -33,7 +33,19 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, useTVEventHandler, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent, type ViewInstance } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useTVEventHandler,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -44,7 +56,8 @@ const STRIP_LIMIT = 30;
 const CLOCK_MS = 30_000;
 /** The buttons over the spot with the sound, from its top and right edges. */
 const ACTIONS_INSET = { top: 12, right: 12 };
-const HINT_MS = 5_000;
+/** How long the titles, and on Apple TV the Play/Pause hint, stay after the last remote press or touch. */
+const HINT_MS = IS_TV ? 5_000 : 3_000;
 const ignore = () => {};
 
 /**
@@ -69,6 +82,8 @@ export default function MultiviewScreen() {
   }, []);
   // The spot with the sound, for the layout it was picked in; another layout starts at its first spot.
   const [soundPick, setSoundPick] = useState({ layout: arrangement.layout, at: 0 });
+  // Apple TV: the channel last given the sound takes focus, once per pick.
+  const [focusPick, setFocusPick] = useState({ id: "", turn: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS);
@@ -177,6 +192,7 @@ export default function MultiviewScreen() {
       const promoted = promoteSpot(arrangement, index, sound);
       if (promoted.arrangement !== arrangement) save(promoted.arrangement);
       setSoundAt(promoted.soundAt);
+      setFocusPick((prev) => ({ id, turn: prev.turn + 1 }));
     },
     [arrangement, sound, pick, save, openFull, setSoundAt],
   );
@@ -207,8 +223,8 @@ export default function MultiviewScreen() {
           },
     [accent, openLayouts],
   );
-  // Apple TV: the focused spot shows the Play/Pause hint from the screen's open and each remote press, hidden after HINT_MS idle.
-  const [hintShown, setHintShown] = useState(IS_TV);
+  // The titles, and on Apple TV the focused spot's Play/Pause hint, show from the screen's open and each remote press or touch, hidden after HINT_MS idle.
+  const [hintShown, setHintShown] = useState(true);
   const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showHint = useCallback(() => {
     if (hintTimer.current) clearTimeout(hintTimer.current);
@@ -216,7 +232,7 @@ export default function MultiviewScreen() {
     hintTimer.current = setTimeout(() => setHintShown(false), HINT_MS);
   }, []);
   useEffect(() => {
-    if (!IS_TV || !isFocused) return;
+    if (!isFocused) return;
     hintTimer.current = setTimeout(() => setHintShown(false), HINT_MS);
     return () => {
       if (hintTimer.current) clearTimeout(hintTimer.current);
@@ -265,7 +281,13 @@ export default function MultiviewScreen() {
   const groupTo = group && groupCardHeight > 0 && size ? multiviewGroupCount(group, Math.floor((stageY - group.y + size.height) / groupCardHeight) + 1) : 0;
   const stripVisible = strip && cell > 0 ? stripIds.slice(stripFrom, stripFrom + Math.ceil(strip.width / cell) + 1) : group ? stripIds.slice(groupFrom, groupTo) : [];
   const stripKey = stripVisible.join(",");
-  const toSound = useCallback((id: string) => save(placeChannel(arrangement, sound, id)), [arrangement, sound, save]);
+  const toSound = useCallback(
+    (id: string) => {
+      save(placeChannel(arrangement, sound, id));
+      setFocusPick((prev) => ({ id, turn: prev.turn + 1 }));
+    },
+    [arrangement, sound, save],
+  );
 
   const autoUpdate = preferences.autoUpdate;
   useEffect(() => {
@@ -288,22 +310,25 @@ export default function MultiviewScreen() {
     if (!isFocused) return;
     setOverlay(
       IS_TV || !soundChannel || soundWidth === 0 ? null : (
-        <MultiviewTile
-          channel={soundChannel}
-          rect={{ x: 0, y: 0, width: soundWidth, height: soundHeight }}
-          main
-          liveUrl={null}
-          visible
-          program={soundChannel.CurrentProgram}
-          nowMs={nowMs}
-          onSelect={() => select(sound)}
-          onFailed={ignore}
-          onLongPress={() => spotSheet(sound)}
-          overlay={{ actions: <PinnedCornerButtons accent={accent} muted={muted} onToggleMute={toggleMute} record={recordButton} inset={ACTIONS_INSET} /> }}
-        />
+        <View style={[styles.overPlayer, { width: soundWidth, height: soundHeight }]} onTouchStart={showHint}>
+          <MultiviewTile
+            channel={soundChannel}
+            rect={{ x: 0, y: 0, width: soundWidth, height: soundHeight }}
+            main
+            liveUrl={null}
+            visible
+            program={soundChannel.CurrentProgram}
+            nowMs={nowMs}
+            onSelect={() => select(sound)}
+            onFailed={ignore}
+            onLongPress={() => spotSheet(sound)}
+            overlay={{ actions: <PinnedCornerButtons accent={accent} muted={muted} onToggleMute={toggleMute} record={recordButton} inset={ACTIONS_INSET} /> }}
+            titled={hintShown}
+          />
+        </View>
       ),
     );
-  }, [isFocused, setOverlay, soundChannel, soundWidth, soundHeight, nowMs, select, sound, spotSheet, accent, muted, toggleMute, recordButton]);
+  }, [isFocused, setOverlay, soundChannel, soundWidth, soundHeight, nowMs, select, sound, spotSheet, accent, muted, toggleMute, recordButton, hintShown, showHint]);
 
   const featured = multiviewFeatured(arrangement.layout);
   const lastCard = stripIds.length > 0 ? multiviewStripCard(stripIds.length - 1, grid, cell, GAP) : null;
@@ -322,6 +347,7 @@ export default function MultiviewScreen() {
         nowMs={nowMs}
         onSelect={toSound}
         onFailed={noteLiveTileFailed}
+        titled={hintShown}
       />
     );
   };
@@ -352,7 +378,13 @@ export default function MultiviewScreen() {
     const channel = id ? byId.get(id) : undefined;
     const lost = !!id && !channel && !wallLoading && readKey === spotKey;
     if (!id || lost) return <MultiviewEmptySpot key={`empty-${index}`} rect={rect} onPress={() => pick(index)} />;
-    if (!channel) return null;
+    if (!channel) {
+      return (
+        <View key={id} style={[styles.waiting, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]} testID="multiview-spot-loading">
+          <ActivityIndicator size="large" color={COLORS.TEXT_SECONDARY} />
+        </View>
+      );
+    }
     const inPlayer = !IS_TV && index === sound;
     return (
       <MultiviewTile
@@ -371,11 +403,17 @@ export default function MultiviewScreen() {
         onFailed={noteLiveTileFailed}
         onLongPress={() => spotSheet(index)}
         hint={hint}
+        titled={hintShown}
+        focusToken={focusPick.id === id ? focusPick.turn : 0}
       />
     );
   });
   return (
-    <View ref={containerRef} onLayout={IS_TV ? undefined : measureStage} style={[styles.container, IS_TV ? null : { paddingTop: headerHeight, paddingLeft: insets.left, paddingRight: insets.right }]}>
+    <View
+      ref={containerRef}
+      onLayout={IS_TV ? undefined : measureStage}
+      onTouchStart={IS_TV ? undefined : showHint}
+      style={[styles.container, IS_TV ? null : { paddingTop: headerHeight, paddingLeft: insets.left, paddingRight: insets.right }]}>
       <Stack.Screen options={screenOptions} />
       <View style={styles.stage}>
         <Stage style={styles.stage} onLayout={onLayout} {...stageProps}>
@@ -422,6 +460,17 @@ const styles = StyleSheet.create({
   },
   strip: {
     position: "absolute",
+  },
+  overPlayer: {
+    position: "absolute",
+    left: 0,
+    top: 0,
+  },
+  waiting: {
+    position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.SURFACE_SUNKEN,
   },
   cutBacking: {
     position: "absolute",

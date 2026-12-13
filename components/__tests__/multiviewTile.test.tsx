@@ -15,6 +15,11 @@ jest.mock("expo-image", () => ({ Image: (props: object) => require("react").crea
 jest.mock("@expo/vector-icons", () => ({ Ionicons: (props: object) => require("react").createElement("Ionicons", props) }));
 const mockRecording = new Set<string>();
 jest.mock("@/components/remote-hint-pill", () => ({ READER_CHROME_TINT: "reader tint", RemoteHintPill: (props: object) => require("react").createElement("RemoteHintPill", props) }));
+jest.mock("@/components/glass-surface", () => ({ GlassSurface: (props: object) => require("react").createElement("GlassSurface", props) }));
+jest.mock("@/components/page-viewer", () => ({
+  INFO_PILL_RADIUS: 999,
+  pageViewerStyles: { infoPill: { position: "absolute", bottom: 32, alignSelf: "center", paddingHorizontal: 18, paddingVertical: 8, maxWidth: "70%" }, infoName: { fontSize: 15, color: "#FFFFFF" } },
+}));
 jest.mock("@/hooks/useRecordingStatus", () => ({ useChannelRecording: (channelId: string) => mockRecording.has(channelId) }));
 
 import { airingLine, MultiviewTile } from "@/components/live-tv/multiview-tile";
@@ -85,12 +90,43 @@ describe("MultiviewTile", () => {
     expect(texts({})).toEqual(["Channel One"]);
   });
 
-  it("names the channel in a thin square label in the top-left corner, half a card tab high, over the Live TV card's lit edge", () => {
+  const pill = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((node) => (node.type as unknown) === "GlassSurface");
+
+  it("names the channel in a glass pill with the Play/Pause hint's look, 12 pt from the spot's top and left edges, over the Live TV card's lit edge", () => {
     const { tree } = render();
-    const label = tree.root.findByType(Text).parent!;
-    expect(StyleSheet.flatten(label.props.style)).toMatchObject({ position: "absolute", top: 0, left: 0, height: 12 });
-    expect(StyleSheet.flatten(label.props.style).borderRadius).toBeUndefined();
+    expect(pill(tree)).toHaveLength(1);
+    expect(pill(tree)[0].props).toMatchObject({ radius: 999, tintColor: "reader tint", pointerEvents: "none" });
+    expect(StyleSheet.flatten(pill(tree)[0].props.style)).toMatchObject({ position: "absolute", top: 12, left: 12, paddingHorizontal: 18, paddingVertical: 8, maxWidth: 296 });
     expect(tree.root.findAll((node) => node.type === View && StyleSheet.flatten(node.props.style)?.boxShadow !== undefined)).toHaveLength(1);
+  });
+
+  it("shows one name when the programme is named as the channel, keeping the time left", () => {
+    const same = { ...program, Name: "channel one" };
+    expect(airingLine(same, NOW, "Channel One")).toBe("45m left");
+    const { tree } = render({ main: true, program: same });
+    expect(tree.root.findAllByType(Text).map((node) => node.props.children)).toEqual(["Channel One · 45m left"]);
+    expect(tree.root.findByType(TouchableOpacity).props.accessibilityLabel).toBe("Channel One, 45m left");
+  });
+
+  it("hides its title, glyphs included, when told to", () => {
+    const { tree } = render({ main: true, titled: false, liveUrl: "http://127.0.0.1:5000/t/master.m3u8" });
+    expect(pill(tree)).toHaveLength(0);
+    expect(tree.root.findAllByType(Text)).toHaveLength(0);
+    expect(tree.root.findAll((node) => node.props.testID === "multiview-tile-loading")).toHaveLength(0);
+  });
+
+  it("draws the title of the spot with the sound in the theme accent, and every other in white", () => {
+    const color = (props: Partial<React.ComponentProps<typeof MultiviewTile>>) => StyleSheet.flatten(render(props).tree.root.findByType(Text).props.style).color;
+    expect(color({ main: true })).toBe("#FFC312");
+    expect(color({})).toBe("#FFFFFF");
+  });
+
+  it("shows a loop glyph before the name while it plays its clip, and none on a live session", () => {
+    const loop = (props: Partial<React.ComponentProps<typeof MultiviewTile>>) =>
+      render(props).tree.root.findAll((node) => node.props.testID === "multiview-tile-loop" && (node.type as unknown) === "Ionicons");
+    expect(loop({})).toHaveLength(1);
+    expect(loop({})[0].props.name).toBe("repeat");
+    expect(loop({ liveUrl: "http://127.0.0.1:5000/t/master.m3u8" })).toHaveLength(0);
   });
 
   it("takes no border space, so its picture meets the line, and draws focus as a ring over the picture", () => {
