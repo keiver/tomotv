@@ -22,7 +22,7 @@ import { dismissToast, showToast } from "@/services/toast";
 import type { JellyfinItem, JellyfinProgram } from "@/types/jellyfin";
 import { guideMetrics, guideRefreshOutcome } from "@/utils/guide";
 import { programInfoParams } from "@/utils/programInfo";
-import { Stack, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
+import { Stack, useFocusEffect, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, findNodeHandle, Platform, StyleSheet, TVFocusGuideView, View, type ViewInstance } from "react-native";
@@ -129,6 +129,9 @@ function LiveTvScreen({ refreshed, onRefresh: refreshGuide }: LiveTvScreenProps)
     const outcome = guideRefreshOutcome(guideFailed, hasListings);
     showToast({ id: "guide-refresh", title: t(outcome.title), kind: outcome.kind });
   }, [guideWorking, guideFailed, hasListings, isFocused]);
+
+  // A pushed screen (multiview, player, info) takes focus; leaving this one re-arms the claim, so the return lands on Channels.
+  useFocusEffect(useCallback(() => () => setFocusClaimed(false), []));
 
   // Phone, iPad and Mac pin the channel at the top of the guide, playing with sound; TV opens the player.
   const pinned = useLivePreview();
