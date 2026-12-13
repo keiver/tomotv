@@ -264,7 +264,7 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
     );
   }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
 
-  // Hold a focused lower row when a row above it resizes; anchor nothing at the top, which would freeze the launch scroll under the bar.
+  // keys.length anchors nothing at the top, so the launch scroll is not frozen under the bar.
   const heldRow = useMemo(() => {
     const index = keys.indexOf(focusedKey ?? "");
     return { minIndexForVisible: index > 0 ? index : keys.length };
