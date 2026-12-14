@@ -1,13 +1,11 @@
 import { CloseOverlayButton } from "@/components/close-overlay-button";
 import { GlassIconButton } from "@/components/glass-icon-button";
-import { CARD_FOCUS } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { t } from "@/services/i18n";
-import { withAlpha } from "@/utils/color";
 import { THIS_DEVICE, type DeviceName } from "@/utils/hostEnvironment";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Platform, StyleSheet, View, type ViewStyle } from "react-native";
+import { StyleSheet, View } from "react-native";
 
 export const PINNED_CORNER_BUTTON = 38;
 
@@ -15,11 +13,6 @@ export const PINNED_CORNER_BUTTON = 38;
 export function pinnedButtonSize(windowWidth: number, device: DeviceName = THIS_DEVICE): number {
   if (device !== "iPhone") return 44;
   return windowWidth < 400 ? 34 : PINNED_CORNER_BUTTON;
-}
-
-/** The accent glow round one of a playing channel's buttons. */
-export function pinnedButtonGlow(accent: string, size: number): ViewStyle {
-  return Platform.OS === "ios" ? { borderRadius: size / 2, boxShadow: `0 0 ${CARD_FOCUS.GLOW_RADIUS.phone * 2}px ${withAlpha(accent, CARD_FOCUS.GLOW_OPACITY)}` } : {};
 }
 
 export interface PinnedRecordButton {
@@ -44,15 +37,12 @@ interface PinnedCornerButtonsProps {
   onClose?: () => void;
   /** From the picture's top and right edges. */
   inset: { top: number; right: number };
-  /** The accent glow round the buttons, where nothing around them draws it already. */
-  glow?: boolean;
   /** Each button's diameter; PINNED_CORNER_BUTTON by default. */
   buttonSize?: number;
 }
 
 /** The buttons in a playing channel's top corner: mute, record, and where the picture has them, its size and close. */
-export function PinnedCornerButtons({ accent, muted, onToggleMute, record, size, onClose, inset, glow, buttonSize = PINNED_CORNER_BUTTON }: PinnedCornerButtonsProps) {
-  const glowStyle = glow ? pinnedButtonGlow(accent, buttonSize) : undefined;
+export function PinnedCornerButtons({ accent, muted, onToggleMute, record, size, onClose, inset, buttonSize = PINNED_CORNER_BUTTON }: PinnedCornerButtonsProps) {
   const iconSize = Math.round(buttonSize / 2);
   return (
     <View style={[styles.corner, inset]} pointerEvents="box-none">
@@ -61,21 +51,12 @@ export function PinnedCornerButtons({ accent, muted, onToggleMute, record, size,
         iconSize={iconSize}
         size={buttonSize}
         color={accent}
-        style={glowStyle}
         onPress={onToggleMute}
         accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
       />
       {record ? (
         <View testID="guide-pinned-record">
-          <GlassIconButton
-            icon={record.icon}
-            iconSize={iconSize}
-            size={buttonSize}
-            color={record.recording ? COLORS.DESTRUCTIVE : accent}
-            style={glowStyle}
-            onPress={record.onPress}
-            accessibilityLabel={record.label}
-          />
+          <GlassIconButton icon={record.icon} iconSize={iconSize} size={buttonSize} color={record.recording ? COLORS.DESTRUCTIVE : accent} onPress={record.onPress} accessibilityLabel={record.label} />
         </View>
       ) : null}
       {size ? (
@@ -84,14 +65,13 @@ export function PinnedCornerButtons({ accent, muted, onToggleMute, record, size,
           iconSize={iconSize}
           size={buttonSize}
           color={accent}
-          style={glowStyle}
           onPress={size.onToggle}
           accessibilityLabel={t(size.extended ? "liveTv.smallerPicture" : "liveTv.largerPicture")}
         />
       ) : null}
       {onClose ? (
         <View testID="guide-pinned-close">
-          <CloseOverlayButton onPress={onClose} color={accent} size={buttonSize} style={glowStyle} />
+          <CloseOverlayButton onPress={onClose} color={accent} size={buttonSize} />
         </View>
       ) : null}
     </View>

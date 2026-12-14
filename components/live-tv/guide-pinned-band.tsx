@@ -5,7 +5,7 @@ import { GuideChannelTile } from "@/components/live-tv/guide-channel-tile";
 import { COLORS } from "@/constants/colors";
 import { GuidePinnedTab, PINNED_EDGE } from "@/components/live-tv/guide-pinned-tab";
 import { GuidePinnedOverlay, PINNED_TEXT_INSET } from "@/components/live-tv/guide-pinned-overlay";
-import { pinnedButtonGlow, pinnedButtonSize } from "@/components/live-tv/pinned-corner-buttons";
+import { pinnedButtonSize } from "@/components/live-tv/pinned-corner-buttons";
 import { usePlayerSession, type InlineFrame } from "@/contexts/PlayerSessionContext";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { usePinnedRecordButton } from "@/hooks/usePinnedRecordButton";
@@ -229,7 +229,6 @@ export function GuidePinnedBand({
       ) : null}
     </View>
   );
-  const glow = pinnedButtonGlow(accent, sideButton);
   const buttons = (
     <View style={styles.buttons}>
       <GlassIconButton
@@ -237,7 +236,6 @@ export function GuidePinnedBand({
         iconSize={sideIcon}
         size={sideButton}
         color={accent}
-        style={glow}
         onPress={toggleMute}
         accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
       />
@@ -249,7 +247,6 @@ export function GuidePinnedBand({
             size={sideButton}
             color={recordButton.recording ? COLORS.DESTRUCTIVE : accent}
             label={ON_PICTURE ? undefined : recordButton.text}
-            style={glow}
             onPress={recordButton.onPress}
             accessibilityLabel={recordButton.label}
           />
@@ -260,12 +257,11 @@ export function GuidePinnedBand({
         iconSize={sideIcon}
         size={sideButton}
         color={accent}
-        style={glow}
         onPress={toggleSize}
         accessibilityLabel={t(extended ? "liveTv.smallerPicture" : "liveTv.largerPicture")}
       />
       <View testID="guide-pinned-close">
-        <CloseOverlayButton onPress={onClose} size={sideButton} color={accent} style={glow} />
+        <CloseOverlayButton onPress={onClose} size={sideButton} color={accent} />
       </View>
     </View>
   );
