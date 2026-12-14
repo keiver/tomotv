@@ -13,7 +13,7 @@ import { lastKnownTunerData } from "@/services/jellyfin/tunerGroups";
 import { deleteGroup, RECORDING_MINUTES_OPTIONS, updateLiveTvPreferences, type ChannelGroup, type ChannelSort, type RecordingMinutes } from "@/services/liveTvPreferences";
 import { connectionLimitsSubtitle } from "@/utils/connectionLimits";
 import { durationLabel } from "@/utils/guide";
-import { useRouter } from "expo-router";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import React, { useCallback } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -24,6 +24,7 @@ const IS_TV = Platform.isTV;
 /** The channel wall's choices, sunken lists of large rows. A root route: Menu pops it, every press applies at once. */
 export default function ChannelSettingsScreen() {
   const router = useRouter();
+  const { from } = useLocalSearchParams<{ from?: string }>();
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const preferences = useLiveTvPreferences();
@@ -52,6 +53,7 @@ export default function ChannelSettingsScreen() {
   return (
     <View style={styles.container}>
       <AmbientBackground />
+      {!IS_TV && from === "settings" ? <Stack.Screen options={{ headerBackTitle: t("settings.title") }} /> : null}
       <ScrollView
         contentContainerStyle={[styles.page, { paddingTop: IS_TV ? 40 + insets.top : headerHeight + (IS_PAD ? 24 : 12), paddingBottom: (IS_TV ? 60 : 24) + insets.bottom }, sideInsets(insets)]}
         showsVerticalScrollIndicator={false}>
