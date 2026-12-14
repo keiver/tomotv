@@ -94,6 +94,7 @@ export interface PlayerSessionSnapshot {
   sessionVideoId: string | null;
   playbackState: VideoPlayerState;
   showLoadingOverlay: boolean;
+  liveSwitching: boolean;
   /** True once a stream URL exists, i.e. AVKit has chrome of its own on screen. */
   hasStream: boolean;
   /** The text rendition of ours the viewer has on, or null. */
@@ -150,6 +151,7 @@ const IDLE_SNAPSHOT: PlayerSessionSnapshot = {
   sessionVideoId: null,
   playbackState: { type: "IDLE" },
   showLoadingOverlay: false,
+  liveSwitching: false,
   hasStream: false,
   activeTextSubtitle: null,
 };

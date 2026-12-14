@@ -20,7 +20,21 @@ const TOAST_ID = "live-preview";
  * one the band started plays in the band.
  */
 export function useLivePreview() {
-  const { requestSession, switchLiveChannel, presentFullscreen, retry, releaseRoute, setHandlers, clearHandlers, setInlineFrame, sessionVideoId, hostMode, playbackState } = usePlayerSession();
+  const {
+    requestSession,
+    switchLiveChannel,
+    presentFullscreen,
+    retry,
+    releaseRoute,
+    setHandlers,
+    clearHandlers,
+    setInlineFrame,
+    sessionVideoId,
+    hostMode,
+    playbackState,
+    showLoadingOverlay,
+    liveSwitching,
+  } = usePlayerSession();
   const isFocused = useIsFocused();
   const router = useRouter();
   const [channel, setChannel] = useState<JellyfinItem | null>(null);
@@ -205,5 +219,7 @@ export function useLivePreview() {
 
   // The pinned channel, or its recording, is opening (its band shows the card's own clip meanwhile) until it plays.
   const opening = !!channel && ((hostMode !== "error" && playbackState.type !== "PLAYING") || recordingHere || hold.opening);
-  return { channel, opening, playsRecording, pin, close, open, fullscreen, setSlot, expectRecording, recordingSettled };
+  // During a switch the previous channel can still report PLAYING. Errors also clear the spinner.
+  const playing = !!channel && (playsRecording || sessionVideoId === channel.Id) && hostMode === "video" && playbackState.type === "PLAYING" && !showLoadingOverlay && !liveSwitching && !opening;
+  return { channel, opening, playing, playsRecording, pin, close, open, fullscreen, setSlot, expectRecording, recordingSettled };
 }

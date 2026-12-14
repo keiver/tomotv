@@ -611,6 +611,7 @@ export function GuideCanvas({ guide, filter, topFocusHandle, onEntryHandle, hudR
           cardScale={cardScale}
           resizing={resizing}
           opening={pinned.opening}
+          playing={pinned.playing}
           playsRecording={pinned.playsRecording}
           nowMs={nowMs}
           onSlot={pinned.setSlot}

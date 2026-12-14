@@ -48,6 +48,7 @@ interface GuidePinnedBandProps {
   resizing: boolean;
   /** The channel is still opening: its own clip shows in the slot, dimmed under the spinner, until the player takes it. */
   opening: boolean;
+  playing: boolean;
   /** The band plays the channel's recording in progress, not the channel. */
   playsRecording: boolean;
   /** The guide's clock. */
@@ -80,6 +81,7 @@ export function GuidePinnedBand({
   cardScale,
   resizing,
   opening,
+  playing,
   playsRecording,
   nowMs,
   onSlot,
@@ -176,6 +178,7 @@ export function GuidePinnedBand({
       record={recordButton}
       extended={extended}
       bar={onPicture}
+      playing={playing}
       accent={accent}
       muted={muted}
       onToggleMute={toggleMute}
@@ -194,6 +197,7 @@ export function GuidePinnedBand({
           record={recordButton}
           extended={extended}
           bar={onPicture}
+          playing={playing}
           accent={accent}
           swipe={overlaySwipe}
           muted={muted}
@@ -203,7 +207,7 @@ export function GuidePinnedBand({
           onClose={onClose}
         />
       ),
-    [showTile, name, mark, recordButton, extended, onPicture, accent, overlaySwipe, muted, toggleMute, toggleSize, onOpen, onClose],
+    [showTile, name, mark, recordButton, extended, onPicture, playing, accent, overlaySwipe, muted, toggleMute, toggleSize, onOpen, onClose],
   );
   useEffect(() => setInlineOverlay(hostOverlay), [hostOverlay, setInlineOverlay]);
   useEffect(() => () => setInlineOverlay(null), [setInlineOverlay]);
@@ -231,15 +235,17 @@ export function GuidePinnedBand({
   );
   const buttons = (
     <ScrollView horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false} style={styles.buttons} contentContainerStyle={styles.buttonsContent}>
-      <GlassIconButton
-        icon={muted ? "volume-mute-outline" : "volume-high-outline"}
-        iconSize={sideIcon}
-        size={sideButton}
-        color={accent}
-        onPress={toggleMute}
-        accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
-      />
-      {recordButton ? (
+      {playing ? (
+        <GlassIconButton
+          icon={muted ? "volume-mute-outline" : "volume-high-outline"}
+          iconSize={sideIcon}
+          size={sideButton}
+          color={accent}
+          onPress={toggleMute}
+          accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
+        />
+      ) : null}
+      {playing && recordButton ? (
         <View testID="guide-pinned-record">
           <GlassIconButton
             icon={recordButton.icon}

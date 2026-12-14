@@ -29,6 +29,7 @@ interface PinnedCornerButtonsProps {
   /** The glyphs, in the theme's accent. */
   accent: string;
   muted: boolean;
+  playing?: boolean;
   onToggleMute: () => void;
   /** Record or stop, when the account may record this channel. */
   record?: PinnedRecordButton | null;
@@ -42,19 +43,21 @@ interface PinnedCornerButtonsProps {
 }
 
 /** The buttons in a playing channel's top corner: mute, record, and where the picture has them, its size and close. */
-export function PinnedCornerButtons({ accent, muted, onToggleMute, record, size, onClose, inset, buttonSize = PINNED_CORNER_BUTTON }: PinnedCornerButtonsProps) {
+export function PinnedCornerButtons({ accent, muted, playing = true, onToggleMute, record, size, onClose, inset, buttonSize = PINNED_CORNER_BUTTON }: PinnedCornerButtonsProps) {
   const iconSize = Math.round(buttonSize / 2);
   return (
     <View style={[styles.corner, inset]} pointerEvents="box-none">
-      <GlassIconButton
-        icon={muted ? "volume-mute-outline" : "volume-high-outline"}
-        iconSize={iconSize}
-        size={buttonSize}
-        color={accent}
-        onPress={onToggleMute}
-        accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
-      />
-      {record ? (
+      {playing ? (
+        <GlassIconButton
+          icon={muted ? "volume-mute-outline" : "volume-high-outline"}
+          iconSize={iconSize}
+          size={buttonSize}
+          color={accent}
+          onPress={onToggleMute}
+          accessibilityLabel={t(muted ? "liveTv.unmute" : "liveTv.mute")}
+        />
+      ) : null}
+      {playing && record ? (
         <View testID="guide-pinned-record">
           <GlassIconButton icon={record.icon} iconSize={iconSize} size={buttonSize} color={record.recording ? COLORS.DESTRUCTIVE : accent} onPress={record.onPress} accessibilityLabel={record.label} />
         </View>

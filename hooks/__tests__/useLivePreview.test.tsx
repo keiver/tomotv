@@ -15,6 +15,8 @@ const mockSession = {
   setInlineFrame: jest.fn(),
   sessionVideoId: null as string | null,
   hostMode: "idle",
+  liveSwitching: false,
+  showLoadingOverlay: false,
   playbackState: { type: "IDLE" } as Record<string, unknown>,
 };
 jest.mock("@/contexts/PlayerSessionContext", () => ({ usePlayerSession: () => mockSession }));
@@ -95,6 +97,31 @@ describe("useLivePreview", () => {
     expect(latest().opening).toBe(true);
     await hostShows("c1", "video", "PLAYING");
     expect(latest().opening).toBe(false);
+  });
+
+  it("only enables playback controls for the playing pin, including across switches and errors", async () => {
+    await mount();
+    await act(async () => latest().pin(one as never));
+    await hostShows("c1", "loading", "FETCHING_METADATA");
+    expect(latest().playing).toBe(false);
+    await hostShows("c1", "video");
+    expect(latest().playing).toBe(true);
+    await act(async () => latest().pin(two as never));
+    expect(latest().playing).toBe(false);
+    mockSession.liveSwitching = true;
+    await hostShows("c2", "video");
+    expect(latest().playing).toBe(false);
+    mockSession.liveSwitching = false;
+    await hostShows("c2", "video", "BUFFERING");
+    expect(latest().playing).toBe(false);
+    await hostShows("c2", "video");
+    expect(latest().playing).toBe(true);
+    mockSession.showLoadingOverlay = true;
+    await rerender();
+    expect(latest().playing).toBe(false);
+    mockSession.showLoadingOverlay = false;
+    await hostShows("c2", "error", "ERROR");
+    expect(latest().playing).toBe(false);
   });
 
   it("switches the pin to another channel in the same player", async () => {

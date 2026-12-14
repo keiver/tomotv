@@ -33,6 +33,29 @@ function recordColor(recording: boolean) {
 }
 
 describe("PinnedCornerButtons record button", () => {
+  it("keeps resize available while mute and record wait for playback", () => {
+    let tree!: TestRenderer.ReactTestRenderer;
+    const buttons = (playing: boolean) => (
+      <PinnedCornerButtons
+        accent={ACCENT}
+        muted={false}
+        playing={playing}
+        onToggleMute={jest.fn()}
+        record={{ icon: "radio-button-on", label: "Record", recording: false, onPress: jest.fn() }}
+        size={{ extended: true, onToggle: jest.fn() }}
+        inset={{ top: 0, right: 0 }}
+      />
+    );
+    act(() => {
+      tree = TestRenderer.create(buttons(false));
+    });
+    const icons = () => tree.root.findAll((node) => !!node.props.icon).map((node) => node.props.icon);
+    expect(icons()).toEqual(["contract-outline"]);
+    act(() => tree.update(buttons(true)));
+    expect(icons()).toEqual(["volume-high-outline", "radio-button-on", "contract-outline"]);
+    act(() => tree.unmount());
+  });
+
   it("is the accent color when nothing records", () => {
     expect(recordColor(false)).toBe(ACCENT);
   });

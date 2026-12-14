@@ -526,10 +526,11 @@ export function PlayerHost() {
       sessionVideoId: session?.videoId ?? null,
       playbackState: state,
       showLoadingOverlay,
+      liveSwitching,
       hasStream: shownUri !== null,
       activeTextSubtitle,
     });
-  }, [publish, hostMode, session, state, showLoadingOverlay, shownUri, activeTextSubtitle]);
+  }, [publish, hostMode, session, state, showLoadingOverlay, liveSwitching, shownUri, activeTextSubtitle]);
 
   // Playback owns the link and the JS thread while a session lives, so competing
   // background work stands down. Held through a detached PiP window too.
