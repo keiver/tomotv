@@ -3,23 +3,22 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { reader } from "../appstore/asc.mjs";
 import { readReviewNotes } from "../appstore/listing.mjs";
-import { fillReviewNotes, syncReviewNotes } from "../appstore/review.mjs";
+import { REVIEW_NOTES_REQUESTS, fillReviewNotes, syncReviewNotes } from "../appstore/review.mjs";
 
 const TEMPLATE = "Username:\n{demoAccountName}\nPassword:\n{demoAccountPassword}\n\nHi team.";
 const FILLED = "Username:\nreviewer\nPassword:\nsecret\n\nHi team.";
 
 function fakeApi(detail) {
   const calls = [];
-  return {
-    calls,
-    get: async (url) => {
-      calls.push(["GET", url]);
-      if (detail instanceof Error) throw detail;
-      return { data: detail };
-    },
-    patch: async (url, body) => calls.push(["PATCH", url, body]),
-  };
+  const api = reader(async (method, url, body) => {
+    calls.push(method === "GET" ? [method, url] : [method, url, body]);
+    if (method !== "GET") return null;
+    if (detail instanceof Error) throw detail;
+    return { data: detail };
+  });
+  return { ...api, calls };
 }
 
 const detail = (notes, extra = {}) => ({ id: "rd1", attributes: { demoAccountName: "reviewer", demoAccountPassword: "secret", contactEmail: "a@b.c", notes, ...extra } });
@@ -57,6 +56,7 @@ test("notes that differ from the store are sent as the notes field alone", async
     ["GET", "/v1/appStoreVersions/v1/appStoreReviewDetail"],
     ["PATCH", "/v1/appStoreReviewDetails/rd1", { data: { type: "appStoreReviewDetails", id: "rd1", attributes: { notes: FILLED } } }],
   ]);
+  assert.equal(api.calls.length, REVIEW_NOTES_REQUESTS);
 });
 
 test("notes that already match the store send nothing", async () => {

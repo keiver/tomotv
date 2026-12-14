@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { reader } from "../appstore/asc.mjs";
 import {
+  ATTACH_BUILD_REQUESTS,
+  PROCESSING_ATTEMPTS,
   acceptsSize,
+  appRecord,
   attachBuild,
   createDraftVersion,
   editableAppInfo,
-  editableVersion,
   isFirstVersion,
   listingPlatforms,
   listingSlot,
@@ -28,7 +31,6 @@ test("an older version waiting for review locks the platform", () => {
   const waiting = version("2.2.12", "WAITING_FOR_REVIEW");
   const found = listingSlot([waiting, version("2.2.11", "READY_FOR_DISTRIBUTION")], "MAC_OS", "2.2.13");
   assert.deepEqual(found, { slot: "locked", version: waiting, reason: "2.2.12 WAITING_FOR_REVIEW" });
-  assert.equal(editableVersion([waiting], "MAC_OS", "2.2.13"), undefined);
 });
 test("app.json's own version in review or rejected locks the platform", () => {
   for (const state of ["IN_REVIEW", "DEVELOPER_REJECTED", "REJECTED", "PENDING_DEVELOPER_RELEASE"]) {
@@ -48,7 +50,7 @@ const histories = {
   MAC_OS: [version("2.2.12", "WAITING_FOR_REVIEW"), version("2.2.11", "READY_FOR_DISTRIBUTION")],
   TV_OS: [version("2.2.13", "PREPARE_FOR_SUBMISSION", "tv-draft")],
 };
-const historyApi = { get: async (url) => ({ data: histories[url.match(/filter\[platform\]=(\w+)/)[1]] }) };
+const historyApi = reader(async (method, url) => ({ data: histories[url.match(/filter\[platform\]=(\w+)/)[1]] }));
 test("listing steps skip a platform in review and keep the others", async () => {
   const open = await listingPlatforms(historyApi, "app", "2.2.13", null);
   assert.deepEqual(
@@ -65,13 +67,12 @@ test("naming a platform in review stops the listing step", async () => {
 });
 test("opening a draft posts the platform, the version and the app, and returns the new version", async () => {
   const posts = [];
-  const api = {
-    post: async (url, body) => {
-      posts.push([url, body]);
-      return { data: { id: "new-draft" } };
-    },
-  };
-  assert.deepEqual(await createDraftVersion(api, "app", "TV_OS", "2.2.16"), { id: "new-draft" });
+  const api = reader(async (method, url, body) => {
+    assert.equal(method, "POST");
+    posts.push([url, body]);
+    return { data: version("2.2.16", "PREPARE_FOR_SUBMISSION", "new-draft") };
+  });
+  assert.equal((await createDraftVersion(api, "app", "TV_OS", "2.2.16")).id, "new-draft");
   assert.deepEqual(posts, [
     ["/v1/appStoreVersions", { data: { type: "appStoreVersions", attributes: { platform: "TV_OS", versionString: "2.2.16" }, relationships: { app: { data: { type: "apps", id: "app" } } } } }],
   ]);
@@ -89,36 +90,49 @@ test("first Mac version omits What's New until an earlier version was released",
   assert.equal(isFirstVersion([current, version("2.2.10", "REMOVED_FROM_SALE")], "2.2.11"), false);
 });
 test("wrong editable version stops instead of changing another release", () => {
-  assert.throws(() => editableVersion([version("2.2.10", "PREPARE_FOR_SUBMISSION")], "MAC_OS", "2.2.11"), /draft is 2.2.10/);
+  assert.throws(() => listingSlot([version("2.2.10", "PREPARE_FOR_SUBMISSION")], "MAC_OS", "2.2.11"), /draft is 2.2.10/);
 });
 test("release history follows pagination", async () => {
   const calls = [];
-  const api = {
-    get: async (url) => {
-      calls.push(url);
-      return calls.length === 1 ? { data: [1], links: { next: "page2" } } : { data: [2] };
-    },
-  };
-  assert.deepEqual(await platformVersions(api, "app", "MAC_OS"), [1, 2]);
+  const api = reader(async (method, url) => {
+    calls.push(url);
+    return calls.length === 1 ? { data: [version("2.2.12", "READY_FOR_DISTRIBUTION")], links: { next: "page2" } } : { data: [version("2.2.11", "REPLACED_WITH_NEW_VERSION")] };
+  });
+  assert.deepEqual(
+    (await platformVersions(api, "app", "MAC_OS")).map((v) => v.id),
+    ["2.2.12", "2.2.11"],
+  );
   assert.equal(calls[1], "page2");
 });
+const DRAFT = version("2.2.11", "PREPARE_FOR_SUBMISSION", "draft");
+const BUILD = { id: "build", attributes: { processingState: "VALID" } };
 test("build selection waits for the exact version, number and Mac platform", async () => {
   let polls = 0;
   const patches = [];
-  const api = {
-    get: async (url) => {
-      if (url.includes("appStoreVersions?")) return { data: [version("2.2.11", "PREPARE_FOR_SUBMISSION", "draft")] };
-      if (url.endsWith("/build")) return { data: { id: "build" } };
-      assert.match(url, /filter\[version\]=500/);
-      assert.match(url, /filter\[preReleaseVersion.version\]=2.2.11/);
-      assert.match(url, /filter\[preReleaseVersion.platform\]=MAC_OS/);
-      return { data: ++polls === 1 ? [] : [{ id: "build", attributes: { processingState: "VALID" } }] };
-    },
-    patch: async (...args) => patches.push(args),
-  };
-  await attachBuild(api, "app", "MAC_OS", "2.2.11", "500", { delay: async () => {} });
+  const api = reader(async (method, url, body) => {
+    if (method === "PATCH") return void patches.push([url, body]);
+    if (url.endsWith("/build")) return { data: BUILD };
+    assert.match(url, /filter\[version\]=500/);
+    assert.match(url, /filter\[preReleaseVersion.version\]=2.2.11/);
+    assert.match(url, /filter\[preReleaseVersion.platform\]=MAC_OS/);
+    return { data: ++polls === 1 ? [] : [BUILD] };
+  });
+  await attachBuild(api, "app", "MAC_OS", "2.2.11", "500", DRAFT, { delay: async () => {} });
   assert.equal(polls, 2);
   assert.deepEqual(patches, [["/v1/appStoreVersions/draft/relationships/build", { data: { type: "builds", id: "build" } }]]);
+});
+
+test("a build that turns valid on the last processing read uses the whole selection count", async () => {
+  let calls = 0;
+  let polls = 0;
+  const api = reader(async (method, url) => {
+    calls++;
+    if (method === "PATCH") return null;
+    if (url.endsWith("/build")) return { data: BUILD };
+    return { data: [{ id: "build", attributes: { processingState: ++polls === PROCESSING_ATTEMPTS ? "VALID" : "PROCESSING" } }] };
+  });
+  await attachBuild(api, "app", "IOS", "2.2.11", "500", DRAFT, { delay: async () => {} });
+  assert.equal(calls, ATTACH_BUILD_REQUESTS);
 });
 
 const spec = (specId, w, h) => ({ specId, dimensions: { minWidth: w, maxWidth: w, minHeight: h, maxHeight: h } });
@@ -169,4 +183,35 @@ test("devices marked upload false and devices of other platforms are not uploade
   const config = { devices: { iphone: {}, mac: {}, ipad: { upload: false }, duo: { upload: true } } };
   assert.deepEqual(uploadedDevices(config), ["iphone", "mac", "duo"]);
   assert.deepEqual(uploadedDevices(config, ["MAC_OS"]), ["mac"]);
+});
+test("reference data that is missing or has lost a section stops with a named reason", () => {
+  for (const empty of [null, {}, { data: [] }, { data: [{}] }]) {
+    assert.throws(() => placementGroup(empty, "iphone"), /App Store Connect sent no asset library reference data/);
+  }
+  const attributes = refData.data[0].attributes;
+  const without = (key) => ({ data: [{ attributes: { ...attributes, [key]: undefined } }] });
+  assert.throws(() => placementGroup(without("placementProfileGroups"), "iphone"), /no IPHONE_APP_STORE placement group/);
+  assert.throws(() => placementGroup(without("placementTypes"), "iphone"), /takes no screenshots/);
+  assert.throws(() => placementGroup(without("features"), "iphone"), /no screenshot limit for IPHONE_DYNAMIC_ISLAND_LARGE_PROFILE/);
+  assert.deepEqual(placementGroup(without("imageSpecs"), "iphone").sizes, []);
+});
+test("the app is looked up by bundle id, and an account without it stops with the bundle id named", async () => {
+  const urls = [];
+  const api = (data) =>
+    reader(async (method, url) => {
+      urls.push(url);
+      return { data };
+    });
+  assert.deepEqual(await appRecord(api([{ id: "app", attributes: {} }]), "dev.example.app"), { id: "app", attributes: {} });
+  assert.equal(urls[0], "/v1/apps?filter[bundleId]=dev.example.app");
+  await assert.rejects(appRecord(api([]), "dev.example.app"), { message: "No app with bundle id dev.example.app on this account" });
+});
+test("a selection App Store Connect reads back as nothing stops the run", async () => {
+  for (const readBack of [null, { ...BUILD, id: "another" }]) {
+    const api = reader(async (method, url) => {
+      if (method === "PATCH") return null;
+      return { data: url.endsWith("/build") ? readBack : [BUILD] };
+    });
+    await assert.rejects(attachBuild(api, "app", "IOS", "2.2.11", "500", DRAFT, { delay: async () => {} }), /IOS: App Store Connect did not keep build 500 on 2.2.11/);
+  }
 });

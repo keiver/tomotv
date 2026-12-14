@@ -63,9 +63,8 @@
       "required": ["path"],
       "additionalProperties": false,
       "properties": {
-        "path": { "type": "string", "description": "Deep link path; {library:Name} and {item:Name} resolve against the server." },
-        "params": { "type": "object", "additionalProperties": { "type": "string" } },
-        "ready": { "enum": ["session"], "description": "session: shoot once the server reports the video playing." }
+        "path": { "type": "string", "description": "Deep link path of the screen this slot shows, printed on its placeholder." },
+        "params": { "type": "object", "additionalProperties": { "type": "string" } }
       }
     },
     "platform": {

@@ -11,12 +11,14 @@ export function fillReviewNotes(template, attributes) {
 
 async function reviewDetail(api, versionId) {
   try {
-    return (await api.get(`/v1/appStoreVersions/${versionId}/appStoreReviewDetail`))?.data ?? null;
+    return await api.recordOrNone(`/v1/appStoreVersions/${versionId}/appStoreReviewDetail`);
   } catch (e) {
     if (e.message.includes("HTTP 404")) return null;
     throw e;
   }
 }
+
+export const REVIEW_NOTES_REQUESTS = 2;
 
 /** Makes one version's review notes match the template. Only `notes` is ever sent; `dry` sends nothing. */
 export async function syncReviewNotes(api, platform, versionId, template, { dry = false } = {}) {

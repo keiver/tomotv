@@ -6,6 +6,7 @@ import path from "node:path";
 import { test } from "node:test";
 import sharp from "sharp";
 import { generatedShots, validateCaptures } from "../appstore/captures.mjs";
+import { ensurePlaceholders } from "../appstore/placeholder.mjs";
 import { hashFile, saveManifest } from "../appstore/cache.mjs";
 import { compose, DEVICES, setMetrics } from "../appstore/compose.mjs";
 import { stampStatusBar } from "../appstore/statusbar.mjs";
@@ -31,6 +32,17 @@ test("missing and portrait Mac captures fail before release", async (t) => {
   await assert.rejects(validateCaptures(root, config), /landscape/);
   fs.unlinkSync(capture);
   await assert.rejects(validateCaptures(root, config), /missing capture/);
+});
+test("a malformed placeholder manifest blocks both validation and rendering without overwriting it", async (t) => {
+  const { root } = await fixture(t);
+  const dir = path.join(root, "applestore/captures");
+  const file = path.join(dir, ".placeholders.json");
+  for (const value of [null, [], false, { "mac/01-library": "bad hash" }]) {
+    fs.writeFileSync(file, JSON.stringify(value));
+    await assert.rejects(validateCaptures(root, config), /[.]placeholders[.]json/);
+    await assert.rejects(ensurePlaceholders([], dir), /[.]placeholders[.]json/);
+    assert.equal(fs.readFileSync(file, "utf8"), JSON.stringify(value));
+  }
 });
 test("placeholder checksum uses the compositor's raw SHA256 convention", async (t) => {
   const { root, capture } = await fixture(t);

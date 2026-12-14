@@ -55,8 +55,7 @@
           "videoId": "{item:Sintel}",
           "videoName": "Sintel",
           "startTicks": "6310000000"
-        },
-        "ready": "session"
+        }
       },
       "platforms": {
         "iphone": { "spec": "airplay · audio · subtitles" },

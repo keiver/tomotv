@@ -26,9 +26,10 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
-import { SCREENSHOT_DEVICES, acceptsSize, createDraftVersion, listingPlatforms, placementGroup, selectedPlatforms, uploadedDevices } from "./appstore/platforms.mjs";
+import { appVersion as readAppVersion, failureText, commandOptions, readJsonFile } from "./appstore/cli.mjs";
+import { SCREENSHOT_DEVICES, acceptsSize, appRecord, createDraftVersion, listingPlatforms, placementGroup, selectedPlatforms, uploadedDevices } from "./appstore/platforms.mjs";
 import { generatedShots, validateCaptures } from "./appstore/captures.mjs";
-import { replaceScreenshots } from "./appstore/placements.mjs";
+import { replaceScreenshots, requestsNeeded } from "./appstore/placements.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG = path.join(ROOT, "applestore", "shots.config.json");
@@ -37,23 +38,19 @@ const BUNDLE_ID = "dev.keiver.tomotv";
 /** ASC locale codes for the languages the listing is written in. */
 const STORE_LOCALES = { en: "en-US", de: "de-DE", fr: "fr-FR", es: "es-ES", ru: "ru" };
 
-const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
-const opt = (name) => {
-  const i = args.indexOf(name);
-  return i >= 0 && args[i + 1] ? args[i + 1] : null;
-};
-const DRY = flag("--dry-run");
-const CREATE_VERSION = flag("--create-version");
-
 function fail(msg) {
   console.error(`\n✗ ${msg}`);
   process.exit(1);
 }
 
+const { flag, opt } = commandOptions({ flags: ["--dry-run", "--create-version"], values: ["--locale", "--platform"] }, fail);
+const DRY = flag("--dry-run");
+const CREATE_VERSION = flag("--create-version");
+
 async function main() {
   if (!fs.existsSync(CONFIG)) fail(`Missing ${CONFIG}`);
-  const config = JSON.parse(fs.readFileSync(CONFIG, "utf8"));
+  const config = readJsonFile(CONFIG);
+  if (!Array.isArray(config?.shots) || !config.devices || typeof config.devices !== "object") fail(`${CONFIG} needs a "shots" list and a "devices" object`);
   const locales = opt("--locale") ? [opt("--locale")] : Object.keys(config.locales ?? {});
   const platforms = selectedPlatforms(opt("--platform"));
   const devices = uploadedDevices(config, platforms);
@@ -82,9 +79,8 @@ async function main() {
   }
 
   const api = client(ascEnv(ROOT));
-  const apps = await api.get(`/v1/apps?filter[bundleId]=${BUNDLE_ID}`);
-  const app = apps.data[0];
-  if (!app) fail(`No app with bundle id ${BUNDLE_ID} on this account`);
+  process.on("exit", () => console.log(api.usage()));
+  const app = await appRecord(api, BUNDLE_ID);
 
   // Devices sharing a placement group fill it together, in shot order.
   const refData = await api.get("/v1/appAssetLibraryRefData");
@@ -101,13 +97,19 @@ async function main() {
     if (entries.length > maxCount) fail(`${locale} ${group}: ${entries.length} screenshots, App Store Connect takes ${maxCount}. Drop devices from shots in shots.config.json.`);
     entries.sort((a, b) => a.order[0] - b.order[0] || a.order[1] - b.order[1]);
   }
-  const libraryId = (await api.get(`/v1/apps/${app.id}/assetLibrary`)).data.id;
+  const libraryId = await api.id(`/v1/apps/${app.id}/assetLibrary`);
 
   // The PREPARE_FOR_SUBMISSION version per platform, the only state that takes a
   // screenshot change; absent one, --create-version opens the draft.
-  const appVersion = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
+  const appVersion = readAppVersion(ROOT);
   const versions = {};
-  for (const { platform, slot, version: found } of await listingPlatforms(api, app.id, appVersion, opt("--platform"))) {
+  const targets = await listingPlatforms(api, app.id, appVersion, opt("--platform"));
+  const active = [...groups.values()].filter((group) => targets.some((target) => target.platform === group.platform));
+  const drafts = targets.filter((target) => target.slot === "free").length;
+  // Each group looks up its localization and may need to create it.
+  const needed = active.reduce((sum, group) => sum + 2 + requestsNeeded({ maxCount: group.maxCount, files: group.entries.length }), drafts);
+  api.requireRequests(needed, "The screenshot upload");
+  for (const { platform, slot, version: found } of targets) {
     let version = found;
     if (slot === "free") {
       // Deliberately not automatic: creating a version is a change to the
@@ -123,15 +125,14 @@ async function main() {
     console.log(`  ${platform}: version ${version.attributes.versionString}`);
   }
 
-  for (const { locale, platform, group, entries } of groups.values()) {
+  for (const { locale, platform, group, entries } of active) {
     const version = versions[platform];
-    if (!version) continue;
-    const localizations = await api.get(`/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`);
+    const localizations = await api.list(`/v1/appStoreVersions/${version.id}/appStoreVersionLocalizations`);
     const existing = localizations.data.find((l) => l.attributes.locale === STORE_LOCALES[locale]);
     const localizationId = existing
       ? existing.id
       : (
-          await api.post("/v1/appStoreVersionLocalizations", {
+          await api.create("/v1/appStoreVersionLocalizations", {
             data: {
               type: "appStoreVersionLocalizations",
               attributes: { locale: STORE_LOCALES[locale] },
@@ -149,4 +150,4 @@ async function main() {
   console.log("\nScreenshots uploaded. App Store Connect processes them asynchronously; check the version before submitting.");
 }
 
-main().catch((e) => fail(e.message));
+main().catch((e) => fail(failureText(e)));

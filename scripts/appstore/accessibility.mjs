@@ -2,7 +2,7 @@
  * Accessibility Nutrition Labels: accessibility.json holds the answers for each device Tomo
  * ships, and the store is made to match it. Pure: nothing here touches the network.
  */
-import fs from "node:fs";
+import { readJsonFile } from "./cli.mjs";
 
 export const FEATURES = [
   "supportsVoiceover",
@@ -56,7 +56,7 @@ export function problems(record) {
 }
 
 export function readAccessibility(file) {
-  const record = JSON.parse(fs.readFileSync(file, "utf8"));
+  const record = readJsonFile(file);
   const found = problems(record);
   if (found.length) throw new Error(`${file}:\n  ${found.join("\n  ")}`);
   return record;

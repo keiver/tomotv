@@ -8,6 +8,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 import { hash, hashFile } from "./cache.mjs";
+import { readJsonFile } from "./cli.mjs";
 import * as sim from "./simctl.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -189,7 +190,8 @@ async function loadTemplate(deviceKey) {
   const { mask, meta } = files(deviceKey);
   let t = null;
   if (fs.existsSync(mask) && fs.existsSync(meta)) {
-    const m = JSON.parse(fs.readFileSync(meta, "utf8"));
+    const m = readJsonFile(meta);
+    if (!m || typeof m !== "object") throw new Error(`${meta} is not a status bar template record`);
     const { data, info } = await sharp(mask).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
     t = { ...m, alpha: data, alphaInfo: info };
   }

@@ -7,7 +7,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import sharp from "sharp";
-import { captureKey, captureName } from "./captures.mjs";
+import { captureKey, captureName, readPlaceholders } from "./captures.mjs";
 import { shotModes } from "./compose.mjs";
 import { COLORS } from "./palette.mjs";
 import { fitSize, loadFace, typeset } from "./typeset.mjs";
@@ -152,7 +152,7 @@ const sha = (file) => createHash("sha256").update(fs.readFileSync(file)).digest(
  */
 export async function ensurePlaceholders(plan, captureDir, deviceInfo) {
   const manifestPath = path.join(captureDir, MANIFEST);
-  const previous = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf8")) : {};
+  const previous = readPlaceholders(manifestPath);
   const next = {};
   const written = [];
   const pending = [];

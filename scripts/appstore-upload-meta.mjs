@@ -29,24 +29,24 @@
  * and carries across releases unchanged, so it is re-sent from the document each
  * run rather than retyped into the new draft.
  */
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
+import { appVersion, failureText, commandOptions } from "./appstore/cli.mjs";
 import { INFO_FIELDS, LISTING, PLATFORM_LABELS, VERSION_FIELDS, measure, overLimit, readListing, readReviewNotes, whatsNewPath, whatsNewVersions } from "./appstore/listing.mjs";
-import { createDraftVersion, editableAppInfo, isFirstVersion, listingPlatforms, platformVersions, selectedPlatforms } from "./appstore/platforms.mjs";
-import { syncReviewNotes } from "./appstore/review.mjs";
+import { appRecord, createDraftVersion, editableAppInfo, isFirstVersion, listingPlatforms, platformVersions, selectedPlatforms } from "./appstore/platforms.mjs";
+import { REVIEW_NOTES_REQUESTS, syncReviewNotes } from "./appstore/review.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUNDLE_ID = "dev.keiver.tomotv";
 
-const args = process.argv.slice(2);
-const flag = (n) => args.includes(n);
-const opt = (n) => {
-  const i = args.indexOf(n);
-  return i >= 0 && args[i + 1] ? args[i + 1] : null;
-};
+function fail(msg) {
+  console.error(`\n✗ ${msg}`);
+  process.exit(1);
+}
+
+const { flag, opt } = commandOptions({ flags: ["--dry-run", "--check", "--check-online", "--create-version"], values: ["--locale", "--platform"] }, fail);
 const DRY = flag("--dry-run");
 const CHECK = flag("--check");
 const CHECK_ONLINE = flag("--check-online");
@@ -65,42 +65,38 @@ function showFull(fields) {
   }
 }
 
-function fail(msg) {
-  console.error(`\n✗ ${msg}`);
-  process.exit(1);
-}
-
 /** The value the field should end up with, or null when there is nothing to say. */
 function wanted(copy, field, platform) {
   return field === "whatsNew" ? (copy[`whatsNew.${platform}`] ?? null) : (copy[field] ?? null);
 }
 
 async function main() {
-  const version = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
+  const version = appVersion(ROOT);
   const meta = readListing(ROOT, version);
   const reviewNotes = readReviewNotes(ROOT);
   const locales = opt("--locale") ? opt("--locale").split(",") : Object.keys(meta);
   const platforms = selectedPlatforms(opt("--platform"));
   const versions = {};
+  const histories = {};
+  const drafts = [];
   const firstVersions = new Set();
   let api, app;
   if (!CHECK || CHECK_ONLINE) {
     api = client(ascEnv(ROOT));
-    const apps = await api.get(`/v1/apps?filter[bundleId]=${BUNDLE_ID}`);
-    app = apps.data[0];
-    if (!app) fail(`No app with bundle id ${BUNDLE_ID} on this account`);
+    process.on("exit", () => console.log(api.usage()));
+    app = await appRecord(api, BUNDLE_ID);
     for (const platform of platforms) {
-      if (isFirstVersion(await platformVersions(api, app.id, platform), version)) firstVersions.add(platform);
+      histories[platform] = await platformVersions(api, app.id, platform);
+      if (isFirstVersion(histories[platform], version)) firstVersions.add(platform);
     }
-    for (const { platform, slot, version: found } of await listingPlatforms(api, app.id, version, opt("--platform"))) {
+    for (const { platform, slot, version: found } of await listingPlatforms(api, app.id, version, opt("--platform"), histories)) {
       if (slot === "free" && !CHECK_ONLINE) {
         if (DRY) {
           console.log(`  ${platform}: no draft for ${version} yet, nothing to plan`);
           continue;
         }
         if (!CREATE_VERSION) fail(`No ${platform} draft for ${version}. Re-run with --create-version to open it, or run npm run shots:upload -- --platform ${platform} --create-version.`);
-        versions[platform] = await createDraftVersion(api, app.id, platform, version);
-        console.log(`  ${platform}: created draft ${version}`);
+        drafts.push(platform);
         continue;
       }
       versions[platform] = found;
@@ -156,17 +152,12 @@ async function main() {
 
   console.log(`App Store Connect: ${BUNDLE_ID}, version ${version}${DRY ? " (dry run)" : ""}`);
 
-  // The app info is shared by all platforms: while any platform's submission holds it, the
-  // name and subtitle wait for that review to finish.
-  const infos = await api.get(`/v1/apps/${app.id}/appInfos`);
-  const info = editableAppInfo(infos.data);
-
   // A new Mac platform has no previous English URLs to inherit. Reuse the
   // existing iOS listing on this same app record, never an invented address.
-  const iosHistory = await platformVersions(api, app.id, "IOS");
+  const iosHistory = histories.IOS ?? (await platformVersions(api, app.id, "IOS"));
   let sharedUrls = {};
   for (const iosVersion of iosHistory) {
-    const localizations = await api.get(`/v1/appStoreVersions/${iosVersion.id}/appStoreVersionLocalizations`);
+    const localizations = await api.list(`/v1/appStoreVersions/${iosVersion.id}/appStoreVersionLocalizations`);
     const english = localizations.data.find((l) => l.attributes.locale === "en-US")?.attributes;
     if (english?.supportUrl) {
       sharedUrls = english;
@@ -174,9 +165,24 @@ async function main() {
     }
   }
 
+  // Read app info after draft creation, since a new draft can make it editable.
+  const perPlatform = 1 + 2 * locales.length + REVIEW_NOTES_REQUESTS;
+  const appInfo = 2 + 2 * locales.length;
+  const needed = drafts.length + (Object.keys(versions).length + drafts.length) * perPlatform + appInfo;
+  if (!DRY) api.requireRequests(needed, "The listing text upload");
+  for (const platform of drafts) {
+    versions[platform] = await createDraftVersion(api, app.id, platform, version);
+    console.log(`  ${platform}: created draft ${version}`);
+  }
+
+  // The app info is shared by all platforms: while any platform's submission holds it, the
+  // name and subtitle wait for that review to finish.
+  const infos = await api.list(`/v1/apps/${app.id}/appInfos`);
+  const info = editableAppInfo(infos.data);
+
   for (const platform of Object.keys(versions)) {
     const versionId = versions[platform].id;
-    const existing = await api.get(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`);
+    const existing = await api.list(`/v1/appStoreVersions/${versionId}/appStoreVersionLocalizations`);
     // A new language inherits the URLs the English listing already carries,
     // rather than a value from a document that can disagree with the listing.
     const currentEnglish = existing.data.find((l) => l.attributes.locale === "en-US")?.attributes ?? {};
@@ -190,7 +196,7 @@ async function main() {
         if (DRY) {
           console.log(`  ${platform} ${locale}: would create the localization`);
         } else {
-          const created = await api.post("/v1/appStoreVersionLocalizations", {
+          const created = await api.create("/v1/appStoreVersionLocalizations", {
             data: {
               type: "appStoreVersionLocalizations",
               attributes: { locale, marketingUrl: english.marketingUrl, supportUrl: english.supportUrl },
@@ -239,7 +245,7 @@ async function main() {
     console.log(done);
     return;
   }
-  const infoLocalizations = await api.get(`/v1/appInfos/${info.id}/appInfoLocalizations`);
+  const infoLocalizations = await api.list(`/v1/appInfos/${info.id}/appInfoLocalizations`);
   const englishInfo = infoLocalizations.data.find((l) => l.attributes.locale === "en-US")?.attributes ?? {};
   for (const locale of locales) {
     const copy = meta[locale];
@@ -248,7 +254,7 @@ async function main() {
       if (DRY) {
         console.log(`  info ${locale}: would create the localization`);
       } else {
-        const created = await api.post("/v1/appInfoLocalizations", {
+        const created = await api.create("/v1/appInfoLocalizations", {
           data: {
             type: "appInfoLocalizations",
             attributes: { locale, privacyPolicyUrl: englishInfo.privacyPolicyUrl },
@@ -278,4 +284,4 @@ async function main() {
   console.log(done);
 }
 
-main().catch((e) => fail(e.message));
+main().catch((e) => fail(failureText(e)));

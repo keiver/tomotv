@@ -6,6 +6,7 @@
  */
 import fs from "node:fs";
 import path from "node:path";
+import { readJsonFile as readJson } from "./cli.mjs";
 import { PLATFORM_LABELS } from "./platforms.mjs";
 
 export const LISTING = path.join("applestore", "listing.json");
@@ -29,7 +30,6 @@ const STATIC_FIELDS = ["name", "subtitle", "promotionalText", "keywords", "descr
 /** "macOS" -> "MAC_OS", the internal platform key a notes label maps to. */
 const PLATFORM_OF_LABEL = Object.fromEntries(Object.entries(PLATFORM_LABELS).map(([key, label]) => [label, key]));
 
-const readJson = (file) => JSON.parse(fs.readFileSync(file, "utf8"));
 const writeJson = (file, data) => fs.writeFileSync(file, `${JSON.stringify(data, null, 2)}\n`);
 /** A stored text value: an array of lines joined, or a plain string. */
 const text = (value) => (Array.isArray(value) ? value.join("\n") : value);
@@ -48,11 +48,13 @@ function ordered(obj, order) {
  * notes file yields the listing fields alone.
  */
 export function readListing(root, version) {
-  const { locales } = readJson(path.join(root, LISTING));
+  const locales = readJson(path.join(root, LISTING))?.locales;
+  if (!locales || typeof locales !== "object" || Array.isArray(locales)) throw new Error(`${LISTING} has no "locales" object`);
   const notesFile = path.join(root, whatsNewPath(version));
-  const notes = fs.existsSync(notesFile) ? readJson(notesFile).notes : {};
+  const notes = (fs.existsSync(notesFile) ? readJson(notesFile)?.notes : null) ?? {};
   const byLocale = {};
   for (const [locale, fields] of Object.entries(locales)) {
+    if (!fields || typeof fields !== "object") throw new Error(`${LISTING}: locales.${locale} is not an object of fields`);
     const copy = {};
     for (const field of STATIC_FIELDS) {
       if (fields[field] !== undefined) copy[field] = text(fields[field]);
@@ -67,7 +69,7 @@ export function readListing(root, version) {
 
 /** The App Review notes with their placeholders, or null when the listing has none. */
 export function readReviewNotes(root) {
-  const { reviewNotes } = readJson(path.join(root, LISTING));
+  const reviewNotes = readJson(path.join(root, LISTING))?.reviewNotes;
   return reviewNotes?.length ? text(reviewNotes) : null;
 }
 
