@@ -16,7 +16,7 @@ import { cleanLabel } from "@/utils/cleanLabel";
 import { bandExtendedSize, bandSwipeToggles, formatClockRange, type GuideMetrics } from "@/utils/guide";
 import { THIS_DEVICE } from "@/utils/hostEnvironment";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, type LayoutChangeEvent, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
+import { ActivityIndicator, type LayoutChangeEvent, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { LinearTransition, runOnJS, type SharedValue, useAnimatedStyle } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -230,7 +230,7 @@ export function GuidePinnedBand({
     </View>
   );
   const buttons = (
-    <View style={styles.buttons}>
+    <ScrollView horizontal showsHorizontalScrollIndicator={false} alwaysBounceHorizontal={false} style={styles.buttons} contentContainerStyle={styles.buttonsContent}>
       <GlassIconButton
         icon={muted ? "volume-mute-outline" : "volume-high-outline"}
         iconSize={sideIcon}
@@ -263,7 +263,7 @@ export function GuidePinnedBand({
       <View testID="guide-pinned-close">
         <CloseOverlayButton onPress={onClose} size={sideButton} color={accent} />
       </View>
-    </View>
+    </ScrollView>
   );
 
   return (
@@ -332,7 +332,7 @@ const styles = StyleSheet.create({
   side: {
     flex: 1,
     justifyContent: "space-between",
-    paddingVertical: 8,
+    paddingBottom: 8,
   },
   // The slot follows the column's width while it is dragged, cropping the card it grows.
   crop: {
@@ -380,12 +380,18 @@ const styles = StyleSheet.create({
   slot: {
     color: COLORS.TEXT_SECONDARY,
   },
+  // One row that scrolls sideways where the side is too narrow; its bottom padding is room for a pressed button, not height.
   buttons: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    flexGrow: 0,
+    flexShrink: 0,
+    marginBottom: -8,
+  },
+  buttonsContent: {
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "flex-end",
-    gap: 12,
-    marginHorizontal: 12,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
   },
 });
