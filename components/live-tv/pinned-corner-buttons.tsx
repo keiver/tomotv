@@ -27,6 +27,8 @@ export interface PinnedRecordButton {
   label: string;
   /** Shown beside the glyph while a recording runs: Stop Recording. */
   text?: string;
+  /** A recording runs on the channel: the glyph is red, and the accent otherwise. */
+  recording: boolean;
   onPress: () => void;
 }
 
@@ -65,7 +67,15 @@ export function PinnedCornerButtons({ accent, muted, onToggleMute, record, size,
       />
       {record ? (
         <View testID="guide-pinned-record">
-          <GlassIconButton icon={record.icon} iconSize={iconSize} size={buttonSize} color={COLORS.DESTRUCTIVE} style={glowStyle} onPress={record.onPress} accessibilityLabel={record.label} />
+          <GlassIconButton
+            icon={record.icon}
+            iconSize={iconSize}
+            size={buttonSize}
+            color={record.recording ? COLORS.DESTRUCTIVE : accent}
+            style={glowStyle}
+            onPress={record.onPress}
+            accessibilityLabel={record.label}
+          />
         </View>
       ) : null}
       {size ? (

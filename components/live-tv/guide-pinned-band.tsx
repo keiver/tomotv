@@ -247,7 +247,7 @@ export function GuidePinnedBand({
             icon={recordButton.icon}
             iconSize={sideIcon}
             size={sideButton}
-            color={COLORS.DESTRUCTIVE}
+            color={recordButton.recording ? COLORS.DESTRUCTIVE : accent}
             label={ON_PICTURE ? undefined : recordButton.text}
             style={glow}
             onPress={recordButton.onPress}

@@ -61,11 +61,12 @@ export function usePinnedRecordButton({ channel, program, nowMs, playsRecording,
   const recordingNow = !!recordTimer && runningTimers([recordTimer], nowMs).length > 0;
   const recordButton = useMemo<PinnedRecordButton | null>(() => {
     if (recordTimer === undefined) return null;
-    if (waiting) return { icon: "close-circle-outline", label: t("liveTv.waitingForConnection"), text: t("liveTv.waitingForConnection"), onPress: pressRecord };
+    if (waiting) return { icon: "close-circle-outline", label: t("liveTv.waitingForConnection"), text: t("liveTv.waitingForConnection"), recording: false, onPress: pressRecord };
     return {
       icon: recordTimer ? (recordingNow ? "stop" : "close-circle-outline") : "radio-button-on",
       label: t(recordTimer ? (recordingNow ? "liveTv.stopRecording" : "liveTv.cancelRecording") : "liveTv.record"),
       text: recordingNow ? t("liveTv.stopRecording") : undefined,
+      recording: recordingNow,
       onPress: pressRecord,
     };
   }, [recordTimer, recordingNow, waiting, pressRecord]);
