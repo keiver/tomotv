@@ -1699,28 +1699,67 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
-    it("holds a live channel that stalls in its first minute for the gap to its next start buffer, then plays", async () => {
+    it("lets AVPlayer recover from early live stalls while learning the next start buffer once per stall", async () => {
       resetLiveStartBuffersForTests();
       mockDetails.mockResolvedValue(originChannel());
-      const { ref } = await mount({ videoId: "video-1" });
-
+      const { ref, renderer } = await mount({ videoId: "video-1" });
       jest.useFakeTimers();
       try {
         await act(async () => {
-          ref.current!.get().videoCallbacks.onPlaybackStateChanged({ isPlaying: true, isSeeking: false } as never);
           ref.current!.get().play();
+          ref.current!.get().videoCallbacks.onPlaybackStateChanged({ isPlaying: true, isSeeking: false } as never);
+        });
+        for (const [recoveryMs, nextBuffer] of [
+          [2843, 6],
+          [360, 15],
+        ]) {
+          await act(async () => {
+            jest.advanceTimersByTime(10_000);
+            ref.current!.get().videoCallbacks.onBuffer({ isBuffering: true });
+            ref.current!.get().videoCallbacks.onBuffer({ isBuffering: true });
+          });
+          expect(liveStartBufferSeconds("video-1")).toBe(nextBuffer);
+          expect(ref.current!.get().paused).toBe(false);
+          await act(async () => {
+            jest.advanceTimersByTime(recoveryMs);
+            ref.current!.get().videoCallbacks.onBuffer({ isBuffering: false });
+          });
+          expect(ref.current!.get().paused).toBe(false);
+        }
+        await act(async () => {
+          jest.advanceTimersByTime(LIVE_STALL_DEADLINE_MS);
+        });
+        expect(ref.current!.get().state.type).not.toBe("ERROR");
+        expect(liveStartBufferSeconds("video-1")).toBe(15);
+      } finally {
+        await act(async () => renderer.unmount());
+        jest.useRealTimers();
+        resetLiveStartBuffersForTests();
+      }
+    });
+
+    it("preserves a viewer pause during early live buffering and recovery", async () => {
+      resetLiveStartBuffersForTests();
+      mockDetails.mockResolvedValue(originChannel());
+      const { ref, renderer } = await mount({ videoId: "video-1" });
+      jest.useFakeTimers();
+      try {
+        await act(async () => {
+          ref.current!.get().play();
+          ref.current!.get().videoCallbacks.onPlaybackStateChanged({ isPlaying: true, isSeeking: false } as never);
         });
         await act(async () => {
-          jest.advanceTimersByTime(5_000);
           ref.current!.get().videoCallbacks.onBuffer({ isBuffering: true });
         });
-        expect(ref.current!.get().paused).toBe(true);
-        expect(liveStartBufferSeconds("video-1")).toBe(6);
-        await act(async () => {
-          jest.advanceTimersByTime(4_000);
-        });
         expect(ref.current!.get().paused).toBe(false);
+        await act(async () => {
+          ref.current!.get().pause();
+          ref.current!.get().videoCallbacks.onBuffer({ isBuffering: false });
+          jest.advanceTimersByTime(15_000);
+        });
+        expect(ref.current!.get().paused).toBe(true);
       } finally {
+        await act(async () => renderer.unmount());
         jest.useRealTimers();
         resetLiveStartBuffersForTests();
       }

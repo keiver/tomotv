@@ -651,19 +651,13 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   // nothing fires the ladder and playback hangs forever.
   const stallWatchRef = useRef<{ pos: number; timer: ReturnType<typeof setTimeout> } | null>(null);
   // A live attempt's first minute of picture: a stall in it steps the channel's start buffer up (tomo-live startBuffer).
-  type LiveStart = { attempt: number; at: number; stalled: boolean; clean: ReturnType<typeof setTimeout> | null; hold: ReturnType<typeof setTimeout> | null };
+  type LiveStart = { attempt: number; at: number; stalled: boolean; clean: ReturnType<typeof setTimeout> | null };
   const liveStartRef = useRef<LiveStart | null>(null);
-  const endLiveStartHold = useCallback(() => {
-    const start = liveStartRef.current;
-    if (start?.hold) clearTimeout(start.hold);
-    if (start) start.hold = null;
-  }, []);
   const endLiveStart = useCallback(() => {
     const start = liveStartRef.current;
     if (start?.clean) clearTimeout(start.clean);
-    endLiveStartHold();
     liveStartRef.current = null;
-  }, [endLiveStartHold]);
+  }, []);
   useEffect(() => endLiveStart, [endLiveStart]);
 
   // Track last logged state for deduplication
@@ -2202,21 +2196,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       // A frozen live channel raises no error and reports nothing, so the server's transcode for it
       // never ends; past the deadline it fails into the live ladder like any other live error.
       if (isLiveRef.current) {
-        const start = liveStartRef.current;
-        if (data.isBuffering && start?.attempt === requestIdRef.current && start.hold === null && Date.now() - start.at <= LIVE_POOR_START_WINDOW_MS) {
-          start.stalled = true;
-          const holdSeconds = noteLiveStall(videoId, Date.now() - start.at);
-          // The live edge moves on while the picture holds: the hold is the cushion the next step adds.
-          if (holdSeconds !== null && !pausedRef.current) {
-            logger.info("Live channel stalled early, holding to build its buffer", { service: "useVideoPlayback", holdSeconds });
-            setPaused(true);
-            start.hold = setTimeout(() => {
-              start.hold = null;
-              if (isMountedRef.current && liveStartRef.current === start) setPaused(false);
-            }, holdSeconds * 1000);
-          }
-        }
         if (data.isBuffering && stallWatchRef.current == null) {
+          // Learn once per stall for the next tune. Pausing here prevents AVPlayer from resuming when its buffer recovers.
+          const start = liveStartRef.current;
+          const now = Date.now();
+          if (start?.attempt === requestIdRef.current && now - start.at <= LIVE_POOR_START_WINDOW_MS) {
+            start.stalled = true;
+            noteLiveStall(videoId, now - start.at);
+          }
           const attempt = requestIdRef.current;
           const pos = currentTimeRef.current;
           stallWatchRef.current = {
@@ -3330,16 +3317,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
    * Playback control functions
    */
   const play = useCallback(() => {
-    endLiveStartHold();
     setPaused(false);
     reportPauseChange(false);
-  }, [reportPauseChange, endLiveStartHold]);
+  }, [reportPauseChange]);
 
   const pause = useCallback(() => {
-    endLiveStartHold();
     setPaused(true);
     reportPauseChange(true);
-  }, [reportPauseChange, endLiveStartHold]);
+  }, [reportPauseChange]);
 
   const togglePlay = useCallback(() => {
     if (!viewerPaused()) return pause();
@@ -3396,7 +3381,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         admitUntilPlaying(null);
         if (liveStartRef.current?.attempt !== requestIdRef.current) {
           endLiveStart();
-          const start: LiveStart = { attempt: requestIdRef.current, at: Date.now(), stalled: false, clean: null, hold: null };
+          const start: LiveStart = { attempt: requestIdRef.current, at: Date.now(), stalled: false, clean: null };
           start.clean = setTimeout(() => {
             start.clean = null;
             if (!start.stalled) noteLiveCleanStart(videoId);
