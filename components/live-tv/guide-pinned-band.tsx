@@ -274,12 +274,12 @@ export function GuidePinnedBand({
 
   return (
     // The band's own layout too: a rotation moves the slot in the window without changing the slot's size.
-    <Animated.View style={styles.lift} layout={sizeTransition} onLayout={handleBandLayout} testID="guide-pinned-band">
+    <Animated.View style={[styles.lift, opening && styles.openingLift]} layout={sizeTransition} onLayout={handleBandLayout} testID="guide-pinned-band">
       <GestureHandlerRootView style={styles.swipeRoot}>
         <GestureDetector gesture={bandSwipe}>
           <Animated.View style={[styles.band, { borderBottomColor: accent, paddingRight: insets.right }]} hitSlop={{ bottom: EDGE_SLOP }} layout={sizeTransition}>
             <View style={styles.row}>
-              <Animated.View style={[styles.crop, { height: videoH }, cropStyle]}>
+              <Animated.View style={[styles.crop, opening && styles.openingBackground, { height: videoH }, cropStyle]}>
                 <Animated.View ref={slotRef} style={[styles.grow, { width: videoW, height: videoH }, growStyle]} onLayout={measure} collapsable={false}>
                   <View style={[opening ? styles.dimmed : styles.fill, showTile && styles.tileSeat]}>
                     {showTile ? (
@@ -325,6 +325,13 @@ const styles = StyleSheet.create({
     shadowRadius: 18,
     // An opaque shadow caster: the shadow's shape is the band's box, not a pass over every view inside it.
     backgroundColor: COLORS.BACKGROUND,
+  },
+  // The column divider sits at 2. Keep its line behind the picture while tuning in.
+  openingLift: {
+    zIndex: 3,
+  },
+  openingBackground: {
+    backgroundColor: COLORS.BACKGROUND_DEEP,
   },
   band: {
     overflow: "hidden",
