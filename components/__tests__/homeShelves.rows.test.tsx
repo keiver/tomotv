@@ -236,8 +236,11 @@ describe("rows already reached", () => {
 
   it("stay mounted down to the lowest row that answered", async () => {
     const tree = await render();
+    mockWindow = { width: 1920, height: 300, scale: 1, fontScale: 1 };
+    await act(async () => tree.update(page({ libraries: [...LIBRARIES] as never[] })));
     const kept = () => tree.root.findByType(FlatList).props.initialNumToRender;
     const rows = itemRows(tree);
+    expect(kept()).toBe(1);
     act(() => rows[rows.length - 1].onSettled(false));
     expect(kept()).toBe(13);
     act(() => rows[0].onSettled(true));
