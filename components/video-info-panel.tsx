@@ -97,6 +97,8 @@ import { showToast } from "@/services/toast";
 const IS_TV = Platform.isTV;
 // iPad and Mac centre the panel's card and stack its CTAs content-sized; iPhone's card sits on the bottom edge.
 const IS_PAD = !IS_TV && Platform.OS === "ios" && Platform.isPad;
+// The touch card's side padding.
+const CARD_PAD = 20;
 // Added to the artwork hero's height, pushing the title and everything under it down.
 const HERO_GROW = 35;
 // TV: the title and CTA row rise this far onto the art, so the CTAs land on its foot.
@@ -147,15 +149,17 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   const [inGroup, setInGroup] = useState(false);
   useEffect(() => subscribeSyncPlay((snap) => setInGroup(snap.group !== null)), []);
   const { showGlobalLoader } = useLoadingActions();
-  // Portrait sheet width can't fit two labeled CTAs side by side without wrapping.
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
-  const stackCtas = !IS_TV && windowHeight >= windowWidth;
   // Measured hero width → explicit clamped height. aspectRatio + maxHeight must never
   // meet on the hero: when Yoga clamps the height it re-derives the WIDTH from the
   // ratio, and the artwork covers only part of the header.
   // Seeded, not zero: the hero spans the card, so the first paint already has the final height
   // and onLayout only refines it.
   const [heroWidth, setHeroWidth] = useState(IS_TV ? Math.min(1100, windowWidth * 0.86) : padFitWidth(windowWidth, insets.left + insets.right, IS_PAD ? "center" : "bottom"));
+  // Touch: the CTA row's width the last time it was laid out side by side. A row that wraps spans the card's
+  // padded width, so the CTAs stack from that width down; one that fits is narrower and stays a row.
+  const [ctaRowWidth, setCtaRowWidth] = useState<number | null>(null);
+  const stackCtas = !IS_TV && ctaRowWidth != null && ctaRowWidth >= heroWidth - 2 * CARD_PAD - 0.5;
   // The last hero load's answer: its image, or null when it failed and the kind glyph stands in.
   const [heroLoad, setHeroLoad] = useState<{ uri: string; ref: ImageRef | null }>({ uri: "", ref: null });
   // Seeded heroWidth paints frame one; this says the measured one has landed, and the fade
@@ -823,7 +827,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   // Touch lays the content out unseen first: the card shows once the hero and the scroll content have measured,
   // at the height it keeps, never growing in front of the viewer.
   const [contentSized, setContentSized] = useState(false);
-  const shown = ready && (IS_TV || (heroMeasured && contentSized));
+  const shown = ready && (IS_TV || (heroMeasured && contentSized && ctaRowWidth != null));
   // Before paint, so the route's card appears in the same frame as the content.
   useLayoutEffect(() => {
     if (shown && details) onReady?.(details);
@@ -887,7 +891,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
 
   const recordShown = recordTimer !== undefined && (!!recordTimer || !programEnded);
   const seriesShown = recordTimer !== undefined && !!liveProgram?.IsSeries && !externalProgram;
-  // Portrait phone puts Watch and Record side by side, as the TV row does, splitting the gutter width.
+  // A stacked phone keeps Watch and Record side by side, as the TV row does, splitting the gutter width.
   // A lone button, and iPad's stack, stay content-sized like every other CTA.
   const livePaired = stackCtas && !IS_PAD && watchable && recordShown;
   // TV: the row's first live CTA, where Up from the groups bar's + lands.
@@ -974,7 +978,9 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   // CTA row through File: one fragment, hosted by both platform layouts.
   const sections = details ? (
     <>
-      <View style={[styles.ctaRow, stackCtas && styles.ctaColumn, livePaired && styles.ctaColumnFull]}>
+      <View
+        style={[styles.ctaRow, stackCtas && styles.ctaColumn, livePaired && styles.ctaColumnFull]}
+        onLayout={IS_TV || stackCtas ? undefined : (event) => setCtaRowWidth(event.nativeEvent.layout.width)}>
         {isContainer ? (
           folderCtas.length > 0 ? (
             folderCtas
@@ -1465,7 +1471,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 48,
   },
   cardPad: {
-    paddingHorizontal: 20,
+    paddingHorizontal: CARD_PAD,
   },
   metaBlock: {
     marginTop: IS_TV ? 18 : 12,
@@ -1514,7 +1520,7 @@ const styles = StyleSheet.create({
     gap: IS_TV ? 28 : 16,
     marginTop: IS_TV ? 28 : 22,
   },
-  // Portrait stack: one width for the whole stack, taken from the widest button. Hierarchy
+  // The stack, when the row does not fit: one width for the whole stack, taken from the widest button. Hierarchy
   // is fill against outline, never button size.
   ctaColumn: {
     flexDirection: "column",
