@@ -187,7 +187,7 @@ export function GuidePinnedBand({
       onClose={onClose}
     />
   );
-  // The player draws above the guide, so the copy over the playing picture is the host's, and it takes the swipe there.
+  // PlayerHost mounts this copy with the inline video. Its controls are ready as soon as the picture appears.
   const hostOverlay = useMemo(
     () =>
       showTile ? null : (
@@ -197,7 +197,7 @@ export function GuidePinnedBand({
           record={recordButton}
           extended={extended}
           bar={onPicture}
-          playing={playing}
+          playing
           accent={accent}
           swipe={overlaySwipe}
           muted={muted}
@@ -207,7 +207,7 @@ export function GuidePinnedBand({
           onClose={onClose}
         />
       ),
-    [showTile, name, mark, recordButton, extended, onPicture, playing, accent, overlaySwipe, muted, toggleMute, toggleSize, onOpen, onClose],
+    [showTile, name, mark, recordButton, extended, onPicture, accent, overlaySwipe, muted, toggleMute, toggleSize, onOpen, onClose],
   );
   useEffect(() => setInlineOverlay(hostOverlay), [hostOverlay, setInlineOverlay]);
   useEffect(() => () => setInlineOverlay(null), [setInlineOverlay]);
