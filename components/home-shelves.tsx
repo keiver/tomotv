@@ -22,6 +22,7 @@ import { homeRowSeed, readHomeSnapshot, saveHomeRow, saveHomeViews } from "@/ser
 import { isFolder, signOut } from "@/services/jellyfinApi";
 import { JellyfinItem } from "@/types/jellyfin";
 import { type HomeRow, homeRows, rowGate, rowKey } from "@/utils/homeRows";
+import { createNearRows, nearRowKeys } from "@/utils/nearRows";
 import { cardResumeProgress } from "@/utils/resumeProgress";
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused, useRouter } from "expo-router";
@@ -61,7 +62,7 @@ interface HomeShelvesProps {
  * The Home tab body: horizontal shelves over the static ambient canvas, Tomo's own rows or the
  * account's Jellyfin sections. The top row with cards takes the launch focus; empty shelves collapse.
  * The first commit mounts the rows that fit the screen; a row further down mounts, and reads the
- * server, when it comes within a screen. Rows paint first from the Home kept on the device.
+ * server, when it comes within a screen, and stays mounted from then on. Rows paint first from the Home kept on the device.
  */
 export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRetry, onLibraryPress }: HomeShelvesProps) {
   const router = useRouter();
@@ -118,6 +119,9 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
   const [settled, setSettled] = useState<Record<string, boolean>>(() => Object.fromEntries(Object.entries(stored?.rows ?? {}).map(([key, cards]) => [key, cards.length > 0])));
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
   const [waitOver, setWaitOver] = useState(false);
+  // How many rows from the top stay mounted: down to the lowest one that answered.
+  const [reachedRows, setReachedRows] = useState(0);
+  const [nearRows] = useState(createNearRows);
   const rowsShown = libraries.length > 0 && !waitingForSetup;
   useEffect(() => {
     if (!rowsShown) return;
@@ -130,10 +134,14 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
   const rowHandlers = useMemo(
     () =>
       new Map(
-        keys.map((key) => [
+        keys.map((key, index) => [
           key,
           {
-            settle: (hasCards: boolean) => setSettled((prev) => (prev[key] === hasCards ? prev : { ...prev, [key]: hasCards })),
+            near: nearRows.row(key),
+            settle: (hasCards: boolean) => {
+              setSettled((prev) => (prev[key] === hasCards ? prev : { ...prev, [key]: hasCards }));
+              setReachedRows((prev) => Math.max(prev, index + 1));
+            },
             loaded: (cards: readonly unknown[]) => saveHomeRow(homeLayout, key, cards),
             focus: () => {
               if (!IS_TV) return;
@@ -143,7 +151,7 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
           },
         ]),
       ),
-    [keys, homeLayout],
+    [keys, homeLayout, nearRows],
   );
   const gates = useMemo(() => rowGate(keys, { ...settled, libraries: true }, waitOver), [keys, settled, waitOver]);
   const librariesIndex = keys.indexOf("libraries");
@@ -274,6 +282,14 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
   const shortestShelf = useShortestShelfHeight();
   const firstRows = Math.max(1, Math.ceil(windowHeight / shortestShelf));
 
+  const handleVisibleRows = useCallback(
+    ({ viewableItems }: { viewableItems: readonly { key: string }[] }) => {
+      const visible = viewableItems.map((token) => token.key);
+      if (visible.length > 0) nearRows.set(nearRowKeys(keys, visible, settled, firstRows));
+    },
+    [keys, settled, firstRows, nearRows],
+  );
+
   const renderRow = useCallback(
     ({ item: row, index }: { item: HomeRow; index: number }) => {
       const key = keys[index];
@@ -306,6 +322,7 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
               onItemFocus={handlers.focus}
               initialItems={homeRowSeed<JellyfinItem>(homeLayout, key)}
               onLoaded={handlers.loaded}
+              nearRow={handlers.near}
             />
           ) : null}
         </View>
@@ -332,13 +349,14 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
             data={rows}
             keyExtractor={rowKey}
             renderItem={renderRow}
-            initialNumToRender={firstRows}
+            initialNumToRender={Math.max(firstRows, reachedRows)}
             maxToRenderPerBatch={2}
             windowSize={3}
             contentContainerStyle={scrollContentStyle}
             contentInsetAdjustmentBehavior="never"
             showsVerticalScrollIndicator={false}
             maintainVisibleContentPosition={heldRow}
+            onViewableItemsChanged={handleVisibleRows}
           />
         </CardZoomPinch>
       )}

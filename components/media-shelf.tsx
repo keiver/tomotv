@@ -141,6 +141,7 @@ export function MediaShelf<T>({ title, dot, data, slotShapeFor, renderItem, keyE
           removeClippedSubviews={false}
           initialNumToRender={viewportCards}
           maxToRenderPerBatch={viewportCards}
+          windowSize={3}
           contentContainerStyle={rowContentStyle}
           ListFooterComponent={endGuide}
           ListFooterComponentStyle={endGuide ? styles.endGuideSlot : undefined}

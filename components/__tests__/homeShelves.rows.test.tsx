@@ -15,6 +15,7 @@ type RowProps = {
   onItemFocus: () => void;
   initialItems?: unknown[];
   onLoaded?: (items: unknown[]) => void;
+  nearRow?: { isNear: () => boolean };
 };
 type ContinueProps = { mediaTypes?: string; nextUp?: boolean; hidden?: boolean; claimsFocus?: boolean; onSettled?: (hasCards: boolean) => void };
 
@@ -223,6 +224,38 @@ describe("rows mounted in the first commit", () => {
   it("keeps one screen of rows mounted on each side of the screen", async () => {
     const tree = await render();
     expect(tree.root.findByType(FlatList).props).toMatchObject({ windowSize: 3, maxToRenderPerBatch: 2 });
+    act(() => tree.unmount());
+  });
+});
+
+describe("rows already reached", () => {
+  beforeEach(() => {
+    act(() => updateUiPreferences({ homeLayout: "jellyfin", homeFavorites: "byType" }));
+    mockSetup = { sections: ["smalllibrarytiles", "resume", "nextup", "latestmedia"], latestExcludes: [] };
+  });
+
+  it("stay mounted down to the lowest row that answered", async () => {
+    const tree = await render();
+    const kept = () => tree.root.findByType(FlatList).props.initialNumToRender;
+    const rows = itemRows(tree);
+    act(() => rows[rows.length - 1].onSettled(false));
+    expect(kept()).toBe(13);
+    act(() => rows[0].onSettled(true));
+    expect(kept()).toBe(13);
+    act(() => tree.unmount());
+  });
+
+  it("learn from the rows on screen whether they are near it", async () => {
+    const tree = await render();
+    mockWindow = { width: 1920, height: 300, scale: 1, fontScale: 1 };
+    await act(async () => tree.update(page({ libraries: [...LIBRARIES] as never[] })));
+    const { data, onViewableItemsChanged } = tree.root.findByType(FlatList).props;
+    const near = () => itemRows(tree).map((props) => props.nearRow?.isNear());
+    expect(near()).not.toContain(false);
+    onViewableItemsChanged({ viewableItems: [{ key: "libraries", item: data[0], index: 0, isViewable: true }], changed: [] });
+    expect(near()).not.toContain(true);
+    onViewableItemsChanged({ viewableItems: [{ key: "nextUp", item: data[2], index: 2, isViewable: true }], changed: [] });
+    expect(near().slice(0, 3)).toEqual([true, true, false]);
     act(() => tree.unmount());
   });
 });

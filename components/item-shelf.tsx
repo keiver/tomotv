@@ -9,6 +9,7 @@ import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
 import { isFolder, subscribeFavoriteChange } from "@/services/jellyfinApi";
 import { isFavoriteChannel } from "@/services/liveTvPreferences";
 import { JellyfinItem } from "@/types/jellyfin";
+import type { NearRow } from "@/utils/nearRows";
 import { cardResumeProgress } from "@/utils/resumeProgress";
 import { useFocusEffect } from "expo-router";
 import React, { startTransition, useCallback, useRef, useState } from "react";
@@ -33,6 +34,8 @@ interface ItemShelfProps {
   initialItems?: JellyfinItem[];
   /** Each load the source answered, with its items. */
   onLoaded?: (items: JellyfinItem[]) => void;
+  /** A reload due while the shelf is far from the screen waits until it comes near; its first load never waits. */
+  nearRow?: NearRow;
 }
 
 /**
@@ -41,25 +44,40 @@ interface ItemShelfProps {
  * (poster / square / wide) so nothing letterboxes. Container cards (Series, MusicAlbum...)
  * navigate into their browse screen, playable leaves play (the library grid's dispatch).
  */
-export function ItemShelf({ title, fetch, refreshOnFavoriteChange = false, onItemFocus, hidden = false, claimsFocus = false, onSettled, showAiring = false, initialItems, onLoaded }: ItemShelfProps) {
+export function ItemShelf({
+  title,
+  fetch,
+  refreshOnFavoriteChange = false,
+  onItemFocus,
+  hidden = false,
+  claimsFocus = false,
+  onSettled,
+  showAiring = false,
+  initialItems,
+  onLoaded,
+  nearRow,
+}: ItemShelfProps) {
   const openItem = useOpenShelfItem();
   const onItemLongPress = useItemLongPress();
   const preferences = useLiveTvPreferences();
   const [items, setItems] = useState<JellyfinItem[]>(() => initialItems ?? []);
   const shownCount = useRef(initialItems?.length ?? 0);
+  const answered = useRef(false);
 
-  // Reload on every screen focus, like the Continue shelf. Only the newest load may write,
+  // Every screen focus makes a reload due, like the Continue shelf. Only the newest load may write,
   // so a slow earlier response can't land its stale list on top of a fresh one.
   useFocusEffect(
     useCallback(() => {
       let cancelled = false;
       let latestLoad = 0;
+      let due = false;
       if (shownCount.current > 0) onSettled?.(true);
 
       const load = async () => {
         const loadId = ++latestLoad;
         const result = await fetch();
         if (cancelled || loadId !== latestLoad) return;
+        answered.current = true;
         if (result !== null) {
           shownCount.current = result.length;
           onLoaded?.(result);
@@ -72,18 +90,27 @@ export function ItemShelf({ title, fetch, refreshOnFavoriteChange = false, onIte
         startTransition(() => setItems(result));
       };
 
+      const reload = () => {
+        due = answered.current && nearRow?.isNear() === false;
+        if (!due) load();
+      };
+      const stopWatching = nearRow?.onNear(() => {
+        if (due) reload();
+      });
+
       // Focus regain happens mid pop-transition; defer a tick to keep setState out of that commit.
       const interaction = setImmediate(() => {
-        if (!cancelled) load();
+        if (!cancelled) reload();
       });
-      const unsubscribe = refreshOnFavoriteChange ? subscribeFavoriteChange(() => load()) : undefined;
+      const unsubscribe = refreshOnFavoriteChange ? subscribeFavoriteChange(reload) : undefined;
 
       return () => {
         cancelled = true;
         clearImmediate(interaction);
         unsubscribe?.();
+        stopWatching?.();
       };
-    }, [fetch, refreshOnFavoriteChange, onSettled, onLoaded]),
+    }, [fetch, refreshOnFavoriteChange, onSettled, onLoaded, nearRow]),
   );
 
   const renderItem = useCallback(

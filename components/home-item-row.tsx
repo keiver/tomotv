@@ -4,6 +4,7 @@ import type { StringKey } from "@/services/i18n/strings";
 import { fetchActiveRecordings, fetchChannels, fetchFavoriteItems, fetchLatestItems, fetchNextUpItems, fetchResumeItems } from "@/services/jellyfinApi";
 import { JellyfinItem } from "@/types/jellyfin";
 import { FAVORITE_GROUPS, type FavoriteGroupId, type HomeRow } from "@/utils/homeRows";
+import type { NearRow } from "@/utils/nearRows";
 import React, { useMemo } from "react";
 
 type ShelfRow = Exclude<HomeRow, { kind: "libraries" } | { kind: "continue" }>;
@@ -56,10 +57,11 @@ interface HomeItemRowProps {
   onItemFocus: () => void;
   initialItems?: JellyfinItem[];
   onLoaded?: (items: JellyfinItem[]) => void;
+  nearRow?: NearRow;
 }
 
 /** One self-loading home row drawn as a shelf. */
-export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus, initialItems, onLoaded }: HomeItemRowProps) {
+export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus, initialItems, onLoaded, nearRow }: HomeItemRowProps) {
   const viewId = row.kind === "latest" ? row.viewId : undefined;
   const group = row.kind === "favorites" ? row.group : undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -76,6 +78,7 @@ export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus, 
       onItemFocus={onItemFocus}
       initialItems={initialItems}
       onLoaded={onLoaded}
+      nearRow={nearRow}
     />
   );
 }
