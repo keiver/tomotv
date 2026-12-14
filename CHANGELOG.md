@@ -8,8 +8,17 @@ All notable changes to Tomo TV are documented here.
 
 - The App Store name is now "Tomo TV, an Open Media Player". App Review rejected "Tomo TV, a Jellyfin Client" under guideline 4.1(c), and the App Review Board upheld the rejection. Tomo still connects to Jellyfin servers
 - A filtered library keeps its folders: a show, season, album or folder stays when something inside it matches, and opens to its matches. Sort & Filter ends with Show results, In folders or All together, saved per library; All together is the earlier single list of every match
+- Live TV always plays on the device. Jellyfin's own HLS copy of a channel is no longer used, and a channel the server offers only that way does not play
+- Multiview opens on four equal spots. A saved layout is kept
+- Opening a video or a channel goes straight to the player, with no loading overlay over the screen before it. Audio and folder plays that wait on the server keep it
 
 ### Added
+
+- Live TV: a channel plays on through ad breaks and splices. The engine reads the channel's HLS playlists itself and keeps one timeline across each break, also when the break is packaged on other stream ids or its audio has another sample rate or channel count (`@keiver/tomo-engine@1.8.2`)
+- Live TV: UDP, RTP, RTSP, RTMP and MMS channel sources are read by the engine directly
+- Live TV: a channel that falls behind after a stable start reopens once on a deeper buffer. Never on a one-connection provider or a hardware tuner (`@keiver/tomo-live@1.6.1`)
+- Multiview: spots use every connection the provider's limit allows. The focused spot shows a title pill with the channel, program and time left, an opening spot shows its logo and a spinner, and a strip card marks its picture NOW or EARLIER. Card pictures are not refreshed while Multiview is open
+- Info panel: every circle shows what its press does under it, on every platform
 
 - A picture from the library or Photos as the background, with an optional blur
   - Appearance, Background, Picture lists every poster, fanart, thumb and photo the server holds for the library. iPhone, iPad and Mac also offer the Photos picker
@@ -47,7 +56,11 @@ All notable changes to Tomo TV are documented here.
 - Books: changing the text size keeps your place in the text. The pill shows page and page count for every book. On Apple TV the title and page pill stays on screen, a pill names the text size in use, and the arrows and pills sit inside the page margins. On iPhone, iPad and Mac, Close is its own glass button and a glass pill steps the text size. Control glyphs use the theme accent
 - Shelf and settings section headings use the primary text colour, with a shadow over artwork
 - A card's corner notch casts its shadow from its filled body on every platform, so the shadow is no longer traced from the notch's pixels. Buttons and Live TV glows are box shadows, and the multiview tile drops a glow its clipping never drew
-- A channel card's corner badge is a TV mark and the channel number, where it read CHANNEL
+- A channel card's corner badge is a broadcast mark and the channel number, where it read CHANNEL
+- Live TV: a segment still arriving on a slow link is no longer cancelled at 5 seconds: it has 20, and 10 without a byte (`@keiver/tomo-engine@1.8.2`)
+- A subtitle track picked mid-play has its cues after a seek back (`@keiver/tomo-engine@1.8.2`)
+- A remembered audio language no longer replaces the file's opening track when that track carries no language (`@keiver/tomo-engine@1.8.2`)
+- Apple TV: Menu is ignored from the player's close until the screen beneath has appeared
 - Live TV guide: channel cards drop the lit edge and take the program grid's left line
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture

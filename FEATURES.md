@@ -87,6 +87,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Movies, shows, music videos, trailers and home videos                   | Yes      | Yes          | Yes |                                                           |
 | Collections and playlists                                               | Yes      | Yes          | Yes |                                                           |
 | Cards show progress, watched, favorite and episode numbers              | Yes      | Yes          | Yes |                                                           |
+| A switch per card badge: item counts, numbers, Live TV marks            | Yes      | Yes          | Yes | Appearance, Cards                                         |
 | Pinch to make cards bigger or smaller                                   | No       | Yes          | Yes | Home, folders and search; Command-plus and minus on Mac   |
 | A folder with no picture shows a collage of what it holds               | Yes      | Yes          | Yes |                                                           |
 | Info panel: cast, ratings, plot, technical details                      | Yes      | Yes          | Yes | Hold a card to open it                                    |
@@ -98,6 +99,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Swipe an info panel to the next item                                    | No       | Yes          | Yes |                                                           |
 | Sort by name, date added, release date, year, rating or runtime         | Yes      | Yes          | Yes | Per library, saved on the account; shows and music differ |
 | Filters: favorite, played, unplayed, genre, artist, year                | Yes      | Yes          | Yes | Per library, saved on the account                         |
+| Filtered results In folders or All together                             | Yes      | Yes          | Yes | In folders is the default                                 |
 | Shuffle                                                                 | Yes      | Yes          | Yes |                                                           |
 | Posters generated on the device when the server has none                | Yes      | Yes          | Yes | A setting, on by default                                  |
 
@@ -159,6 +161,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Offline playback                                                        | No       | Yes          | Yes | Progress syncs when the app next reaches the server |
 | Losing the connection says so and opens Downloads                       | No       | Yes          | Yes | Downloads opens when a finished download can play   |
 | Shuffle a downloaded folder                                             | No       | Yes          | Yes |                                                     |
+| Downloads in Finder and the Files app                                   | No       | Yes          | No  | iPhone and iPad                                     |
 | Remove one, a folder, or everything                                     | No       | Yes          | Yes | Hold the storage gauge to remove everything         |
 
 ## Music, photos and books
