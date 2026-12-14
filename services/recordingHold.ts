@@ -2,7 +2,7 @@
  * Server recordings on a one-connection provider: the engine learns which providers a recording reads and,
  * at a limit of 1, opens nothing on them.
  */
-import { cancelTimer, createTimer, deleteItem, deleteRecording, fetchInProgressRecording, fetchTimerDefaults, fetchTimers, readRecordingStart } from "@/services/jellyfinApi";
+import { cancelTimer, deleteItem, deleteRecording, fetchInProgressRecording, fetchTimers, readRecordingStart } from "@/services/jellyfinApi";
 import { t } from "@/services/i18n";
 import { getRecordingStatus, recordingWindow, refreshRecordingStatus, subscribeRecordingStatus } from "@/services/recordingStatus";
 import { hideRefusedRecording } from "@/services/refusedRecordings";
@@ -20,8 +20,7 @@ const PENDING_TTL_MS = 120_000;
 const POLL_MS = 250;
 /** MPEG-TS sync byte: the first byte of a recording that got the stream. */
 const TS_SYNC = 0x47;
-/** Cancels that found video, not a refusal: after this many the provider is slow to send, not refusing. */
-const VIDEO_FLUSHES_TO_STOP = 2;
+const START_CHECK_MS = 30_000;
 
 export function channelOrigin(channelId: string | null | undefined): string | null {
   return (channelId && playlistChannelById(channelId)?.originKey) || null;
@@ -168,7 +167,7 @@ export function syncRecordingHolds(nowMs = Date.now()): void {
     }
     // Let go at the warning, so this device was the reader: the started recording is checked for the stream.
     leading.delete(originKey);
-    if (!checking.has(originKey)) void checkRecording(originKey, live, () => recreateTimer(live));
+    if (!checking.has(originKey)) void checkRecording(originKey, live);
   }
   for (const originKey of pending.keys()) next.add(originKey);
   for (const originKey of checking.keys()) next.add(originKey);
@@ -207,7 +206,7 @@ async function holdOrigin(originKey: string, starting: JellyfinTimer | null): Pr
   const before = starting ? await originConnections(originKey) : null;
   await setOriginRecording(originKey, true);
   if (!starting || !before || before.active === 0 || before.budget !== 1) return;
-  void checkRecording(originKey, starting, () => recreateTimer(starting));
+  void checkRecording(originKey, starting);
 }
 
 // The engine resolves setOriginRecording even when it could not apply the change, so its own held state, not the
@@ -262,7 +261,7 @@ export function watchRecordingsWhilePlaying(channelId: string): () => void {
 }
 
 /**
- * The timer recording on the channel's provider now, the one being checked while it is made again; null when none is.
+ * The timer recording on the channel's provider now, including one still starting; null when none is.
  * A hook passes the status and check version it read, so a memoizing compiler recomputes when either moves.
  */
 export function heldRecording(channelId: string, status = getRecordingStatus(), _checkVersion = checkVersion, nowMs = Date.now()): JellyfinTimer | null {
@@ -350,81 +349,39 @@ async function currentTimer(channelId: string, programId?: string): Promise<Jell
   return activeRecordTimer(await fetchTimers(), { programId, channelId }, Date.now());
 }
 
-/** A refused airing made again: a program's defaults bring back its own timer, series link kept; a manual timer is made anew. */
-async function recreateTimer(timer: JellyfinTimer): Promise<void> {
-  if (timer.ProgramId) {
-    await createTimer(await fetchTimerDefaults(timer.ProgramId));
-    return;
-  }
-  const defaults = await fetchTimerDefaults();
-  await createTimer({ ...defaults, ChannelId: timer.ChannelId, Name: timer.Name, StartDate: new Date().toISOString(), EndDate: timer.EndDate });
-}
-
-/** After a write that started a recording now: the recording is checked until it has the stream. */
-export async function checkNewRecording(channelId: string, programId: string | undefined, recreate: () => Promise<void>): Promise<void> {
+/** Observe the original timer only. A recording can appear before FFmpeg flushes its first packet. */
+export async function checkNewRecording(channelId: string, programId?: string): Promise<void> {
   const originKey = channelOrigin(channelId);
   if (!originKey) return;
-  const timer = await currentTimer(channelId, programId);
-  if (!timer) return;
-  await checkRecording(originKey, timer, recreate);
-}
-
-/** The recording the timer writes once it starts; null when the timer stops being live first (cancelled anywhere) or the span ends. */
-async function waitForRecording(timerId: string, endMs: number, mine: () => boolean): Promise<JellyfinItem | null> {
-  while (mine() && Date.now() < endMs) {
-    const timer = (await fetchTimers()).find((candidate) => candidate.Id === timerId);
-    if (!timer || !isActiveTimer(timer)) return null;
-    const item = timer.Status === "InProgress" ? await fetchInProgressRecording(timerId) : null;
-    if (item) return item;
-    await wait(POLL_MS);
+  try {
+    const timer = await currentTimer(channelId, programId);
+    if (timer) await checkRecording(originKey, timer);
+  } catch (error) {
+    logger.warn("New recording timer read failed", error, { service: "RecordingHold" });
   }
-  return null;
 }
 
 async function readsVideo(itemId: string): Promise<boolean> {
   return (await readRecordingStart(itemId))[0] === TS_SYNC;
 }
 
-/**
- * A recording counts only once its file holds video. An empty file is cancelled, which writes out what the provider
- * sent, and made again, until a read finds video. Cancels that found video mean a provider slow to send: after
- * VIDEO_FLUSHES_TO_STOP of them the recording is made once more and left alone.
- */
-async function checkRecording(originKey: string, timer: JellyfinTimer, recreate: () => Promise<void>): Promise<void> {
+/** Startup checks are read-only, including when another device stops the recording during a read. */
+async function checkRecording(originKey: string, timer: JellyfinTimer): Promise<void> {
   const run = ++checkRun;
   const mine = () => checking.get(originKey)?.run === run;
   checking.set(originKey, { run, timer });
   notifyChecks();
   syncRecordingHolds();
-  const { endMs } = recordingWindow(timer);
-  let id: string | null = timer.Id;
-  let videoFlushes = 0;
+  const deadline = Math.min(recordingWindow(timer).endMs, Date.now() + START_CHECK_MS);
   try {
-    while (id && mine() && Date.now() < endMs) {
-      const item = await waitForRecording(id, endMs, mine);
-      if (!item || !mine()) return;
-      if (await readsVideo(item.Id)) return;
-      const readsHere = (await originConnections(originKey))?.active ?? 0;
-      await cancelTimer(id);
-      while (mine() && Date.now() < endMs && (await fetchInProgressRecording(id))) await wait(POLL_MS);
-      if (!mine()) return;
-      if (await readsVideo(item.Id)) videoFlushes += 1;
-      else {
-        // Refused while this device held its reads: those were the provider's limit, as a refused open teaches the engine.
-        if (readsHere > 0) await learnOriginConnectionBudget(originKey, readsHere);
-        await clearRefusedRecording(item.Id);
+    while (mine() && Date.now() < deadline) {
+      const live = (await fetchTimers()).find((candidate) => candidate.Id === timer.Id);
+      if (!live || !holdsNow(live, Date.now()) || !mine()) return;
+      if (live.Status === "InProgress") {
+        const item = await fetchInProgressRecording(timer.Id);
+        if (item && (await readsVideo(item.Id))) return;
       }
-      logger.info("Recording had no stream, made again", { service: "RecordingHold", timerId: id, videoFlushes });
-      await waitForSlot(timer.ChannelId ?? "", originKey, () => mine() && Date.now() < endMs);
-      if (!mine() || Date.now() >= endMs) return;
-      await recreate();
-      if (videoFlushes >= VIDEO_FLUSHES_TO_STOP) return;
-      const next = await currentTimer(timer.ChannelId ?? "", timer.ProgramId);
-      id = next?.Id ?? null;
-      if (next && mine()) {
-        checking.set(originKey, { run, timer: next });
-        notifyChecks();
-      }
+      await wait(1_000);
     }
   } catch (error) {
     logger.warn("Recording check failed", error, { service: "RecordingHold" });
@@ -438,7 +395,7 @@ async function checkRecording(originKey: string, timer: JellyfinTimer, recreate:
   }
 }
 
-/** The recording on the channel's provider once its check has found video; null when there is none to play. */
+/** The recording on the channel's provider once its startup check ends; null when there is none to play. */
 export async function recordingWhenReady(channelId: string): Promise<JellyfinItem | null> {
   if (recordingChecking(channelId)) {
     await new Promise<void>((resolve) => {
@@ -513,7 +470,7 @@ export async function clearRefusedRecording(itemId: string): Promise<void> {
 export async function cancelRecording(timerId: string): Promise<void> {
   const item = await fetchInProgressRecording(timerId).catch(() => null);
   if (!item) {
-    await cancelTimer(timerId);
+    await cancelTimer(timerId, undefined, true);
     return;
   }
   await cancelTimer(timerId, item.Id);

@@ -49,8 +49,8 @@ export function useRecordingSchedule(reloadKey: number) {
     let cancelled = false;
     Promise.all([fetchTimers(), fetchSeriesTimers(), fetchLiveTvManagement()])
       .then(([timers, series, canManage]) => {
-        reportRecordingTimers(timers);
         if (cancelled) return;
+        reportRecordingTimers(timers);
         setSchedule({ timers, series, canManage, isLoading: false, error: null });
         setNowMs(Date.now());
       })
@@ -96,14 +96,20 @@ export function useRecordingSchedule(reloadKey: number) {
   const stopAll = useCallback(async () => {
     setStopping(true);
     try {
-      const failed = await stopRunningTimers(running);
+      // Other devices may have started or stopped recordings since this screen loaded.
+      const timers = await fetchTimers();
+      reportRecordingTimers(timers);
+      const failed = await stopRunningTimers(runningTimers(timers, Date.now()));
       if (failed.length > 0) logger.warn("Stop all recordings left timers running", { screen: "Recordings", failed });
       showToast(failed.length > 0 ? t("liveTv.recordingFailed") : t("liveTv.recordingsStopped"), failed.length > 0 ? "error" : "success");
+    } catch (error) {
+      logger.warn("Stop all recordings failed", error, { screen: "Recordings" });
+      showToast(t("liveTv.recordingFailed"), "error");
     } finally {
       setStopping(false);
       reload();
     }
-  }, [running, reload]);
+  }, [reload]);
   const confirmStopAll = useCallback(() => {
     Alert.alert(t("liveTv.stopAllRecordings"), t("liveTv.stopAllRecordingsConfirm"), [
       { text: t("common.cancel"), style: "cancel" },

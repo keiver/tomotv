@@ -1,5 +1,7 @@
 /** The recording schedule the Recordings screen draws: running first, then upcoming by start, then the series rules, and the account's right to manage them. */
 import { useRecordingSchedule } from "@/hooks/useRecordingSchedule";
+import { cancelTimer, fetchTimers } from "@/services/jellyfinApi";
+import { Alert } from "react-native";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 
@@ -12,6 +14,7 @@ const mockTimers = [
 ];
 let mockCanManage = true;
 jest.mock("@/services/jellyfinApi", () => ({
+  cancelTimer: jest.fn(async () => undefined),
   fetchTimers: jest.fn(async () => mockTimers),
   fetchSeriesTimers: jest.fn(async () => [{ Id: "rule", Name: "Rule" }]),
   fetchLiveTvManagement: jest.fn(async () => mockCanManage),
@@ -58,4 +61,24 @@ it("reports an account that may not manage recordings", async () => {
   const tree = await mount();
   expect(latest().canManage).toBe(false);
   tree.unmount();
+});
+
+it("Stop All reads current timers at confirmation, including a recording started on another device", async () => {
+  const tree = await mount();
+  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  try {
+    latest().confirmStopAll();
+    jest.mocked(fetchTimers).mockResolvedValueOnce([
+      { ...mockTimers[1], Id: "mac", Status: "InProgress" },
+      { ...mockTimers[0], Status: "New" },
+    ]);
+    await act(async () => {
+      alert.mock.calls[0][2]?.[1].onPress?.();
+    });
+    expect(cancelTimer).toHaveBeenCalledTimes(1);
+    expect(cancelTimer).toHaveBeenCalledWith("mac", undefined, true);
+  } finally {
+    alert.mockRestore();
+    tree.unmount();
+  }
 });

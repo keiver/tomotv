@@ -680,7 +680,6 @@ function VideoPlayerBody({ sessionKey, videoId }: { sessionKey: string; videoId:
                     createTimer(programId ? defaults : { ...defaults, ChannelId: channelId, Name: channelName, StartDate: new Date().toISOString(), EndDate: manualEnd }),
                   ),
                 programId,
-                undefined,
                 {
                   signal: wait?.signal,
                   endMs: Date.now() + (recordingMs > 0 ? recordingMs : 3_600_000),

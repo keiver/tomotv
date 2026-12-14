@@ -265,27 +265,24 @@ describe("useRecordActions", () => {
     finish({ free: true, release: mockRelease });
   });
 
-  it("checks the new recording for the stream, making it again with the same write", async () => {
+  it("checks the new recording without passing a second write", async () => {
     const ref = await mount();
     await act(async () => {
       await ref.current!.get().record();
     });
-    expect(checkNewRecording).toHaveBeenCalledWith("ch1", "p1", expect.any(Function));
-    jest.mocked(createTimer).mockClear();
-    await jest.mocked(checkNewRecording).mock.calls[0][2]();
+    expect(checkNewRecording).toHaveBeenCalledWith("ch1", "p1");
     expect(fetchTimerDefaults).toHaveBeenLastCalledWith("p1");
     expect(createTimer).toHaveBeenCalledTimes(1);
   });
 
-  it("a series recorded while airing makes the airing again, never the rule", async () => {
+  it("a series recorded while airing only writes the rule", async () => {
     const ref = await mount();
     await act(async () => {
       await ref.current!.get().recordSeries();
     });
     expect(createSeriesTimer).toHaveBeenCalledTimes(1);
-    await jest.mocked(checkNewRecording).mock.calls[0][2]();
-    expect(createSeriesTimer).toHaveBeenCalledTimes(1);
-    expect(createTimer).toHaveBeenCalledTimes(1);
+    expect(checkNewRecording).toHaveBeenCalledWith("ch1", "p1");
+    expect(createTimer).not.toHaveBeenCalled();
   });
 
   it("a later program's timer is written without letting anything go", async () => {

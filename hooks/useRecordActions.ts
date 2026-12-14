@@ -173,7 +173,7 @@ export function useRecordActions(target: RecordTarget | null) {
       const endMs = program ? programTimes(program).endMs : Date.now();
       return run(
         airing ? "waiting" : "record",
-        () => writeAfterReserve(airing ? channelId : null, async () => createTimer(await fetchTimerDefaults(programId)), programId, undefined, reserveOptions(endMs)),
+        () => writeAfterReserve(airing ? channelId : null, async () => createTimer(await fetchTimerDefaults(programId)), programId, reserveOptions(endMs)),
         doneToast,
         standIn(endMs, airing),
       );
@@ -206,7 +206,6 @@ export function useRecordActions(target: RecordTarget | null) {
             });
           },
           undefined,
-          undefined,
           reserveOptions(endMs),
         ),
       airing ? t("liveTv.recordingStartedFor").replace("{duration}", durationLabel(endMs - startMs)) : t("liveTv.recordingScheduled"),
@@ -226,13 +225,7 @@ export function useRecordActions(target: RecordTarget | null) {
     return run(
       airing ? "waiting" : "series",
       () =>
-        writeAfterReserve(
-          airing ? channelId : null,
-          async () => createSeriesTimer(await fetchTimerDefaults(programId)),
-          programId,
-          async () => createTimer(await fetchTimerDefaults(programId)),
-          { ...reserveOptions(endMs), onReserved: () => setBusy("series") },
-        ),
+        writeAfterReserve(airing ? channelId : null, async () => createSeriesTimer(await fetchTimerDefaults(programId)), programId, { ...reserveOptions(endMs), onReserved: () => setBusy("series") }),
       t("liveTv.recordingScheduled"),
       standIn(endMs, airing, STAND_IN_SERIES_ID),
       STAND_IN_SERIES_ID,
@@ -269,15 +262,9 @@ export interface ReserveOptions {
 /**
  * A timer write that starts a recording now on `channelId`: on a one-connection provider it waits, with no deadline,
  * until this device has let go and the provider counts the connection free; a failed write lets it back. The new
- * recording is then checked for the stream, made again by `recreate`. Resolves whether the timer was written.
+ * recording is then checked for the stream. Resolves whether the timer was written.
  */
-export async function writeAfterReserve(
-  channelId: string | null,
-  write: () => Promise<void>,
-  programId?: string,
-  recreate: () => Promise<void> = write,
-  options: ReserveOptions = {},
-): Promise<boolean> {
+export async function writeAfterReserve(channelId: string | null, write: () => Promise<void>, programId?: string, options: ReserveOptions = {}): Promise<boolean> {
   const reservation = channelId ? await reserveForRecording(channelId, options) : null;
   if (reservation && !reservation.free) return false;
   options.onReserved?.();
@@ -287,7 +274,7 @@ export async function writeAfterReserve(
     reservation?.release();
     throw error;
   }
-  if (channelId) void checkNewRecording(channelId, programId, recreate);
+  if (channelId) void checkNewRecording(channelId, programId);
   return true;
 }
 

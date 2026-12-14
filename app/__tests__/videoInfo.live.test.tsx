@@ -300,7 +300,7 @@ describe("Video info: live items", () => {
     const tree = await mount(airing);
     expect(buttons(tree)).toEqual(["Watch", "Stop Recording", "Record Series"]);
     await press(tree, "Stop Recording");
-    expect(cancelTimer).toHaveBeenCalledWith("t4");
+    expect(cancelTimer).toHaveBeenCalledWith("t4", undefined, true);
     expect(buttons(tree)).toEqual(["Watch", "Record", "Record Series"]);
   });
 

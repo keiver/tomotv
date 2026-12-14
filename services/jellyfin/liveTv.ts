@@ -656,8 +656,9 @@ export async function closeLeftoverOpens(): Promise<void> {
   logger.info("Live opens left by a previous run", { service: "LiveTv", count: ids.length, kept });
 }
 
-async function liveTvRequest(path: string, init: RequestInit = {}, timeout: number = API_TIMEOUTS.NORMAL): Promise<Response> {
+async function liveTvRequest(path: string, init: RequestInit = {}, timeout: number = API_TIMEOUTS.NORMAL, expected?: JellyfinConfig): Promise<Response> {
   const config = await getConfig();
+  if (expected && (expected.server !== config.server || expected.userId !== config.userId || expected.apiKey !== config.apiKey)) throw new Error("Recording session changed");
   if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
   const headers = { Accept: "application/json", "Content-Type": "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey), ...(init.headers ?? {}) };
   const response = await fetchWithTimeout(`${config.server}${path}`, { ...init, headers }, timeout);
@@ -750,10 +751,45 @@ export async function createSeriesTimer(defaults: JellyfinSeriesTimer): Promise<
   await invalidateAfterTimerWrite();
 }
 
-// recordingItemId: the in-progress recording this timer is writing, when the caller has it.
-export async function cancelTimer(timerId: string, recordingItemId?: string): Promise<void> {
-  await liveTvRequest(`/LiveTv/Timers/${encodeURIComponent(timerId)}`, { method: "DELETE" });
-  await invalidateAfterTimerWrite(recordingItemId);
+// Jellyfin can acknowledge DELETE before FFmpeg exits. On this server a ten-second shutdown
+// timeout requeued the same timer one minute later. Only cancel a pending retry of that ID.
+const STOP_SETTLE_MS = 12_000;
+const RECORDING_REFRESH_MS = 2_000;
+
+export async function cancelTimer(timerId: string, recordingItemId?: string, running = !!recordingItemId): Promise<void> {
+  const session = await getConfig();
+  const path = `/LiveTv/Timers/${encodeURIComponent(timerId)}`;
+  const remove = async () => {
+    await liveTvRequest(path, { method: "DELETE" }, API_TIMEOUTS.EXTENDED, session);
+    invalidateRecordingReads(session.userId, recordingItemId);
+  };
+  const remaining = async () => {
+    const response = await liveTvRequest("/LiveTv/Timers", {}, API_TIMEOUTS.NORMAL, session);
+    const { Items } = (await response.json()) as { Items: JellyfinTimer[] };
+    return Items.find((timer) => timer.Id === timerId && timer.Status !== "Cancelled" && timer.Status !== "Completed");
+  };
+
+  await remove();
+  if (!running) return;
+  // DELETE can return while Jellyfin still reports a zero-byte item. Refresh the library
+  // during shutdown, then again on confirmation so an early read cannot leave the grid stale.
+  const refresh = setTimeout(() => invalidateRecordingReads(session.userId, recordingItemId), RECORDING_REFRESH_MS);
+  try {
+    await new Promise((resolve) => setTimeout(resolve, STOP_SETTLE_MS));
+  } finally {
+    clearTimeout(refresh);
+  }
+  const timer = await remaining();
+  if (!timer) {
+    invalidateRecordingReads(session.userId, recordingItemId);
+    return;
+  }
+  const untilStart = Date.parse(timer.StartDate) - Date.now();
+  if (timer.Status === "New" && untilStart > 0 && untilStart <= 60_000) {
+    await remove();
+    if (!(await remaining())) return;
+  }
+  throw new Error("Jellyfin still lists the stopped recording timer");
 }
 
 export async function cancelSeriesTimer(seriesTimerId: string): Promise<void> {
@@ -785,7 +821,7 @@ export async function fetchRecordingFolderIds(): Promise<string[]> {
 /** Finished recordings, ordinary playable items in the server's recordings library. */
 export async function fetchRecordings(): Promise<{ items: JellyfinItem[]; total?: number }> {
   const response = await liveTvRequest(
-    `/LiveTv/Recordings?${await userQuery({ enableImages: "true", enableUserData: "true", fields: "PrimaryImageAspectRatio,Overview", sortBy: "StartDate", sortOrder: "Descending" })}`,
+    `/LiveTv/Recordings?${await userQuery({ enableImages: "true", enableUserData: "true", fields: "PrimaryImageAspectRatio,Overview,MediaSources", sortBy: "StartDate", sortOrder: "Descending" })}`,
   );
   const json = await response.json();
   return { items: withoutRefusedRecordings((json.Items ?? []) as JellyfinItem[]), total: json.TotalRecordCount };

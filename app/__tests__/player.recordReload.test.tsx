@@ -150,7 +150,7 @@ describe("transport bar record after a failed re-read", () => {
     await press();
     expect(cancelTimer).not.toHaveBeenCalled();
     await press();
-    expect(cancelTimer).toHaveBeenCalledWith("t1");
+    expect(cancelTimer).toHaveBeenCalledWith("t1", undefined, true);
   });
 
   it("follows a timer stopped or made again elsewhere, so Stop always cancels the timer recording now", async () => {
@@ -167,7 +167,7 @@ describe("transport bar record after a failed re-read", () => {
     expect(recordButton()).toMatchObject({ title: "liveTv.stopRecording" });
     jest.mocked(fetchTimers).mockResolvedValue([]);
     await press();
-    expect(cancelTimer).toHaveBeenCalledWith("t2");
+    expect(cancelTimer).toHaveBeenCalledWith("t2", undefined, true);
   });
 });
 

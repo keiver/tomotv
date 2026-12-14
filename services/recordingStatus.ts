@@ -54,7 +54,7 @@ export function runningTimers(timers: JellyfinTimer[], nowMs: number): JellyfinT
 
 /** Deletes every given timer, the Schedule screen's Stop All; the ids whose delete failed come back. */
 export async function stopRunningTimers(running: JellyfinTimer[]): Promise<string[]> {
-  const results = await Promise.allSettled(running.map((timer) => cancelTimer(timer.Id)));
+  const results = await Promise.allSettled(running.map((timer) => cancelTimer(timer.Id, undefined, true)));
   return running.filter((_, index) => results[index].status === "rejected").map((timer) => timer.Id);
 }
 

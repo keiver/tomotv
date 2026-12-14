@@ -25,6 +25,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
 
+// A short recording can contain video. Exclude only files Jellyfin reports as empty across every source.
+function hasRecordingFile(item: JellyfinItem): boolean {
+  return !item.MediaSources?.length || item.MediaSources.some((source) => source.Size !== 0);
+}
+
 /**
  * The guide's recordings: what records now, what is set to record and the series rules above the finished recordings.
  * A root route: TV crossfades it, phone pushes it under a native bar.
@@ -72,7 +77,7 @@ export default function RecordingsScreen() {
     const load =
       filterKey && folderId ? Promise.all(folderIds.map((id) => fetchFilteredVideos(id, filters))).then((pages) => ({ items: pages.flat().sort(compareItems(filters)) })) : fetchRecordings();
     load
-      .then(({ items }) => !cancelled && setRecordings({ items, isLoading: false, error: null }))
+      .then(({ items }) => !cancelled && setRecordings({ items: items.filter(hasRecordingFile), isLoading: false, error: null }))
       .catch((err) => {
         logger.warn("Recordings load failed", err, { screen: "Recordings" });
         if (!cancelled) setRecordings((current) => ({ ...current, isLoading: false, error: err instanceof Error ? err.message : String(err) }));

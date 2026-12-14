@@ -15,6 +15,7 @@ import {
   resolveChannel,
   resolveChannelOrigin,
   resolveChannelWithoutOpen,
+  subscribeRecordingsChange,
 } from "../jellyfinApi";
 import { dashProtection, drmKeyFormat, liveStreamUrlFor } from "../jellyfin/liveTv";
 import { recordClose, recordedOpens, recordOpen } from "../jellyfin/liveOpens";
@@ -1286,6 +1287,63 @@ describe("guide and DVR calls", () => {
     await cancelSeriesTimer("s1");
     expect((global.fetch as jest.Mock).mock.calls[4][0]).toBe(`${SERVER}/LiveTv/SeriesTimers/s1`);
     expect((global.fetch as jest.Mock).mock.calls[4][1].method).toBe("DELETE");
+  });
+
+  it("refreshes the recordings library while Jellyfin finalizes a stopped file and again after verification", async () => {
+    jest.useFakeTimers();
+    const changed = jest.fn();
+    const unsubscribe = subscribeRecordingsChange(changed);
+    try {
+      ok(undefined);
+      ok({ Items: [] });
+      const stopped = cancelTimer("123tv", undefined, true);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(changed).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(2_000);
+      expect(changed).toHaveBeenCalledTimes(2);
+      await jest.advanceTimersByTimeAsync(10_000);
+      await stopped;
+      expect(changed).toHaveBeenCalledTimes(3);
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      unsubscribe();
+      jest.useRealTimers();
+    }
+  });
+
+  it("checks after FFmpeg shutdown and cancels only the same timer requeued one minute later", async () => {
+    jest.useFakeTimers();
+    try {
+      const retry = { Id: "ncis", Status: "New", StartDate: new Date(Date.now() + 70_000).toISOString() };
+      const other = { ...retry, Id: "another" };
+      ok(undefined);
+      ok({ Items: [other, retry] });
+      ok(undefined);
+      ok({ Items: [other] });
+      const stopped = cancelTimer("ncis", undefined, true);
+      await jest.advanceTimersByTimeAsync(10_000);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(2_000);
+      await stopped;
+      expect((global.fetch as jest.Mock).mock.calls.filter(([, init]) => init.method === "DELETE").map(([url]) => url)).toEqual([`${SERVER}/LiveTv/Timers/ncis`, `${SERVER}/LiveTv/Timers/ncis`]);
+      expect(global.fetch).toHaveBeenCalledTimes(4);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("reports a still-running timer without stopping a new live session again", async () => {
+    jest.useFakeTimers();
+    try {
+      ok(undefined);
+      ok({ Items: [{ Id: "ncis", Status: "InProgress" }] });
+      const result = expect(cancelTimer("ncis", "item")).rejects.toThrow("still lists");
+      await jest.advanceTimersByTimeAsync(12_000);
+      await result;
+      expect(global.fetch).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("lists timers and series rules", async () => {
