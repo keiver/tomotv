@@ -1557,7 +1557,7 @@ async function main() {
 
     const host = await probeHost(rigEnv, target).catch((e) => fail(e.message));
     const probe = { listener, url: `http://${host}:${listener.port}/probe` };
-    console.log(`Probe:     ${probe.url}`);
+    console.log(`Probe:     port ${listener.port}`);
 
     // The run assumes the default Server transcoding level; a device carries its
     // owner's. dev-prefs sets it and answers the previous value, restored below.
@@ -1598,7 +1598,7 @@ async function main() {
   } finally {
     // Put the app back on your server, then tear the rig and channels down whatever happened.
     if (env.JELLYFIN_USER && env.JELLYFIN_PASSWORD) await signInApp(env, target).catch(() => {});
-    else console.warn(`app is left signed into the torn-down rig; reconnect it to ${env.JELLYFIN_URL} in the app (set JELLYFIN_USER/PASSWORD to restore it automatically)`);
+    else console.warn(`app is left signed into the torn-down rig; reconnect it to your server in the app (set JELLYFIN_USER/PASSWORD to restore it automatically)`);
     stopJellyfin(rigName);
     if (channels) await channels.stop();
     listener.close();
