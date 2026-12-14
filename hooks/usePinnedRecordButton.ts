@@ -65,7 +65,6 @@ export function usePinnedRecordButton({ channel, program, nowMs, playsRecording,
     return {
       icon: recordTimer ? (recordingNow ? "stop" : "close-circle-outline") : "radio-button-on",
       label: t(recordTimer ? (recordingNow ? "liveTv.stopRecording" : "liveTv.cancelRecording") : "liveTv.record"),
-      text: recordingNow ? t("liveTv.stopRecording") : undefined,
       recording: recordingNow,
       onPress: pressRecord,
     };

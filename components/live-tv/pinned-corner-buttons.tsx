@@ -18,7 +18,7 @@ export function pinnedButtonSize(windowWidth: number, device: DeviceName = THIS_
 export interface PinnedRecordButton {
   icon: React.ComponentProps<typeof Ionicons>["name"];
   label: string;
-  /** Shown beside the glyph while a recording runs: Stop Recording. */
+  /** Connection status shown beside the icon on wider screens. */
   text?: string;
   /** A recording runs on the channel: the glyph is red, and the accent otherwise. */
   recording: boolean;
