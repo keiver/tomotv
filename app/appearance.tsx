@@ -138,18 +138,11 @@ export default function AppearanceScreen() {
               accessibilityState={{ selected: background === "custom" }}
               isLast={background !== "custom"}
             />
-            {background === "custom" ? (
-              <>
-                {IS_TV ? (
-                  <DurationChips options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} />
-                ) : (
-                  <DurationSlider options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} accessibilityLabel={t("appearance.backgroundBlur")} />
-                )}
-                <SectionFooter>
-                  <Text style={settingsStyles.sectionNote}>{t("appearance.backgroundBlurHint")}</Text>
-                </SectionFooter>
-              </>
-            ) : null}
+            {background !== "custom" ? null : IS_TV ? (
+              <DurationChips options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} />
+            ) : (
+              <DurationSlider options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} accessibilityLabel={t("appearance.backgroundBlur")} />
+            )}
           </View>
 
           <CardsSection />

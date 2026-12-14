@@ -52,7 +52,7 @@ describe("Appearance", () => {
     expect(tree.root.findAllByType(DurationSlider)).toHaveLength(0);
     act(() => updateUiPreferences({ background: "custom" }));
     const blur = () => tree.root.findByType(DurationSlider).props;
-    expect(blur().options.map((option: { label: string }) => option.label)).toEqual(["Off", "Light", "Medium", "Strong"]);
+    expect(blur().options.map((option: { label: string }) => option.label)).toEqual(["Blur Off", "Light", "Medium", "Strong"]);
     expect(blur().selected).toBe(0);
     act(() => blur().onSelect(2));
     expect(getUiPreferences().customBackgroundBlur).toBe(2);
@@ -60,13 +60,10 @@ describe("Appearance", () => {
     act(() => tree.unmount());
   });
 
-  it("says under the blur strengths what they change, in a sentence and not the bare word Blur", () => {
+  it("shows no sentence under the blur strengths", () => {
     const tree = render();
-    const notes = (text: string) => tree.root.findAll((node) => typeof node.type === "string" && node.props.children === text);
-    expect(notes("How much the background picture is blurred")).toHaveLength(0);
     act(() => updateUiPreferences({ background: "custom" }));
-    expect(notes("How much the background picture is blurred")).toHaveLength(1);
-    expect(notes("Blur")).toHaveLength(0);
+    expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.children === "How much the background picture is blurred")).toHaveLength(0);
     act(() => tree.unmount());
   });
 
