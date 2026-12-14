@@ -84,18 +84,15 @@ export function CardDragScroll({ active, ...props }: ScrollViewProps & { active:
   const own = useSharedValue(0);
   const offset = drag?.offset;
   const scrollY = drag?.scrollY;
-  const onScroll = useAnimatedScrollHandler(
-    (event) => {
-      "worklet";
-      if (!offset || !scrollY) return;
-      if (offset.get() > 0) {
-        scrollTo(ref, 0, 0, false);
-        own.set(0);
-      } else own.set(event.contentOffset.y);
-      if (active) scrollY.set(own.get());
-    },
-    [active, offset, scrollY],
-  );
+  const onScroll = useAnimatedScrollHandler((event) => {
+    "worklet";
+    if (!offset || !scrollY) return;
+    if (offset.get() > 0) {
+      scrollTo(ref, 0, 0, false);
+      own.set(0);
+    } else own.set(event.contentOffset.y);
+    if (active) scrollY.set(own.get());
+  });
   useEffect(() => {
     if (active) scrollY?.set(own.get());
   }, [active, own, scrollY]);
