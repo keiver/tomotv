@@ -238,6 +238,7 @@ echo "  mode:         $([[ $UPLOAD -eq 1 ]] && echo 'archive + validate + UPLOAD
 echo "  asc auth:     $([[ $HAVE_CREDS -eq 1 ]] && echo "key $ASC_KEY_ID" || echo 'none (ASC validation will be skipped)')"
 echo "  archives:     $ORGANIZER_DIR"
 echo "  ipas + logs:  $EXPORT_ROOT"
+echo "  started:      $(date '+%Y-%m-%d %H:%M:%S %Z')"
 echo ""
 
 # The BINARY is what has to carry a correct third-party notice, whatever happens to
@@ -360,7 +361,8 @@ build_platform() {
     [[ -n "$ipa" ]] || { echo "No Mac installer package exported" >&2; exit 1; }
     run_logged "$label-verify.log" bash scripts/verify-mac-package.sh "$ipa" "$BUILD_NUMBER" "$VERSION"
   else
-    ipa=$(ls "$export_dir"/*.ipa | head -1)
+    ipa=$(find "$export_dir" -maxdepth 1 -name '*.ipa' -print -quit)
+    [[ -n "$ipa" ]] || { echo "No .ipa exported for $label in $export_dir" >&2; exit 1; }
     verify_ipa "$ipa" "$dt_platform"
   fi
 
@@ -388,33 +390,37 @@ build_platform() {
 
 STEPS=$([[ $UPLOAD -eq 1 ]] && echo 10 || echo 5)
 
-echo "[1/$STEPS] Stamping build number $BUILD_NUMBER into app.json"
+step() { # <number> <title>
+  echo "[$1/$STEPS] $(date +%H:%M:%S) ${*:2}"
+}
+
+step 1 "Stamping build number $BUILD_NUMBER into app.json"
 node -e 'const fs=require("fs");const n=process.argv[1];const s=fs.readFileSync("app.json","utf8");const out=s.replace(/("buildNumber":\s*")[^"]*(")/,"$1"+n+"$2");if(!out.includes(`"buildNumber": "${n}"`))throw new Error("buildNumber not stamped in app.json");fs.writeFileSync("app.json",out);' "$BUILD_NUMBER"
 
 # Never deletes package-lock.json: without it npm resolves the newest version in
 # every range and ships dependencies nobody tested.
 if [[ $NUKE_NODE_MODULES -eq 1 ]]; then
-  echo "[2/$STEPS] Reinstall node_modules from scratch (npm ci)"
+  step 2 "Reinstall node_modules from scratch (npm ci)"
   rm -rf .expo node_modules
   run_logged "npm-install.log" npm ci
 else
-  echo "[2/$STEPS] Install (npm i, lockfile versions)"
+  step 2 "Install (npm i, lockfile versions)"
   run_logged "npm-install.log" npm i
 fi
 python3 scripts/check-catalyst-frameworks.py
 echo ""
 
-echo "[3/$STEPS] iOS"
+step 3 "iOS"
 build_platform iOS "generic/platform=iOS" ios iphoneos 0 scripts/exportOptions-ios.plist
 
-echo "[4/$STEPS] Mac Catalyst"
+step 4 "Mac Catalyst"
 build_platform macOS "generic/platform=macOS,variant=Mac Catalyst" macos macosx 0 scripts/exportOptions-macos.plist
 
-echo "[5/$STEPS] tvOS"
+step 5 "tvOS"
 build_platform tvOS "generic/platform=tvOS" appletvos appletvos 1 scripts/exportOptions-tvos.plist
 
 if [[ $UPLOAD -eq 1 ]]; then
-  echo "[6/$STEPS] TestFlight"
+  step 6 "TestFlight: What to Test$([[ $TESTFLIGHT -eq 1 ]] && echo ', then beta review and the external group')"
   if [[ $TESTFLIGHT -eq 0 ]]; then
     if node scripts/appstore-testflight.mjs "$BUILD_NUMBER" --no-submit; then
       RESULTS+=("testflight | What to Test set, external submission skipped (--no-testflight)")
@@ -444,14 +450,14 @@ fi
 # an archive must not import unrelated screenshots from the Desktop.
 if [[ $UPLOAD -eq 1 ]]; then
   if [[ $SHOTS -eq 1 ]]; then
-    echo "[7/$STEPS] Screenshots"
+    step 7 "Screenshots"
     npm run shots -- --render || { echo "Screenshot composition failed; the build is uploaded, the shots are not." >&2; exit 1; }
     # --create-version: the binary for this version just went up, so opening its
     # draft to hang the shots on is intended, not the silent open the flag guards.
     npm run shots:upload -- --create-version || { echo "Screenshot upload failed; the build is uploaded, the shots are not." >&2; exit 1; }
     RESULTS+=("screenshots | composed and uploaded, every store language, platforms held by a review skipped (see above)")
   else
-    echo "[7/$STEPS] Screenshots skipped (--no-shots)"
+    step 7 "Screenshots skipped (--no-shots)"
     RESULTS+=("screenshots | NOT uploaded (--no-shots), run npm run shots -- --render and npm run shots:upload")
   fi
 
@@ -469,18 +475,18 @@ if [[ $UPLOAD -eq 1 ]]; then
 
   # A language with screenshots and no description cannot be submitted, so the
   # text goes up in the same run as the pictures.
-  echo "[8/$STEPS] Listing text"
+  step 8 "Listing text"
   # The draft the text hangs on is opened by the screenshot upload; without that step, here.
   META_ARGS=()
   if [[ $SHOTS -eq 0 ]]; then META_ARGS=(-- --create-version); fi
   npm run meta:upload ${META_ARGS[@]+"${META_ARGS[@]}"} || { echo "Listing text upload failed; the build is uploaded, the text is not." >&2; exit 1; }
   RESULTS+=("listing text | uploaded with the review notes, every store language, platforms held by a review skipped (see above)")
 
-  echo "[9/$STEPS] Build $BUILD_NUMBER on the $VERSION versions"
+  step 9 "Build $BUILD_NUMBER on the $VERSION versions"
   node scripts/appstore-attach-build.mjs "$BUILD_NUMBER" || { echo "Selecting the build failed; everything is uploaded, pick build $BUILD_NUMBER in App Store Connect." >&2; exit 1; }
   RESULTS+=("build $BUILD_NUMBER | selected on the open $VERSION versions, platforms held by a review skipped (see above)")
 
-  echo "[10/$STEPS] Accessibility labels"
+  step 10 "Accessibility labels"
   if node scripts/appstore-accessibility.mjs --publish; then
     RESULTS+=("accessibility | each device matches scripts/appstore/accessibility.json (see above)")
   else
@@ -489,7 +495,7 @@ if [[ $UPLOAD -eq 1 ]]; then
   fi
 fi
 
-echo "Done. TomoTV $VERSION ($BUILD_NUMBER)"
+echo "Done $(date +%H:%M:%S). TomoTV $VERSION ($BUILD_NUMBER)"
 for r in "${RESULTS[@]}"; do
   echo "  $r"
 done
