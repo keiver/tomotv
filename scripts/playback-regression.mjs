@@ -58,6 +58,8 @@ const DEFAULT_FIXTURE_ROOTS = [
   path.join(os.homedir(), "Music", "Development Audio"),
   path.join(os.homedir(), "Music", "Development Surround"),
 ].join(",");
+const AUDIO_FILE = /\.(flac|mp3|m4a|wav|wma|oga|ogg|opus|aac)$/i;
+const VIDEO_FILE = /\.(mkv|mp4|m4v|mov|webm|ts|m2ts|avi|mpg|mpeg|wmv|flv|3gp|rm)$/i;
 
 /**
  * Recursively sort object keys so a value can be compared and stored as JSON.
@@ -144,7 +146,7 @@ export async function resolveItems(env, items) {
   // Live channels are not files under the roots: the caller resolves them by name.
   const wanted = new Map(items.filter((m) => !m.live).map((m) => [m.title, m]));
   const resolved = new Map();
-  const deadline = Date.now() + 180000;
+  const deadline = Date.now() + 90000;
   while (resolved.size < wanted.size && Date.now() < deadline) {
     const res = await jf(env, "/Items?Recursive=true&EnableTotalRecordCount=false&mediaTypes=Video,Audio&fields=Path");
     const { Items = [] } = await res.json();
@@ -1472,7 +1474,12 @@ async function main() {
   const hostRoots = env.JELLYFIN_FIXTURE_ROOTS.split(",")
     .map((p) => p.trim().replace(/\/+$/, ""))
     .filter(Boolean);
-  const mounts = fileItems.length ? hostRoots.map((host, i) => ({ host, container: `/fixtures/${i}`, movies: /\/Movies\//.test(host) })) : [];
+  // A root is a music library when the files in it are audio and none is video.
+  const audioOnly = (dir) => {
+    const names = fs.readdirSync(dir);
+    return names.some((name) => AUDIO_FILE.test(name)) && !names.some((name) => VIDEO_FILE.test(name));
+  };
+  const mounts = fileItems.length ? hostRoots.map((host, i) => ({ host, container: `/fixtures/${i}`, movies: !audioOnly(host) })) : [];
 
   console.log("\nStanding up a throwaway Jellyfin for the run...");
   const channels = liveItems.length ? await startLiveChannels({ only: liveItems.map((i) => i.id) }) : null;
