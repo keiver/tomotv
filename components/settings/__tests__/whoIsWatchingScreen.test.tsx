@@ -27,7 +27,6 @@ jest.mock("expo-router", () => ({
   },
 }));
 jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => null }));
-jest.mock("@/components/brand-corners", () => ({ BrandCorners: () => null }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }) }));
 jest.mock("@/components/settings/AccountAvatar", () => ({ AccountAvatar: () => null }));
 jest.mock("@/components/settings/NotConnectedSection", () => ({ serverHost: (address: string) => address.replace(/:.*$/, "") }));

@@ -1,6 +1,6 @@
 import { AmbientBackground } from "@/components/ambient-background";
-import { BrandCorners } from "@/components/brand-corners";
 import { AccountAvatar } from "@/components/settings/AccountAvatar";
+import { EdgeFadeStrip } from "@/components/settings/EdgeFadeStrip";
 import { serverHost } from "@/components/settings/NotConnectedSection";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
 import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
@@ -96,7 +96,7 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
         {people !== null ? (
           <>
             <Text style={styles.heading}>{t("connect.whoIsWatching")}</Text>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.row}>
+            <EdgeFadeStrip style={styles.strip} contentContainerStyle={styles.row}>
               <AccountAvatar size={FACE_SIZE} icon="add" label={t("connect.add")} sublabel={t("connect.account")} disabled={connectingDemo} onPress={() => router.push("/connect/servers")} />
               {people.map(({ server, account }, index) => (
                 <AccountAvatar
@@ -115,7 +115,7 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
               {people.length === 0 ? (
                 <AccountAvatar size={FACE_SIZE} label={t("connect.demoPerson")} sublabel="Tomo TV" loading={connectingDemo} hasTVPreferredFocus onPress={() => void connectDemo()} />
               ) : null}
-            </ScrollView>
+            </EdgeFadeStrip>
           </>
         ) : null}
       </View>
@@ -125,7 +125,6 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
   return (
     <View style={settingsStyles.screenContainer}>
       <AmbientBackground />
-      <BrandCorners />
       {sections ? (
         // Laid out as the signed-in Settings scroll is.
         <ScrollView
@@ -172,12 +171,13 @@ const styles = StyleSheet.create({
   strip: {
     flexGrow: 0,
     alignSelf: "stretch",
+    // TV: six cells fit exactly between the margins, so none rests half in view.
+    marginHorizontal: pick(150, 0, 0),
   },
-  // Centred while the faces fit; past that the row scrolls.
+  // Centered while the faces fit; past that the row scrolls.
   row: {
     flexGrow: 1,
     justifyContent: "center",
     gap: pick(36, 20, 12),
-    paddingHorizontal: pick(90, 0, 0),
   },
 });
