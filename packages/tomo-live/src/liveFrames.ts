@@ -339,7 +339,7 @@ function waitingUntil(item: Entry): number {
 
 /** The provider a read names, else its host: what a refusal rests. */
 function hostOf(url: string): string {
-  return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[/?#].*$/, "");
+  return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/, 1)[0];
 }
 
 /** A card in view still missing its picture or its clip: due at once, whatever its refresh says. */
