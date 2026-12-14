@@ -2,7 +2,7 @@
  * The live ring owns every session it starts: neighbours heat only while the center plays, a
  * session is bindable only once the engine cut a segment, and whatever leaves the ring is stopped.
  */
-import { closeLiveStream, noteOpenFailed, resolveChannel } from "@/services/jellyfinApi";
+import { closeLiveStream, noteOpenFailed, resolveChannelWithoutOpen } from "@/services/jellyfinApi";
 import { channelOnOneConnection, isHotChannel, recenterLiveRing, releaseLiveRing, retainLiveSession, ringAround, takeRingSession, takeWarmDetails, yieldLiveRing } from "@/services/liveRing";
 import { setLiveSessionPriority, setLiveWindow, startLocalRemux, stopLocalRemux } from "@/services/localRemux";
 import { originConnectionLimit } from "@keiver/tomo-engine";
@@ -19,7 +19,7 @@ jest.mock("@keiver/tomo-live/src/playlistChannels", () => ({
   playlistChannelById: (id: string) => (mockPlaylistRows.has(id) ? { id, originKey: mockPlaylistRows.get(id) } : null),
 }));
 jest.mock("@/services/jellyfinApi", () => ({
-  resolveChannel: jest.fn((id: string) => Promise.resolve({ Id: id, Name: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://origin/${id}.m3u8` })),
+  resolveChannelWithoutOpen: jest.fn((id: string) => Promise.resolve({ Id: id, Name: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://origin/${id}.m3u8` })),
   closeLiveStream: jest.fn(() => Promise.resolve()),
   resolveChannelOrigin: jest.fn((id: string) => Promise.resolve(id.startsWith("hd") ? "tuner" : null)),
   noteOpenFailed: jest.requireMock("@keiver/tomo-live/src/openFailures").noteOpenFailed,
@@ -70,9 +70,17 @@ describe("liveRing", () => {
     const tuners = [{ Id: "hd1" }, { Id: "hd2" }, { Id: "hd3" }];
     recenterLiveRing(tuners, "hd2", true);
     await flush();
-    expect(resolveChannel).not.toHaveBeenCalled();
+    expect(resolveChannelWithoutOpen).not.toHaveBeenCalled();
     expect(startLocalRemux).not.toHaveBeenCalled();
     expect(retainLiveSession({ channelId: "hd2", details: { Id: "hd2" } as never, url: "http://127.0.0.1:1/hd2-s/master.m3u8", token: "hd2-s" })).toBe(false);
+  });
+
+  it("leaves neighbours without a direct source for the viewer to open", async () => {
+    (resolveChannelWithoutOpen as jest.Mock).mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    recenterLiveRing([{ Id: "missing" }, { Id: "center" }, { Id: "untuned" }], "center", true);
+    await flush();
+    expect(resolveChannelWithoutOpen).toHaveBeenCalledTimes(2);
+    expect(startLocalRemux).not.toHaveBeenCalled();
   });
 
   it("names the ring either way round, wrapping, without the center", () => {
@@ -83,8 +91,8 @@ describe("liveRing", () => {
     recenterLiveRing(RING, "c5", true);
     await flush();
 
-    expect(resolveChannel).toHaveBeenCalledWith("c6", undefined, { quiet: true });
-    expect(resolveChannel).toHaveBeenCalledWith("c4", undefined, { quiet: true });
+    expect(resolveChannelWithoutOpen).toHaveBeenCalledWith("c6");
+    expect(resolveChannelWithoutOpen).toHaveBeenCalledWith("c4");
     expect(startLocalRemux).toHaveBeenCalledWith(expect.objectContaining({ Id: "c6" }), undefined, undefined, { prewarm: true, liveWindowSeconds: 20 });
     expect(isHotChannel("c6")).toBe(false);
 
@@ -167,7 +175,7 @@ describe("liveRing", () => {
   });
 
   it("gives a flip waiting on a start that fails nothing, so it opens its own", async () => {
-    (resolveChannel as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error("timeout")));
+    (resolveChannelWithoutOpen as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error("timeout")));
     recenterLiveRing(RING, "c5", true);
     const taken = takeRingSession("c6");
     await expect(taken).resolves.toBeNull();
@@ -191,7 +199,7 @@ describe("liveRing", () => {
     await flush();
 
     expect(startLocalRemux).not.toHaveBeenCalled();
-    expect(resolveChannel).not.toHaveBeenCalled();
+    expect(resolveChannelWithoutOpen).not.toHaveBeenCalled();
   });
 
   it("stops a neighbour that falls off the ring when the center moves", async () => {
@@ -232,12 +240,12 @@ describe("liveRing", () => {
     (originConnectionLimit as jest.Mock).mockImplementation((key: string) => (key === "provider-one" ? 1 : null));
     // The server's relay URL names the Jellyfin host: the playlist row is what names the provider.
     const relayed = (id: string) => ({ Id: id, Name: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jellyfin/LiveTv/LiveStreamFiles/${id}/stream.ts` });
-    (resolveChannel as jest.Mock).mockImplementation((id: string) => Promise.resolve(relayed(id)));
+    (resolveChannelWithoutOpen as jest.Mock).mockImplementation((id: string) => Promise.resolve(relayed(id)));
     try {
       for (const id of ["c4", "c5", "c6"]) mockPlaylistRows.set(id, "provider-one");
       recenterLiveRing(RING, "c5", true);
       await flush();
-      expect(resolveChannel).not.toHaveBeenCalled();
+      expect(resolveChannelWithoutOpen).not.toHaveBeenCalled();
       expect(startLocalRemux).not.toHaveBeenCalled();
       expect(isHotChannel("c6")).toBe(false);
 
@@ -249,7 +257,7 @@ describe("liveRing", () => {
     } finally {
       mockPlaylistRows.clear();
       (originConnectionLimit as jest.Mock).mockImplementation(() => null);
-      (resolveChannel as jest.Mock).mockImplementation((id: string) => Promise.resolve({ Id: id, Name: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://origin/${id}.m3u8` }));
+      (resolveChannelWithoutOpen as jest.Mock).mockImplementation((id: string) => Promise.resolve({ Id: id, Name: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://origin/${id}.m3u8` }));
     }
   });
 
@@ -279,7 +287,7 @@ describe("liveRing", () => {
   });
 
   it("notes a neighbour whose open failed", async () => {
-    (resolveChannel as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error("timeout")));
+    (resolveChannelWithoutOpen as jest.Mock).mockImplementationOnce(() => Promise.reject(new Error("timeout")));
     recenterLiveRing(RING, "c25", true);
     await flush();
 
@@ -359,7 +367,7 @@ describe("liveRing", () => {
 
     it("keeps a manifest resolve for one flip, fresh only", async () => {
       const manifest = (id: string) => Promise.resolve({ Id: id, Name: id, liveStreamUrl: `https://origin/${id}.m3u8` });
-      (resolveChannel as jest.Mock).mockImplementationOnce(manifest).mockImplementationOnce(manifest);
+      (resolveChannelWithoutOpen as jest.Mock).mockImplementationOnce(manifest).mockImplementationOnce(manifest);
       recenterLiveRing(RING, "c5", true);
       await flush();
 

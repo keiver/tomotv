@@ -116,12 +116,15 @@ describe("MultiviewTile", () => {
     });
 
     it("shows the logo and a spinner until it first plays, then holds its picture through a rebuffer with no spinner", () => {
-      const { tree, clip } = render({ spot: true, main: true, liveUrl: URL });
+      const onPlaying = jest.fn();
+      const { tree, clip } = render({ spot: true, main: true, liveUrl: URL, onPlaying });
+      expect(onPlaying).not.toHaveBeenCalled();
       expect(clip).toMatchObject({ uri: URL, live: true });
       expect(images(tree)).toEqual([LOGO]);
       expect(spinner(tree)).toHaveLength(1);
       expect(tree.root.findByType(ActivityIndicator).props.color).toBe("#FFC312");
       act(() => clip!.onPlaying({ nativeEvent: { playing: true } }));
+      expect(onPlaying).toHaveBeenCalledWith("c1", URL);
       expect(logoCover(tree)).toHaveLength(0);
       expect(spinner(tree)).toHaveLength(0);
       // The live edge dips out of playing: the picture stays, no spinner returns over a channel that already played.

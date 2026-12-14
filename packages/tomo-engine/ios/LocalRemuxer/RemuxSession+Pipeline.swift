@@ -1434,7 +1434,14 @@ extension RemuxSession {
             let yielded: () -> Void = { [weak self] in
                 self?.fail(LiveConnectionBroker.shared.isHeld(key) ? LiveConnectionBroker.heldMessage : "\(subject) yielded its connection to a higher-priority read")
             }
-            guard let held = LiveConnectionBroker.shared.acquire(key: key, priority: config.livePriority, timeout: 10, onRevoke: yielded) else {
+            let broker = LiveConnectionBroker.shared
+            let slot: LiveConnectionBroker.Lease?
+            if let token = config.liveRelayToken {
+                slot = broker.attachRelay(token, key: key, priority: config.livePriority, onRevoke: yielded)
+            } else {
+                slot = broker.acquire(key: key, priority: config.livePriority, timeout: 10, onRevoke: yielded)
+            }
+            guard let held = slot else {
                 if LiveConnectionBroker.shared.isHeld(key) { return fail(LiveConnectionBroker.heldMessage) }
                 return fail(config.isLive ? "no connection left on the live origin" : "no connection left on the origin")
             }
@@ -2809,8 +2816,7 @@ extension RemuxSession {
             liveDurations[currentSegment] = max(0.001, seconds - segmentOpenSeconds)
             longestLiveCut = Self.longestLiveCut(longestLiveCut, cut: seconds - segmentOpenSeconds, largestStepUs: liveCutStepUs)
             liveCutStepUs = 0
-            liveDates[currentSegment + 1] = Date()
-            liveSegmentStarts[currentSegment + 1] = seconds
+            recordLiveStartLocked(currentSegment + 1, seconds: seconds)
             stateLock.unlock()
             segmentOpenSeconds = seconds
         }
@@ -3654,8 +3660,7 @@ extension RemuxSession {
                     liveSourceAnchorSeconds = liveHlsFeed?.videoReStampOffset().map { feedZero - Double($0) / 90_000 }
                     liveGenerationStarts[currentSegment] = generation
                     let openSeconds = Double(keyframeUs - anchor) / Double(SWIFT_AV_TIME_BASE)
-                    liveSegmentStarts[currentSegment] = openSeconds
-                    liveDates[currentSegment] = Date()
+                    recordLiveStartLocked(currentSegment, seconds: openSeconds)
                     stateLock.unlock()
                     segmentOpenSeconds = openSeconds
                     partialOpenSegment = -1
@@ -4066,8 +4071,14 @@ extension RemuxSession {
         sourceRetryAttempts = 0
         recovering = false
         let lowLatency = lowLatencyInput
+        let firstLiveSegment = config.isLive && !reportedFirstLiveSegment && current.prefix.isEmpty
+            && !doomed && !failed && !cancelled && n >= firstRetainedSegment
+        if firstLiveSegment { reportedFirstLiveSegment = true }
         stateLock.unlock()
         if lowLatency { signalParts() }
+        if firstLiveSegment {
+            onStage?(["token": token, "stage": "first_segment", "elapsed": Date().timeIntervalSince(startedAt)])
+        }
         if doomed { try? FileManager.default.removeItem(at: file) }
     }
 
@@ -4102,7 +4113,10 @@ extension RemuxSession {
             liveDiscontinuitiesRemoved += stale.count
             for segment in stale.keys { liveGenerationStarts.removeValue(forKey: segment) }
             for n in liveDurations.keys where n < first { liveDurations.removeValue(forKey: n) }
-            for n in liveDates.keys where n < first { liveDates.removeValue(forKey: n) }
+            for n in liveDates.keys where n < first {
+                liveDates.removeValue(forKey: n)
+                liveProgramDates.removeValue(forKey: n)
+            }
             for n in liveSegmentStarts.keys where n < first { liveSegmentStarts.removeValue(forKey: n) }
             for rendition in renditions where !rendition.liveParts.isEmpty {
                 rendition.liveParts = rendition.liveParts.filter { $0.key >= first }

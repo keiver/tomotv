@@ -385,6 +385,7 @@ class LocalRemuxer: RCTEventEmitter {
                 httpHeaders: (config["httpHeaders"] as? [String: String]) ?? [:],
                 probeOrigin: (config["probeOrigin"] as? Bool) ?? false,
                 liveOriginKey: config["liveOriginKey"] as? String,
+                liveRelayToken: config["liveRelayToken"] as? String,
                 inputConnections: (config["inputConnections"] as? Int) ?? 0,
                 fallbackInputUrl: config["fallbackInputUrl"] as? String,
                 livePriority: LiveConnectionBroker.Priority(name: (config["livePriority"] as? String) ?? "playback"),
@@ -946,6 +947,18 @@ class LocalRemuxer: RCTEventEmitter {
         Self.lock.unlock()
         session?.setLivePriority(LiveConnectionBroker.Priority(name: priority as String))
         resolve(session != nil)
+    }
+
+    @objc func reserveRelay(_ key: NSString, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter _: @escaping RCTPromiseRejectBlock) {
+        // Keep the module queue free to stop the preview while the broker waits for its slot.
+        DispatchQueue.global(qos: .userInitiated).async {
+            resolve(LiveConnectionBroker.shared.reserveRelay(key: key as String))
+        }
+    }
+
+    @objc func closeRelay(_ token: NSString, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter _: @escaping RCTPromiseRejectBlock) {
+        LiveConnectionBroker.shared.closeRelay(token as String)
+        resolve(nil)
     }
 
     /// How many connections a provider allows this device at once, for the reads that name it as their

@@ -192,7 +192,11 @@ async function heat(channelId: string): Promise<void> {
       return;
     }
     if (!current()) return;
-    details = await channels.resolve(channelId, { quiet: true });
+    details = await channels.resolveWithoutOpen(channelId);
+    if (!details) {
+      coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
+      return;
+    }
     // A manifest resolve holds nothing open, so it keeps for a flip after the ring cooled.
     if (channels.streamUrl(details) && !channels.holdsOpen(details)) warm.set(channelId, { details, at: Date.now() });
     if (!current()) {

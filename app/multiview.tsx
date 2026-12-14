@@ -11,7 +11,7 @@ import { usePinnedRecordButton } from "@/hooks/usePinnedRecordButton";
 import { t } from "@/services/i18n";
 import { fetchChannelWindow } from "@/services/jellyfinApi";
 import { setLiveFramesActive, setLiveFrameViewable } from "@/services/liveFrames";
-import { liveTileOff, liveTileOpening, liveTilesVersion, liveTileUnavailable, liveTileUrl, noteLiveTileFailed, setLiveTiles, subscribeLiveTiles } from "@/services/liveTiles";
+import { liveTileOff, liveTileOpening, liveTilesVersion, liveTileUnavailable, liveTileUrl, noteLiveTileFailed, noteLiveTilePlaying, setLiveTiles, subscribeLiveTiles } from "@/services/liveTiles";
 import { updateLiveTvPreferences, type MultiviewArrangement } from "@/services/liveTvPreferences";
 import type { JellyfinItem } from "@/types/jellyfin";
 import { programTimes } from "@/utils/guide";
@@ -72,7 +72,7 @@ export default function MultiviewScreen() {
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const openInfoPanel = useItemLongPress();
-  const version = useSyncExternalStore(subscribeLiveTiles, liveTilesVersion);
+  useSyncExternalStore(subscribeLiveTiles, liveTilesVersion);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -229,7 +229,7 @@ export default function MultiviewScreen() {
   const placement = IS_TV && size ? multiviewSpots(arrangement.layout, { width: size.width, height: size.height, gap: GAP }) : null;
   const fit = !IS_TV && size ? multiviewFit(arrangement.layout, { width: size.width, height: size.height, gap: GAP }) : null;
   const grid = multiviewCut(arrangement.layout).grid;
-  // The group's other channels, the sampler reading those in view.
+  // The group's other channels use cached previews while the live spots own the connections.
   const stripIds = useMemo(() => ids.filter((id) => !arrangement.spots.includes(id)).slice(0, STRIP_LIMIT), [ids, arrangement.spots]);
   const strip = placement?.strip ?? null;
   const cell = placement?.cell ?? 0;
@@ -270,15 +270,13 @@ export default function MultiviewScreen() {
   );
 
   const autoUpdate = preferences.autoUpdate;
-  useEffect(() => {
-    if (!autoUpdate) return;
+  React.useLayoutEffect(() => {
     setLiveFramesActive("multiview", isFocused);
     return () => setLiveFramesActive("multiview", false);
-  }, [autoUpdate, isFocused]);
+  }, [isFocused]);
   useEffect(() => {
-    const spots = arrangement.spots.filter((id, index): id is string => !!id && index !== sound && !liveTileUrl(id));
-    setLiveFrameViewable("multiview", [...spots, ...(stripKey ? stripKey.split(",") : [])]);
-  }, [arrangement.spots, sound, stripKey, version]);
+    setLiveFrameViewable("multiview", autoUpdate && stripKey ? stripKey.split(",") : []);
+  }, [autoUpdate, stripKey]);
   useEffect(() => () => setLiveFrameViewable("multiview", []), []);
 
   // The spot's label, ring and buttons, drawn by the player host over the inline picture, which covers the tile.
@@ -380,6 +378,7 @@ export default function MultiviewScreen() {
         hasTVPreferredFocus={featured ? index === 0 : index === sound}
         onSelect={() => select(index)}
         onFailed={noteLiveTileFailed}
+        onPlaying={noteLiveTilePlaying}
         onLongPress={() => spotSheet(index)}
         spot
         focusToken={focusPick.id === id ? focusPick.turn : 0}

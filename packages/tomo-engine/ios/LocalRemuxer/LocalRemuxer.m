@@ -118,6 +118,16 @@ RCT_EXTERN_METHOD(setLivePriority
                   : (RCTPromiseResolveBlock)resolve rejecter
                   : (RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(reserveRelay
+                  : (nonnull NSString *)key resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(closeRelay
+                  : (nonnull NSString *)token resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(setOriginBudget
                   : (nonnull NSString *)key budget
                   : (nonnull NSNumber *)budget resolver

@@ -163,6 +163,7 @@ struct RemuxConfig {
     /// The provider whose connection budget the input spends, and how it ranks. A live input always
     /// takes a lease (on its host when nil); a file takes one per connection only when this names the provider.
     var liveOriginKey: String? = nil
+    var liveRelayToken: String? = nil
     /// Connections a file's input reads over; 0 is the reader's default. Under a provider key the
     /// input opens as many of them as the budget spares, and never fewer than one.
     var inputConnections: Int = 0

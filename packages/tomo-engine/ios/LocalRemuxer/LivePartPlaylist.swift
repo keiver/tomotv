@@ -164,7 +164,7 @@ extension RemuxSession {
         let open = rendition.liveParts.keys.filter { $0 > (closed.last ?? first - 1) && !(rendition.liveParts[$0] ?? []).isEmpty }.min()
         let parts = rendition.liveParts
         let durations = liveDurations
-        let dates = liveDates
+        let dates = liveProgramDates
         let starts = liveGenerationStarts
         let removed = liveDiscontinuitiesRemoved
         let prefix = rendition.prefix
@@ -234,15 +234,19 @@ extension RemuxSession {
             let gen = generation(of: n)
             let shown = position >= skipped
             // 4.4.4.9: a parent segment's DISCONTINUITY, MAP and PROGRAM-DATE-TIME come before its first part.
-            if listedGeneration != gen {
+            let startsGeneration = listedGeneration != gen
+            if startsGeneration {
                 if shown {
                     if listedGeneration != nil { out += "#EXT-X-DISCONTINUITY\n" }
                     out += "#EXT-X-MAP:URI=\"\(initName(gen))\"\n"
-                    if let date = dates[n] { out += "#EXT-X-PROGRAM-DATE-TIME:\(formatter.string(from: date))\n" }
                 }
                 listedGeneration = gen
             }
             guard shown else { continue }
+            // The delta may have skipped the segment that carried the generation's date.
+            if (position == skipped || startsGeneration), let date = dates[n] {
+                out += "#EXT-X-PROGRAM-DATE-TIME:\(formatter.string(from: date))\n"
+            }
             if n >= partsFrom {
                 for (k, part) in (parts[n] ?? []).enumerated() {
                     out += String(format: "#EXT-X-PART:DURATION=%.5f,URI=\"%@\"", min(part.duration, partTarget), partName(n, k))

@@ -813,7 +813,7 @@ extension RemuxSession {
         let first = firstRetainedSegment
         let segments = rendition.completed.filter { $0 >= first }.sorted()
         let durations = liveDurations
-        let dates = liveDates
+        let dates = liveProgramDates
         let starts = liveGenerationStarts
         let removed = liveDiscontinuitiesRemoved
         let startOffset = liveStartOffsetLocked(segments: segments, durations: durations)
@@ -879,7 +879,7 @@ extension RemuxSession {
         let first = firstRetainedSegment
         let segments = rendition.completed.filter { $0 >= first }.sorted()
         let durations = liveDurations
-        let dates = liveDates
+        let dates = liveProgramDates
         let starts = liveGenerationStarts
         let removed = liveDiscontinuitiesRemoved
         let startOffset = lowLatency ? nil : liveStartOffsetLocked(segments: segments, durations: durations)

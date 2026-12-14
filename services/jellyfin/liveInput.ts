@@ -1,12 +1,8 @@
-/**
- * Where the engine reads a raw MPEG-TS channel with no server open: its own origin, when the server allows
- * direct play and this device reaches the host. Anything else is opened on the server (liveTv.ts openChannel).
- */
-import { isOriginLaneAvailable, mergeOriginHeaders, originKeyOf, originReach, resetOriginReach, splitPipeHeaders } from "@keiver/tomo-live";
+/** The engine opens provider streams under the provider's connection budget. */
+import { isOriginLaneAvailable, mergeOriginHeaders, originKeyOf, originReach, splitPipeHeaders } from "@keiver/tomo-live";
 import type { JellyfinMediaSource } from "@/types/jellyfin";
 
-export type { OriginReach } from "@keiver/tomo-engine";
-export { isOriginLaneAvailable, originKeyOf, splitPipeHeaders };
+export { originKeyOf, splitPipeHeaders };
 
 export interface RawLiveInput {
   url: string;
@@ -15,20 +11,25 @@ export interface RawLiveInput {
   originKey: string;
 }
 
-/**
- * The input for a raw TS channel, or null when the server must open it: a manifest, a non-HTTP tuner (HDHomeRun
- * answers Udp), a tuner whose stream limit or looping turns direct play off (M3UTunerHost.cs `supportsDirectPlay`),
- * or an origin this device does not reach.
- */
-export async function rawLiveInput(source: JellyfinMediaSource): Promise<RawLiveInput | null> {
-  if (!isOriginLaneAvailable() || !source.Path || !/^https?$/i.test(source.Protocol ?? "") || source.SupportsDirectPlay !== true) return null;
+export const RELAY_PATH = /\/LiveTv\/LiveStreamFiles\//i;
+const STREAM_PROTOCOLS = /^(?:udp|rtp|rtsp|rtmps?|mmsh|mmst):\/\/[^/?#\s]+/i;
+
+/** A tuner with a stream limit or looping may require Jellyfin to open it first. */
+export function rawLiveInput(source: JellyfinMediaSource, opened = false): RawLiveInput | null {
+  if (!source.Path || (!opened && source.SupportsDirectPlay === false)) return null;
   const { url, headers: own } = splitPipeHeaders(source.Path);
-  if (!/^https?:\/\//i.test(url) || /\.(?:m3u8?|mpd)(?:$|\?)/i.test(url)) return null;
-  if ((await originReach(url)) !== "reachable") return null;
+  // Jellyfin can report MMS as Http or File. HDHomeRun's Udp entry carries an HTTP device address.
+  if (STREAM_PROTOCOLS.test(url)) return { url, originKey: originKeyOf(url) };
+  if (!opened && source.SupportsDirectPlay !== true) return null;
+  if (!/^https?$/i.test(source.Protocol ?? "") || !/^https?:\/\//i.test(url) || /\.(?:m3u8?|mpd)(?:$|\?)/i.test(url) || RELAY_PATH.test(url)) return null;
   return { url, headers: mergeOriginHeaders(source.RequiredHttpHeaders, own), originKey: originKeyOf(url) };
 }
 
-/** Channel hosts repeat across servers and networks: a switch forgets every reach. */
-export function resetLiveInput(): void {
-  resetOriginReach();
+/** Jellyfin's M3U tuner shares HTTP transport streams. It checks the MIME type for extensionless URLs. */
+export async function needsSharedRelay(source: JellyfinMediaSource, input: RawLiveInput): Promise<boolean> {
+  if (source.RequiresOpening === false || source.LiveStreamId || !/^https?:\/\//i.test(input.url) || !isOriginLaneAvailable()) return false;
+  const path = input.url.split(/[?#]/, 1)[0].replace(/^https?:\/\/[^/]+/i, "");
+  if (/\.[^/]+$/.test(path) && !/\.(?:ts|tsv|m2t)$/i.test(path)) return false;
+  // TCP only. Never use an HTTP or playback failure to retry against the same provider account.
+  return (await originReach(input.url)) !== "reachable";
 }

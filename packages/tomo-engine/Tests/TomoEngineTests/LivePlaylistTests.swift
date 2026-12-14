@@ -6,6 +6,29 @@ import XCTest
 /// ones Apple's authoring spec makes mandatory for live (8.4, 8.13, 8.17) and the
 /// ones a VOD playlist must never carry into it (ENDLIST, PLAYLIST-TYPE).
 final class LivePlaylistTests: XCTestCase {
+    func testFirstLiveSegmentReportsOnlyOnceAfterThePrimaryFileLands() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        let audio = RemuxSession.Rendition(prefix: "a0", inputStreams: [], transcoder: nil)
+        session.renditions = [video, audio]
+        var reports = 0
+        session.onStage = { event in
+            guard event["stage"] as? String == "first_segment" else { return }
+            reports += 1
+            XCTAssertTrue(video.completed.contains(1))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent(video.segmentName(1)).path))
+        }
+        defer { session.onStage = nil }
+        video.prunedWhileWriting.insert(0)
+        session.writeFinishedSegment(Data([1]), for: audio, index: 0, bytes: 1, duration: 1)
+        session.writeFinishedSegment(Data([1]), for: video, index: 0, bytes: 1, duration: 1)
+        XCTAssertEqual(reports, 0)
+        session.writeFinishedSegment(Data([1]), for: video, index: 1, bytes: 1, duration: 1)
+        session.writeFinishedSegment(Data([1]), for: video, index: 2, bytes: 1, duration: 1)
+        XCTAssertEqual(reports, 1)
+    }
+
     private func render(
         prefix: String = "",
         target: Int = 7,

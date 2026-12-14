@@ -14,6 +14,7 @@ const mockSetLiveTiles = jest.fn();
 const mockViewable = jest.fn();
 const mockActive = jest.fn();
 const mockFailed = jest.fn();
+const mockPlaying = jest.fn();
 const mockInfoPanel = jest.fn();
 const mockWindow = jest.fn();
 const mockUnavailable = new Set<string>();
@@ -79,6 +80,7 @@ jest.mock("@/services/liveTiles", () => ({
   liveTilesVersion: () => 0,
   subscribeLiveTiles: () => () => {},
   noteLiveTileFailed: (id: string) => mockFailed(id),
+  noteLiveTilePlaying: (id: string, url: string) => mockPlaying(id, url),
 }));
 jest.mock("@keiver/tomo-live", () => jest.requireActual("@keiver/tomo-live/src/multiviewLayout"));
 const mockMounts: string[] = [];
@@ -426,12 +428,30 @@ describe("Multiview", () => {
     expect(mockPrefs.multiviewQueue).toEqual([]);
   });
 
-  it("reports the spots not playing live, never the sound spot, and the strip channels in view to the sampler", () => {
+  it("routes playback events from live spots only", () => {
+    mockParams = { channelId: "c10" };
+    const url = "http://127.0.0.1/t/master.m3u8";
+    mockLiveUrls.set("c11", url);
+    mount();
+    const tile = spots().find((spot) => spot.liveUrl === url)!;
+    tile.onPlaying!("c11", url);
+    expect(mockPlaying).toHaveBeenCalledWith("c11", url);
+    expect(strip().every((card) => !card.onPlaying)).toBe(true);
+  });
+
+  it("takes priority immediately even with automatic picture updates disabled", () => {
+    mockPrefs.autoUpdate = false;
+    mount();
+    expect(mockActive).toHaveBeenCalledWith("multiview", true);
+    expect(mockViewable).toHaveBeenLastCalledWith("multiview", []);
+  });
+
+  it("requests cached previews only for visible strip cards while live spots open", () => {
     mockParams = { channelId: "c10" };
     mockLiveUrls.set("c11", "http://127.0.0.1/t/master.m3u8");
     mount();
     expect(mockActive).toHaveBeenCalledWith("multiview", true);
-    expect(mockViewable.mock.calls.at(-1)?.[1].slice(0, 6)).toEqual(["c9", "c12", "c0", "c1", "c2", "c3"]);
+    expect(mockViewable.mock.calls.at(-1)?.[1].slice(0, 4)).toEqual(["c0", "c1", "c2", "c3"]);
     expect(spots()[2].liveUrl).toBe("http://127.0.0.1/t/master.m3u8");
   });
 

@@ -148,26 +148,33 @@ export async function manifestDrm(masterUrl: string, headers?: Record<string, st
 
 const REACH_TIMEOUT_MS = 1500;
 const REACH_TTL_MS = 2 * 60_000;
-const reachByHost = new Map<string, { reach: OriginReach; at: number }>();
+const reachByHost = new Map<string, { reach: Promise<OriginReach>; at: number }>();
 
 /** The origin lane needs the engine's reach check and connection broker. */
 export function isOriginLaneAvailable(): boolean {
   return canProbeOrigin();
 }
 
-/** Whether this device reaches the channel's host, remembered per host for two minutes. */
+/** Share in-flight probes and cache only successful handshakes. */
 export async function originReach(url: string): Promise<OriginReach> {
   const host = originKeyOf(url);
   const held = reachByHost.get(host);
   if (held && Date.now() - held.at < REACH_TTL_MS) return held.reach;
-  let reach: OriginReach = "silent";
+  // A card and playback can resolve together. Share one handshake and one routing decision.
+  const reach = checkReach(url, host);
+  reachByHost.set(host, { reach, at: Date.now() });
+  const result = await reach;
+  if (result !== "reachable" && reachByHost.get(host)?.reach === reach) reachByHost.delete(host);
+  return result;
+}
+
+async function checkReach(url: string, host: string): Promise<OriginReach> {
   try {
-    reach = await probeOriginReach(url, REACH_TIMEOUT_MS);
+    return await probeOriginReach(url, REACH_TIMEOUT_MS);
   } catch (error) {
     engineLog().warn("Live origin reach check failed", error, { service: "ChannelOrigin", host });
+    return "silent";
   }
-  reachByHost.set(host, { reach, at: Date.now() });
-  return reach;
 }
 
 /** Channel hosts repeat across networks: a network or account switch forgets every reach. */

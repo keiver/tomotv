@@ -40,6 +40,7 @@ final class LiveConnectionBroker {
         fileprivate let grantedAt = Date()
         fileprivate let onRevoke: () -> Void
         fileprivate var revoking = false
+        fileprivate var relayToken: String?
         /// The origin admitted this read's own open (never the server copy's).
         fileprivate var opened = false
         fileprivate weak var broker: LiveConnectionBroker?
@@ -60,6 +61,7 @@ final class LiveConnectionBroker {
     /// A key with no budget is unlimited until its provider shows its limit.
     private var budgets: [String: Int] = [:]
     private var active: [String: [Lease]] = [:]
+    private var relays: [String: Lease] = [:]
     /// When a read last closed per key: the origin frees its count a moment after, so an open refused
     /// right then is the origin catching up, not a verdict.
     private var closedAt: [String: Date] = [:]
@@ -142,6 +144,39 @@ final class LiveConnectionBroker {
         cond.unlock()
     }
 
+    /// Jellyfin can start reading during its open request, before a player exists.
+    func reserveRelay(key: String) -> String? {
+        cond.lock()
+        defer { cond.unlock() }
+        // A relay may feed either a tile or the main player. Reclaim only previews and frame grabs.
+        guard waitForRoomLocked(key: key, priority: .ring, deadline: Date().addingTimeInterval(10)) else { return nil }
+        let token = UUID().uuidString
+        relays[token] = grantLocked(key: key, priority: .playback, onRevoke: {})
+        return token
+    }
+
+    /// A player takes over the reserved slot atomically. A second player cannot borrow it.
+    func attachRelay(_ token: String, key: String, priority: Priority, onRevoke: @escaping () -> Void) -> Lease? {
+        cond.lock()
+        defer { cond.unlock() }
+        guard let slot = relays[token], slot.key == key, slot.relayToken == nil, !isHeldLocked(key) else { return nil }
+        active[key]?.removeAll { $0 === slot }
+        let lease = grantLocked(key: key, priority: priority, onRevoke: onRevoke)
+        lease.relayToken = token
+        relays[token] = lease
+        return lease
+    }
+
+    func closeRelay(_ token: String) {
+        cond.lock()
+        defer { cond.unlock() }
+        // If playback is still unwinding, its release will free the slot.
+        guard let slot = relays.removeValue(forKey: token), slot.relayToken == nil else { return }
+        active[slot.key]?.removeAll { $0 === slot }
+        if active[slot.key]?.isEmpty == true { active[slot.key] = nil }
+        cond.broadcast()
+    }
+
     /// A slot now or nil, never taking one from anyone. A preview also leaves one slot spare for the sweep, the
     /// terms it holds on, and none is granted on a key that refused two channels beside one without ever showing room.
     func tryAcquire(key: String, priority: Priority, onRevoke: @escaping () -> Void) -> Lease? {
@@ -161,15 +196,21 @@ final class LiveConnectionBroker {
         let deadline = Date().addingTimeInterval(timeout)
         cond.lock()
         defer { cond.unlock() }
+        guard waitForRoomLocked(key: key, priority: priority, deadline: deadline) else { return nil }
+        return grantLocked(key: key, priority: priority, onRevoke: onRevoke)
+    }
+
+    /// Returns with the lock held so the caller can claim the freed slot before another read.
+    private func waitForRoomLocked(key: String, priority: Priority, deadline: Date) -> Bool {
         while !hasRoomLocked(key) || isHeldLocked(key) {
-            if isHeldLocked(key) { return nil }
+            if isHeldLocked(key) { return false }
             let waitingOn = (active[key] ?? []).contains { $0.revoking }
             if !waitingOn {
                 guard let victim = (active[key] ?? []).filter({ $0.priority < priority }).min(by: { $0.priority < $1.priority }) else {
                     // Playback waits out the session it replaces, whose lease frees only once its thread exits;
                     // the sweep waits for whatever holds the slot to close.
                     if priority == .playback || priority == .sweep, cond.wait(until: deadline) { continue }
-                    return nil
+                    return false
                 }
                 victim.revoking = true
                 cond.unlock()
@@ -177,9 +218,9 @@ final class LiveConnectionBroker {
                 cond.lock()
                 continue
             }
-            if !cond.wait(until: deadline) { return nil }
+            if !cond.wait(until: deadline) { return false }
         }
-        return grantLocked(key: key, priority: priority, onRevoke: onRevoke)
+        return true
     }
 
     func recentlyClosed(key: String, within seconds: TimeInterval) -> Bool {
@@ -330,8 +371,13 @@ final class LiveConnectionBroker {
 
     private func release(_ lease: Lease, counted: Bool) {
         cond.lock()
-        if counted { closedAt[lease.key] = Date() }
         active[lease.key]?.removeAll { $0 === lease }
+        if let token = lease.relayToken, relays[token] === lease {
+            // The player stopped first. The server still holds the upstream connection.
+            relays[token] = grantLocked(key: lease.key, priority: .playback, onRevoke: {})
+        } else if counted {
+            closedAt[lease.key] = Date()
+        }
         if active[lease.key]?.isEmpty == true { active[lease.key] = nil }
         cond.broadcast()
         cond.unlock()

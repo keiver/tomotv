@@ -48,7 +48,7 @@ export function isPlaybackHeld(owner?: string): boolean {
   return owner ? owners.has(owner) : owners.size > 0;
 }
 
-/** The hold owner of the player that plays multiview's main: the tiles and the sampler keep running under it. */
+/** The hold owner of the player that plays multiview's main: the other live tiles keep running under it. */
 export const MULTIVIEW_PLAYBACK_OWNER = "multiview";
 
 /** True while an owner other than `owner` holds the link. */

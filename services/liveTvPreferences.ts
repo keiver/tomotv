@@ -111,7 +111,7 @@ export const DEFAULT_LIVE_TV_PREFERENCES: LiveTvPreferences = {
   hideOffline: false,
   columnStop: THIS_DEVICE === "iPad" || THIS_DEVICE === "Mac" ? "wide" : "default",
   connectionLimits: {},
-  multiview: { layout: "bigThree", spots: [], chosen: [] },
+  multiview: { layout: "grid4", spots: [], chosen: [] },
   multiviewQueue: [],
 };
 

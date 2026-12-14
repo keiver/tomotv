@@ -1,11 +1,7 @@
-/**
- * Live TV through the on-device engine. A manifest channel plays from its origin with no server
- * open; any other source is opened on the server and read from its origin, the server's relay, or
- * the server's remux when this device cannot reach the origin. The server never re-encodes a channel.
- */
+/** Live TV uses the provider stream or Jellyfin's shared tuner stream as input to the local engine. */
 import { JellyfinItem, JellyfinMediaSource, JellyfinProgram, JellyfinSeriesTimer, JellyfinTimer, JellyfinVideoItem } from "@/types/jellyfin";
 import { CACHE } from "@/constants/app";
-import { engineCodecAllowlists } from "@keiver/tomo-engine";
+import { closeRelay, engineCodecAllowlists, LiveProviderFullError, reserveRelay } from "@keiver/tomo-engine";
 import { activeGuideUrls, fetchExternalAiringPrograms } from "@/services/externalGuide";
 import { channelListKey, favoriteKey, getLiveTvPreferences, type ChannelFavorite, type LiveTvCategory } from "@/services/liveTvPreferences";
 import { setPlaybackStage } from "@/services/playbackStage";
@@ -18,23 +14,18 @@ import * as SecureStore from "expo-secure-store";
 import { getSavedAccounts } from "./accountIndex";
 import { accountTokenKey, API_TIMEOUTS } from "./constants";
 import { fetchWithTimeout } from "./http";
-import { rawLiveInput } from "./liveInput";
+import { needsSharedRelay, originKeyOf, rawLiveInput, RELAY_PATH } from "./liveInput";
 import { recordClose, recordedOpens, recordOpen } from "./liveOpens";
 import { playlistPlayable, playlistStandIn, playlistStandInsAllowed, standInItem } from "./playlistItems";
-import { didConfigReadFail, getAuthHeader, getConfig, throwRequestError } from "./session";
+import { didConfigReadFail, getAuthHeader, getConfig, throwRequestError, type JellyfinConfig } from "./session";
 import { lastKnownTunerData } from "./tunerGroups";
-import { type ChannelOrigin, clearOpenFailure, manifestDrm, mergeOriginHeaders, originKeyOf, originReach, playlistChannelById, splitPipeHeaders } from "@keiver/tomo-live";
+import { type ChannelOrigin, clearOpenFailure, manifestDrm, mergeOriginHeaders, playlistChannelById, splitPipeHeaders } from "@keiver/tomo-live";
 
 export type { ChannelOrigin };
 export { dashProtection, drmKeyFormat, noteOpenFailed, openRecentlyFailed } from "@keiver/tomo-live";
 
 const LIVE_BITRATE_CAP = 200_000_000;
 
-/**
- * Every codec the engine copies or decodes, declared as direct play on MPEG-TS and as the codecs of
- * the one transcoding profile: when the server must carry a channel this device cannot reach, the
- * codecs match and its HLS is a copy of the channel (live HLS is TS-only on Jellyfin).
- */
 function liveDeviceProfile() {
   const { video, audio } = engineCodecAllowlists();
   return {
@@ -45,7 +36,7 @@ function liveDeviceProfile() {
       { Type: "Video", Container: "ts,mpegts", VideoCodec: video.join(","), AudioCodec: audio.join(",") },
       { Type: "Audio", Container: "ts,mpegts,mp3,aac,adts", AudioCodec: audio.join(",") },
     ],
-    TranscodingProfiles: [{ Type: "Video", Container: "ts", Protocol: "hls", VideoCodec: video.join(","), AudioCodec: audio.join(","), Context: "Streaming" }],
+    TranscodingProfiles: [],
     ContainerProfiles: [],
     CodecProfiles: [],
     SubtitleProfiles: [],
@@ -57,20 +48,6 @@ export function isHardwareTunerSource(source: JellyfinMediaSource): boolean {
   return /^udp$/i.test(source.Protocol ?? "") && /^https?:\/\//i.test(source.Path ?? "");
 }
 
-/** Jellyfin's relay of an open tuner stream (a shared TS stream, an HDHomeRun): a byte copy of the channel. */
-const RELAY_PATH = /\/LiveTv\/LiveStreamFiles\//i;
-
-/** The reasons a TranscodingUrl may carry and still be taken as a copy of the channel. */
-const COPY_REASONS = new Set(["DirectPlayError"]);
-
-/** The server's HLS of an open channel when it copies the channel; null when it would re-encode any of it. */
-export function remuxOf(server: string, transcodingUrl: string | null | undefined): string | null {
-  if (!transcodingUrl) return null;
-  const reasons = /[?&]TranscodeReasons=([^&]*)/i.exec(transcodingUrl)?.[1];
-  const named = reasons ? decodeURIComponent(reasons).split(",").filter(Boolean) : [];
-  return named.every((reason) => COPY_REASONS.has(reason)) ? `${server}${transcodingUrl}` : null;
-}
-
 /** The server writes its own bind address into Path; the client reaches it on the address it signed into. */
 export function liveStreamUrlFor(server: string, apiKey: string, path: string): string {
   let relative = path.replace(/^https?:\/\/[^/]+/, "");
@@ -80,20 +57,27 @@ export function liveStreamUrlFor(server: string, apiKey: string, path: string): 
 
 /** The server never marks a manifest (HLS or DASH) direct play; its Path is the origin URL, untouched. */
 function isManifestSource(source: JellyfinMediaSource): boolean {
-  if (!source.Path || !/^https?$/i.test(source.Protocol ?? "")) return false;
-  return source.Container === "hls" || source.Container === "dash" || /\.(?:m3u8?|mpd)(?:$|\?)/i.test(source.Path);
+  if (!source.Path || !/^https?:\/\//i.test(source.Path) || !/^https?$/i.test(source.Protocol ?? "")) return false;
+  return source.Container === "hls" || source.Container === "dash" || /\.(?:m3u8?|mpd)(?:$|[?|])/i.test(source.Path);
 }
 
-/** The URL the engine opens for a manifest channel: the master as given, a DASH MPD checked here for DRM. */
-async function manifestInput(source: JellyfinMediaSource, masterUrl: string): Promise<string> {
-  if (!isDashSource(source)) return masterUrl;
-  const system = await manifestDrm(masterUrl, source.RequiredHttpHeaders, API_TIMEOUTS.SHORT);
-  if (system) throw new Error(`channel is DRM protected (${system})`);
-  return masterUrl;
+function manifestOrigin(source: JellyfinMediaSource): ChannelOrigin {
+  const { url, headers: own } = splitPipeHeaders(source.Path!);
+  const headers = mergeOriginHeaders(source.RequiredHttpHeaders, own);
+  return { url, ...(headers ? { headers } : {}) };
+}
+
+async function manifestInput(source: JellyfinMediaSource): Promise<ChannelOrigin> {
+  const origin = manifestOrigin(source);
+  if (isDashSource(source)) {
+    const system = await manifestDrm(origin.url, origin.headers, API_TIMEOUTS.SHORT);
+    if (system) throw new Error(`channel is DRM protected (${system})`);
+  }
+  return origin;
 }
 
 function isDashSource(source: JellyfinMediaSource): boolean {
-  return source.Container === "dash" || /\.mpd(?:$|\?)/i.test(source.Path ?? "");
+  return source.Container === "dash" || /\.mpd(?:$|[?|])/i.test(source.Path ?? "");
 }
 
 const CATEGORY_PARAMS: Record<LiveTvCategory, string> = { news: "isNews", sports: "isSports", kids: "isKids", movie: "isMovie", series: "isSeries" };
@@ -273,10 +257,10 @@ export async function fetchListedChannels(list: readonly ChannelFavorite[]): Pro
 export async function resolveChannel(
   channelId: string,
   item?: JellyfinVideoItem,
-  options: { quiet?: boolean; info?: { MediaSources?: JellyfinMediaSource[]; PlaySessionId?: string } } = {},
+  options: { quiet?: boolean; allowOpen?: (originKey?: string) => boolean; info?: { MediaSources?: JellyfinMediaSource[]; PlaySessionId?: string } } = {},
 ): Promise<JellyfinVideoItem> {
   const described = await describeChannel(channelId, item, options);
-  return described.playable ?? openChannel(channelId, described.channel, { quiet: options.quiet });
+  return described.playable ?? openChannel(channelId, described.channel, { quiet: options.quiet, originKey: described.originKey, relayOnly: described.relayOnly, allowOpen: options.allowOpen });
 }
 
 /** The channel as the engine reads it without a server open, or null when only an open reads it (a preview's terms). */
@@ -288,7 +272,7 @@ async function describeChannel(
   channelId: string,
   item: JellyfinVideoItem | undefined,
   options: { quiet?: boolean; info?: { MediaSources?: JellyfinMediaSource[]; PlaySessionId?: string } },
-): Promise<{ channel: JellyfinVideoItem; playable: JellyfinVideoItem | null }> {
+): Promise<{ channel: JellyfinVideoItem; playable: JellyfinVideoItem | null; originKey?: string; relayOnly?: boolean }> {
   const config = await getConfig();
   if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
   const headers = { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) };
@@ -310,8 +294,13 @@ async function describeChannel(
   const source: JellyfinMediaSource | undefined = info.MediaSources?.[0];
   const described = { ...channel, MediaSources: info.MediaSources, MediaStreams: source?.MediaStreams ?? [], PlaySessionId: info.PlaySessionId };
   if (source && !isManifestSource(source)) {
-    const raw = await rawLiveInput(source);
-    if (!raw) return { channel, playable: null };
+    const raw = rawLiveInput(source);
+    if (!raw) {
+      // The device address identifies the tuner for admission, but is not a playable stream.
+      const originKey = source.Path && isHardwareTunerSource(source) ? originKeyOf(source.Path) : rawLiveInput(source, true)?.originKey;
+      return { channel, playable: null, originKey };
+    }
+    if (await needsSharedRelay(source, raw)) return { channel, playable: null, originKey: raw.originKey, relayOnly: true };
     logger.info("Live channel resolved without a server open", { service: "LiveTv", channel: channel.Name });
     return {
       channel,
@@ -326,7 +315,7 @@ async function describeChannel(
   if (!source) return { channel, playable: null };
 
   if (!options.quiet) setPlaybackStage("opening");
-  const origin = await manifestOrigin(source);
+  const origin = await manifestInput(source);
   logger.info("Live channel resolved to its origin", { service: "LiveTv", channel: channel.Name });
   return {
     channel,
@@ -334,16 +323,11 @@ async function describeChannel(
   };
 }
 
-async function manifestOrigin(source: JellyfinMediaSource): Promise<ChannelOrigin> {
-  const url = await manifestInput(source, source.Path!);
-  return { url, ...(source.RequiredHttpHeaders ? { headers: source.RequiredHttpHeaders } : {}) };
-}
-
 /**
  * A channel's origin for a frame grab, off the read-only PlaybackInfo: nothing is opened on the
  * server, and the playlist goes as given (the engine picks the variant a card needs, through its
  * own HTTP, which App Transport Security does not gate). Null for a channel the server carries,
- * "untuned" for one it lists that no tuner carries, "tuner" for one only a hardware tuner carries.
+ * "untuned" for one it lists that no tuner carries, "tuner" when a viewer must open the tuner first.
  */
 export async function resolveChannelOrigin(channelId: string): Promise<ChannelOrigin | "untuned" | "tuner" | null> {
   const config = await getConfig();
@@ -360,49 +344,108 @@ export async function resolveChannelOrigin(channelId: string): Promise<ChannelOr
   const source: JellyfinMediaSource | undefined = info.MediaSources?.[0];
   // Jellyfin's placeholder when no tuner lists the channel (LiveTvMediaSourceProvider.cs): the item's own id, no path.
   if (source && !source.Path && source.Id === channelId) return "untuned";
-  if (source && isHardwareTunerSource(source)) return "tuner";
-  if (source && !isManifestSource(source)) {
-    const raw = await rawLiveInput(source);
-    return raw ? { url: raw.url, originKey: raw.originKey, ...(raw.headers ? { headers: raw.headers } : {}) } : null;
-  }
   if (!source) return null;
-  return { url: source.Path!, ...(source.RequiredHttpHeaders ? { headers: source.RequiredHttpHeaders } : {}) };
+  if (!isManifestSource(source)) {
+    const raw = rawLiveInput(source);
+    if (!raw) return "tuner";
+    return (await needsSharedRelay(source, raw)) ? null : raw;
+  }
+  return manifestOrigin(source);
 }
 
-/**
- * Open a channel's live stream and describe it as a playable item: what the engine reads, every
- * stream the server probed, and the ids the reports and the close need. The engine reads the
- * provider's own URL when this device reaches it, else the server's relay of the open (a shared
- * TS stream, an HDHomeRun), else the server's HLS copy of it (`remux`, asked for in a second open),
- * and never a re-encode: a channel the server could only re-encode fails here.
- */
-export async function openChannel(channelId: string, item?: JellyfinVideoItem, options: { quiet?: boolean; remux?: boolean } = {}): Promise<JellyfinVideoItem> {
+// A relay spends a connection before the local engine sees its URL. Keep the slot through its close.
+interface RelayReservation {
+  token: string;
+  streamId?: string;
+}
+const providerOpens = new Map<string, RelayReservation>();
+
+async function releaseReservation(channelId: string, reservation: RelayReservation): Promise<void> {
+  if (providerOpens.get(channelId) !== reservation) return;
+  providerOpens.delete(channelId);
+  await closeRelay(reservation.token);
+}
+
+/** Open a tuner once. Only its shared stream or the original provider URL can feed the engine. */
+export async function openChannel(
+  channelId: string,
+  item?: JellyfinVideoItem,
+  options: { quiet?: boolean; originKey?: string; relayOnly?: boolean; allowOpen?: (originKey?: string) => boolean } = {},
+): Promise<JellyfinVideoItem> {
   const config = await getConfig();
   if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
-  const headers = { Accept: "application/json", "Content-Type": "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) };
-  const origin: LiveOrigin = { server: config.server, deviceId: config.deviceId, apiKey: config.apiKey };
-  const body = {
-    UserId: config.userId,
-    DeviceProfile: liveDeviceProfile(),
-    // The server builds a TranscodingUrl only for a source it will not direct play.
-    EnableDirectPlay: !options.remux,
-    EnableDirectStream: !options.remux,
-    EnableTranscoding: true,
-    AutoOpenLiveStream: true,
-    MaxStreamingBitrate: LIVE_BITRATE_CAP,
-  };
-  // A ring neighbour opens in the background and must not narrate over the channel on screen.
+  // A chosen multiview tile must not change the main player's status.
   if (!options.quiet) setPlaybackStage("opening");
   // Every open of a channel gets the same LiveStreamId, and the server keeps one stream per id: an open landing before
   // the last one's close would leave the older stream, and its tuner, past any close.
   // Bounded: an open the server never answers would otherwise hold every later open of the channel.
   await waitAtMost(closingByChannel.get(channelId), API_TIMEOUTS.EXTENDED);
-  // Not aborted at the deadline: the server finishes an open the device stopped waiting for, and that open is closed as it lands.
+  // A shared stream URL names Jellyfin, so account for the provider before the server opens it.
+  const originKey = options.originKey ?? playlistChannelById(channelId)?.originKey;
+  if (options.allowOpen && !options.allowOpen(originKey)) throw new LiveProviderFullError("Channel no longer admitted for playback");
+  let reservation: RelayReservation | undefined;
+  if (originKey) {
+    const token = await reserveRelay(originKey);
+    if (!token) throw new LiveProviderFullError("No connection left on the provider");
+    if (providerOpens.has(channelId) || (options.allowOpen && !options.allowOpen(originKey))) {
+      await closeRelay(token);
+      throw new LiveProviderFullError("Channel no longer admitted for playback");
+    }
+    reservation = { token };
+    providerOpens.set(channelId, reservation);
+  }
+  const pending = requestChannel(config, channelId, item, originKey, options.relayOnly, reservation);
+  openingByChannel.set(channelId, pending);
+  try {
+    const opened = await pending;
+    if (reservation?.streamId) opened.liveRelayToken = reservation.token;
+    return opened;
+  } finally {
+    if (openingByChannel.get(channelId) === pending) openingByChannel.delete(channelId);
+    if (reservation && !reservation.streamId) {
+      const closing = closingByChannel.get(channelId);
+      if (closing) {
+        // Keep late-response cleanup, but a POST that never answers cannot hold the provider indefinitely.
+        void waitAtMost(closing, API_TIMEOUTS.EXTENDED).then(() => {
+          if (reservation.streamId) return;
+          if (closingByChannel.get(channelId) === closing) closingByChannel.delete(channelId);
+          return releaseReservation(channelId, reservation);
+        });
+      } else {
+        await releaseReservation(channelId, reservation);
+      }
+    }
+  }
+}
+
+// A timed-out POST can finish after a replacement POST starts. Let the replacement claim its stream ID first.
+const openingByChannel = new Map<string, Promise<JellyfinVideoItem>>();
+
+async function requestChannel(
+  config: JellyfinConfig,
+  channelId: string,
+  item?: JellyfinVideoItem,
+  originKey?: string,
+  relayOnly?: boolean,
+  reservation?: RelayReservation,
+): Promise<JellyfinVideoItem> {
+  const headers = { Accept: "application/json", "Content-Type": "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) };
+  const origin: LiveOrigin = { server: config.server, deviceId: config.deviceId, apiKey: config.apiKey };
+  const body = {
+    UserId: config.userId,
+    DeviceProfile: liveDeviceProfile(),
+    EnableDirectPlay: true,
+    EnableDirectStream: true,
+    EnableTranscoding: false,
+    AutoOpenLiveStream: true,
+    MaxStreamingBitrate: LIVE_BITRATE_CAP,
+  };
+  // Let late opens finish so the timeout handler can close them.
   const infoRequest = fetch(`${config.server}/Items/${channelId}/PlaybackInfo?UserId=${config.userId}`, { method: "POST", headers, body: JSON.stringify(body) });
   // The item's failure surfaces at once; an open that still goes through beside it is released as it lands, and the
   // channel's next open waits for that.
   const releaseOpenWhenItLands = () => {
-    const released = infoRequest.then((response) => (response.ok ? closeOpenedStream(response, origin, channelId) : undefined)).catch(() => {});
+    const released = infoRequest.then((response) => (response.ok ? closeOpenedStream(response, origin, channelId, reservation) : undefined)).catch(() => {});
     closingByChannel.set(channelId, released);
     void released.finally(() => {
       if (closingByChannel.get(channelId) === released) closingByChannel.delete(channelId);
@@ -437,36 +480,33 @@ export async function openChannel(channelId: string, item?: JellyfinVideoItem, o
   const info = await infoResponse.json();
   const source: JellyfinMediaSource | undefined = info.MediaSources?.[0];
   if (!source) throw new Error(`The server did not open ${channel.Name}${info.ErrorCode ? ` (${info.ErrorCode})` : ""}`);
-  let input: { url: string; headers?: Record<string, string>; originKey?: string; via: "relay" | "manifest" | "origin" | "remux" } | null = null;
-  try {
-    if (options.remux) {
-      const remux = remuxOf(config.server, source.TranscodingUrl);
-      if (remux) input = { url: remux, via: "remux" };
-    } else if (source.Path && RELAY_PATH.test(source.Path)) {
-      input = { url: liveStreamUrlFor(config.server, config.apiKey, source.Path), via: "relay" };
-    } else if (isManifestSource(source)) {
-      input = { url: await manifestInput(source, source.Path!), headers: source.RequiredHttpHeaders, via: "manifest" };
-    } else if (source.Path && /^https?$/i.test(source.Protocol ?? "")) {
-      const { url, headers: own } = splitPipeHeaders(source.Path);
-      if ((await originReach(url)) === "reachable") input = { url, headers: mergeOriginHeaders(source.RequiredHttpHeaders, own), originKey: originKeyOf(url), via: "origin" };
-    }
-  } catch (error) {
-    // The server holds the tuner for an open nobody will play.
-    void closeLiveStream(source.LiveStreamId, origin, channelId);
-    throw error;
-  }
-  if (!input) {
-    // An open that answered with a stream nobody can play still holds the tuner.
-    void closeLiveStream(source.LiveStreamId, origin, channelId);
-    if (!options.remux) return openChannel(channelId, channel, { ...options, remux: true });
-    throw new Error(`The server can carry ${channel.Name} only by re-encoding it${info.ErrorCode ? ` (${info.ErrorCode})` : ""}`);
-  }
-  clearOpenFailure(channelId);
   if (source.LiveStreamId) {
     openOrigins.set(source.LiveStreamId, origin);
     channelOfStream.set(source.LiveStreamId, channelId);
     recordOpen(source.LiveStreamId, { server: config.server, deviceId: config.deviceId });
+    if (reservation && source.Path && RELAY_PATH.test(source.Path)) reservation.streamId = source.LiveStreamId;
   }
+  let input: { url: string; headers?: Record<string, string>; originKey?: string; via: "relay" | "manifest" | "origin" } | null = null;
+  try {
+    if (relayOnly && (!source.LiveStreamId || !source.Path || !RELAY_PATH.test(source.Path))) {
+      throw new Error("Jellyfin did not provide a shared live stream");
+    }
+    if (source.Path && RELAY_PATH.test(source.Path)) {
+      input = { url: liveStreamUrlFor(config.server, config.apiKey, source.Path), originKey, via: "relay" };
+    } else if (isManifestSource(source)) {
+      input = { ...(await manifestInput(source)), via: "manifest" };
+    } else {
+      const raw = rawLiveInput(source, true);
+      if (raw) input = { ...raw, via: "origin" };
+    }
+    if (!input) throw new Error(`The server gave the engine nothing to read for ${channel.Name}${info.ErrorCode ? ` (${info.ErrorCode})` : ""}`);
+  } catch (error) {
+    // Even a rejected source can hold a tuner until Jellyfin confirms the close.
+    if (reservation && source.LiveStreamId) reservation.streamId = source.LiveStreamId;
+    void closeLiveStream(source.LiveStreamId, origin, channelId);
+    throw error;
+  }
+  clearOpenFailure(channelId);
   logger.info("Live channel opened", {
     service: "LiveTv",
     channel: channel.Name,
@@ -489,10 +529,17 @@ export async function openChannel(channelId: string, item?: JellyfinVideoItem, o
 }
 
 /** The live stream an open's PlaybackInfo answer names, closed; nothing when it named none. */
-async function closeOpenedStream(infoResponse: Response, origin: LiveOrigin, channelId: string): Promise<void> {
+async function closeOpenedStream(infoResponse: Response, origin: LiveOrigin, channelId: string, reservation?: RelayReservation): Promise<void> {
   try {
     const info = (await infoResponse.json()) as { MediaSources?: JellyfinMediaSource[] };
-    await closeLiveStream(info.MediaSources?.[0]?.LiveStreamId, origin, channelId);
+    const id = info.MediaSources?.[0]?.LiveStreamId;
+    if (!id) return;
+    const pending = openingByChannel.get(channelId);
+    if (pending) await pending.catch(() => undefined);
+    if (openOrigins.get(id)?.server === origin.server) return;
+    if (reservation && providerOpens.get(channelId) === reservation) reservation.streamId = id;
+    channelOfStream.set(id, channelId);
+    await closeLiveStream(id, origin, channelId);
   } catch (error) {
     logger.warn("Live open could not be read back for its close", error, { service: "LiveTv" });
   }
@@ -518,12 +565,20 @@ const closingByChannel = new Map<string, Promise<void>>();
 
 /**
  * Release the tuner on the server that opened it; the server holds it for every open that never closes.
- * A 2xx or 4xx ends the record of the open; a 5xx or no answer keeps it, so the close is retried at the next launch or foreground.
+ * Keep the reservation until Jellyfin confirms closure or reports the stream gone.
  */
 export function closeLiveStream(liveStreamId: string | null | undefined, origin?: LiveOrigin, channelId?: string): Promise<void> {
   const channel = channelId ?? (liveStreamId ? channelOfStream.get(liveStreamId) : undefined);
-  if (liveStreamId) channelOfStream.delete(liveStreamId);
-  const closing = sendClose(liveStreamId, origin);
+  const reservation = channel ? providerOpens.get(channel) : undefined;
+  const closing = sendClose(liveStreamId, origin).then(async (confirmed) => {
+    if (!liveStreamId) return;
+    if (!confirmed) {
+      // A late response bypassed normal playback registration. Keep it for the next close sweep.
+      if (origin && !recordedOpens()[liveStreamId]) recordOpen(liveStreamId, { server: origin.server, deviceId: origin.deviceId });
+      return;
+    }
+    await forgetStream(liveStreamId, channel, reservation);
+  });
   if (channel) {
     closingByChannel.set(channel, closing);
     void closing.finally(() => {
@@ -533,27 +588,33 @@ export function closeLiveStream(liveStreamId: string | null | undefined, origin?
   return closing;
 }
 
-async function sendClose(liveStreamId: string | null | undefined, origin?: LiveOrigin): Promise<void> {
-  if (!liveStreamId) return;
+async function forgetStream(liveStreamId: string, channel?: string, reservation?: RelayReservation): Promise<void> {
+  recordClose(liveStreamId);
+  channelOfStream.delete(liveStreamId);
+  if (channel && reservation?.streamId === liveStreamId) await releaseReservation(channel, reservation);
+}
+
+async function sendClose(liveStreamId: string | null | undefined, origin?: LiveOrigin): Promise<boolean> {
+  if (!liveStreamId) return false;
   try {
     const config = origin ?? openOrigins.get(liveStreamId) ?? (await getConfig());
-    if (!config.server || !config.apiKey) return;
+    if (!config.server || !config.apiKey) return false;
     const response = await fetchWithTimeout(
       `${config.server}/LiveStreams/Close?liveStreamId=${encodeURIComponent(liveStreamId)}`,
       { method: "POST", headers: { Authorization: getAuthHeader(config.deviceId, config.apiKey) } },
       API_TIMEOUTS.SHORT,
     );
-    // Once closed, the run no longer holds the open, so a record a 5xx keeps is the foreground sweep's to resend.
+    // A failed close remains recorded for the foreground sweep.
     openOrigins.delete(liveStreamId);
-    if (response.status >= 500) {
+    if (!response.ok && response.status !== 404 && response.status !== 410) {
       logger.warn("Live stream close not taken", { service: "LiveTv", status: response.status, liveStreamId });
-      return;
+      return false;
     }
-    recordClose(liveStreamId);
-    if (!response.ok) logger.warn("Live stream close refused", { service: "LiveTv", status: response.status, liveStreamId });
+    return true;
   } catch (error) {
     openOrigins.delete(liveStreamId);
     logger.warn("Live stream close failed", error, { service: "LiveTv", liveStreamId });
+    return false;
   }
 }
 
@@ -575,12 +636,21 @@ export async function closeLeftoverOpens(): Promise<void> {
       await closeLiveStream(liveStreamId, { ...open, apiKey: config.apiKey });
       continue;
     }
-    accounts ??= await getSavedAccounts().catch(() => []);
+    try {
+      accounts ??= await getSavedAccounts();
+    } catch {
+      // A temporarily unavailable keychain cannot establish that the account was removed.
+      return;
+    }
     const trimmed = open.server.replace(/\/+$/, "");
     const account = accounts.find((a) => a.deviceId === open.deviceId && a.serverUrl.replace(/\/+$/, "") === trimmed);
-    const token = account ? await SecureStore.getItemAsync(accountTokenKey(account.serverId, account.userId)).catch(() => null) : null;
+    const token = account ? await SecureStore.getItemAsync(accountTokenKey(account.serverId, account.userId)).catch(() => undefined) : null;
+    if (token === undefined || openOrigins.has(liveStreamId)) continue;
     if (token) await closeLiveStream(liveStreamId, { ...open, apiKey: token });
-    else recordClose(liveStreamId);
+    else {
+      const channel = channelOfStream.get(liveStreamId);
+      await forgetStream(liveStreamId, channel, channel ? providerOpens.get(channel) : undefined);
+    }
   }
   const kept = ids.filter((liveStreamId) => liveStreamId in recordedOpens()).length;
   logger.info("Live opens left by a previous run", { service: "LiveTv", count: ids.length, kept });

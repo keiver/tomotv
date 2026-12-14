@@ -154,6 +154,7 @@ export interface JellyfinVideoItem {
   liveHttpHeaders?: Record<string, string>;
   // A raw TS channel read without a server open: its provider's connection budget.
   liveOriginKey?: string;
+  liveRelayToken?: string;
   // liveStreamUrl is an HLS playlist whatever its extension.
   livePlaylist?: boolean;
   // A channel built from the device's own tuner playlist parse: the server holds no item for it

@@ -342,10 +342,22 @@ final class RemuxSession {
     // Live state. Written on the pipeline thread, read by the playlist under stateLock.
     /// Real length of each closed live segment; cuts land on keyframes, so EXTINF is measured.
     var liveDurations: [Int: Double] = [:]
-    /// Wall time each live segment started, for EXT-X-PROGRAM-DATE-TIME.
+    /// Actual cut times used to wait for the subtitle poll after each cut.
     var liveDates: [Int: Date] = [:]
     /// Output second each live segment starts at, where its subtitle window opens.
     var liveSegmentStarts: [Int: Double] = [:]
+    /// One clock for every rendition, even when a burst of input produces several segments at once.
+    private var liveProgramOrigin: Date?
+    var liveProgramDates: [Int: Date] = [:]
+
+    func recordLiveStartLocked(_ segment: Int, seconds: Double, now: Date = Date()) {
+        let origin = liveProgramOrigin ?? now.addingTimeInterval(-seconds)
+        liveProgramOrigin = origin
+        liveProgramDates[segment] = origin.addingTimeInterval(seconds)
+        liveDates[segment] = now
+        liveSegmentStarts[segment] = seconds
+    }
+
     /// Live subtitle follower's source anchor: the negated video re-stamp offset when the feed
     /// re-stamps, nil to use sessionAnchorSeconds. Its cues are read in the provider's clock.
     var liveSourceAnchorSeconds: Double?
@@ -557,8 +569,9 @@ final class RemuxSession {
     var onTier: (([String: Any]) -> Void)?
     /// Once, on the pipeline thread, with the first failure's message; JS ends its pre-flight on it.
     var onFailed: (([String: Any]) -> Void)?
-    /// One startup step done (`mark`), on the pipeline thread: the loading screen narrates it.
+    /// Startup steps from the pipeline and the first live segment from the writer.
     var onStage: (([String: Any]) -> Void)?
+    var reportedFirstLiveSegment = false
     /// The measured link rate, whenever it moves materially: the app caps AVPlayer's variant choice
     /// with it (the loopback tells the player nothing about the link behind the engine).
     var onLink: (([String: Any]) -> Void)?

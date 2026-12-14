@@ -3,7 +3,7 @@ import type { ChannelOrigin } from "./channelOrigin";
 /** How an app's channels reach the live services: resolution, opening, and the engine session it starts for an item. */
 export interface LiveChannels<Item = unknown> {
   /** A playable item for the channel, opening it on the source when it must. */
-  resolve(channelId: string, options: { quiet: true }): Promise<Item>;
+  resolve(channelId: string, options: { quiet: true; allowOpen?: (originKey?: string) => boolean }): Promise<Item>;
   /** A playable item when the channel needs no open; null otherwise. */
   resolveWithoutOpen(channelId: string): Promise<Item | null>;
   /** The origin a frame grab reads; "untuned" when the source carries no tuner for it, "tuner" when only a hardware tuner the server opens does. */

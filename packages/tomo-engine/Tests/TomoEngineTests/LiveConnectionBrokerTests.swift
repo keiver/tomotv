@@ -5,6 +5,54 @@ import XCTest
 /// The connection budget: its rules on their own, then the real grab and live session against relay.py capped at
 /// one reader (refuse and kick, the two ways providers enforce it), with the relay's own count as the witness.
 final class LiveConnectionBrokerTests: XCTestCase {
+    func testRelayWaitsForPreviewToReleaseWithoutInterruptingPlayback() throws {
+        let broker = LiveConnectionBroker()
+        broker.setBudget(2, for: "provider")
+        var preview: LiveConnectionBroker.Lease?
+        preview = broker.tryAcquire(key: "provider", priority: .preview) {
+            XCTAssertEqual(broker.activeCount(for: "provider"), 2)
+            DispatchQueue.global().async { [held = preview] in held?.release() }
+        }
+        XCTAssertNotNil(preview)
+        let playback = try XCTUnwrap(broker.tryAcquire(key: "provider", priority: .playback) { XCTFail("playback revoked") })
+        let token = try XCTUnwrap(broker.reserveRelay(key: "provider"))
+        XCTAssertEqual(broker.activeCount(for: "provider"), 2)
+        broker.closeRelay(token)
+        playback.release()
+        XCTAssertEqual(broker.activeCount(for: "provider"), 0)
+    }
+
+    func testRelayAndDirectReadCompeteForOneSlot() throws {
+        let broker = LiveConnectionBroker()
+        broker.setBudget(1, for: "provider")
+        let direct = try XCTUnwrap(broker.tryAcquire(key: "provider", priority: .playback, onRevoke: {}))
+        XCTAssertNil(broker.reserveRelay(key: "provider"))
+        direct.release()
+        let token = try XCTUnwrap(broker.reserveRelay(key: "provider"))
+        XCTAssertNil(broker.tryAcquire(key: "provider", priority: .sweep, onRevoke: {}))
+        XCTAssertNil(broker.reserveRelay(key: "provider"))
+        XCTAssertNil(broker.attachRelay(token, key: "other", priority: .playback, onRevoke: {}))
+        let player = try XCTUnwrap(broker.attachRelay(token, key: "provider", priority: .playback, onRevoke: {}))
+        XCTAssertNil(broker.attachRelay(token, key: "provider", priority: .playback, onRevoke: {}))
+        XCTAssertEqual(broker.activeCount(for: "provider"), 1)
+        player.release()
+        XCTAssertFalse(broker.hasSpare(for: "provider"))
+        broker.closeRelay(token)
+        XCTAssertTrue(broker.hasSpare(for: "provider"))
+    }
+
+    func testRelayClosedBeforePlayerStopsKeepsSlotUntilBothFinish() throws {
+        let broker = LiveConnectionBroker()
+        broker.setBudget(1, for: "provider")
+        let token = try XCTUnwrap(broker.reserveRelay(key: "provider"))
+        let player = try XCTUnwrap(broker.attachRelay(token, key: "provider", priority: .playback, onRevoke: {}))
+        broker.closeRelay(token)
+        XCTAssertFalse(broker.hasSpare(for: "provider"))
+        player.release()
+        XCTAssertTrue(broker.hasSpare(for: "provider"))
+        XCTAssertNil(broker.attachRelay(token, key: "provider", priority: .playback, onRevoke: {}))
+    }
+
     func testAKeyFromAUrlCarriesThePortSoTwoServersOnOneAddressNeverShareABudget() {
         XCTAssertEqual(LiveConnectionBroker.key(forURL: "http://192.168.1.2:9191/live/one/pass/4"), "192.168.1.2:9191")
         XCTAssertEqual(LiveConnectionBroker.key(forURL: "http://192.168.1.2:8096/Videos/ch/stream"), "192.168.1.2:8096")

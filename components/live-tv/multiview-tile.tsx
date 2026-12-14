@@ -43,6 +43,7 @@ interface MultiviewTileProps {
   onSelect: (channelId: string) => void;
   /** The tile's player failed, or none was free for its live session. */
   onFailed: (channelId: string) => void;
+  onPlaying?: (channelId: string, url: string) => void;
   onLongPress?: (channelId: string) => void;
   /** The app's player plays this spot over it: no player of its own. */
   inPlayer?: { playing: boolean };
@@ -79,6 +80,7 @@ function MultiviewTileComponent({
   hasTVPreferredFocus,
   onSelect,
   onFailed,
+  onPlaying,
   onLongPress,
   inPlayer,
   overlay,
@@ -116,9 +118,12 @@ function MultiviewTileComponent({
   const handlePlaying = useCallback(
     (event: NativeSyntheticEvent<{ playing: boolean }>) => {
       setPlayingUri(event.nativeEvent.playing ? uri : null);
-      if (event.nativeEvent.playing) setStartedUri(uri);
+      if (event.nativeEvent.playing && uri) {
+        setStartedUri(uri);
+        onPlaying?.(channel.Id, uri);
+      }
     },
-    [uri],
+    [channel.Id, onPlaying, uri],
   );
   const playing = inPlayer ? inPlayer.playing : overlay ? true : uri !== null && playingUri === uri;
   const covered = spot && !overlay && (inPlayer ? !playing : uri === null || startedUri !== uri);

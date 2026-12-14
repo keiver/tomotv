@@ -2,7 +2,7 @@
  * The raw TS lane: which channels read their origin with no server open, and which the server opens.
  */
 import { NativeModules } from "react-native";
-import { originKeyOf, rawLiveInput, resetLiveInput, splitPipeHeaders } from "../jellyfin/liveInput";
+import { originKeyOf, rawLiveInput, splitPipeHeaders } from "../jellyfin/liveInput";
 import type { JellyfinMediaSource } from "@/types/jellyfin";
 
 const UA = { "User-Agent": "Mozilla/5.0 Chrome" };
@@ -13,8 +13,7 @@ const source = (overrides: Partial<JellyfinMediaSource> = {}): JellyfinMediaSour
 
 describe("raw live input", () => {
   beforeEach(() => {
-    resetLiveInput();
-    probeOriginReach.mockReset().mockResolvedValue("reachable");
+    probeOriginReach.mockReset().mockResolvedValue("silent");
     NativeModules.LocalRemuxer = { ...(NativeModules.LocalRemuxer ?? {}), probeOriginReach, setLivePriority: jest.fn() };
   });
 
@@ -32,8 +31,9 @@ describe("raw live input", () => {
     expect(originKeyOf("http://provider.example/live/1.ts")).toBe("provider.example");
   });
 
-  it("reads a reachable origin with the server's User-Agent under the line's headers", async () => {
-    const input = await rawLiveInput(source({ Path: "http://provider.example:8080/1.ts|user-agent=Own%2F1&Referer=x" }));
+  it("preserves provider headers without a TCP preflight", () => {
+    const input = rawLiveInput(source({ Path: "http://provider.example:8080/1.ts|user-agent=Own%2F1&Referer=x" }));
+    expect(probeOriginReach).not.toHaveBeenCalled();
     expect(input).toEqual({
       url: "http://provider.example:8080/1.ts",
       headers: { "user-agent": "Own/1", referer: "x" },
@@ -41,30 +41,15 @@ describe("raw live input", () => {
     });
   });
 
-  it("leaves a host this device cannot reach to a server open, which relays or copies it", async () => {
-    probeOriginReach.mockResolvedValue("refused");
-    await expect(rawLiveInput(source({ Path: "http://127.0.0.1:9102/live.ts" }))).resolves.toBeNull();
+  it("uses the provider URL even when the native probe is unavailable", () => {
+    NativeModules.LocalRemuxer = {};
+    expect(rawLiveInput(source())).toMatchObject({ url: source().Path, originKey: "provider.example:8080" });
   });
 
-  it("asks a host's reach once, then again after a server switch", async () => {
-    await rawLiveInput(source());
-    await rawLiveInput(source({ Path: "http://provider.example:8080/live/u/p/102.ts" }));
-    expect(probeOriginReach).toHaveBeenCalledTimes(1);
-    resetLiveInput();
-    await rawLiveInput(source());
-    expect(probeOriginReach).toHaveBeenCalledTimes(2);
-  });
-
-  it("leaves to a server open what the server itself will not direct play", async () => {
-    // A tuner stream limit or looping turns direct play off; HDHomeRun answers Udp; a manifest has its own lane.
-    await expect(rawLiveInput(source({ SupportsDirectPlay: false }))).resolves.toBeNull();
-    await expect(rawLiveInput(source({ Protocol: "Udp" }))).resolves.toBeNull();
-    await expect(rawLiveInput(source({ Path: "http://provider.example/live/index.m3u8" }))).resolves.toBeNull();
-    expect(probeOriginReach).not.toHaveBeenCalled();
-  });
-
-  it("keeps the server open on a native build without the connection broker", async () => {
-    NativeModules.LocalRemuxer = { ...NativeModules.LocalRemuxer, setLivePriority: undefined };
-    await expect(rawLiveInput(source())).resolves.toBeNull();
+  it("leaves tuners and manifests to their own resolution paths", () => {
+    expect(rawLiveInput(source({ SupportsDirectPlay: false }))).toBeNull();
+    expect(rawLiveInput(source({ Protocol: "Udp" }))).toBeNull();
+    expect(rawLiveInput(source({ Path: "http://provider.example/live/index.m3u8" }))).toBeNull();
+    expect(rawLiveInput(source({ Path: "http://jf/LiveTv/LiveStreamFiles/id/stream.ts" }))).toBeNull();
   });
 });
