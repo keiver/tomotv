@@ -209,7 +209,7 @@ function RootLayoutInner() {
             <LibraryFiltersProvider>
               <ThemeProvider value={navigationTheme}>
                 <Stack screenOptions={{ contentStyle: { backgroundColor: COLORS.BACKGROUND } }} screenLayout={localeScreenLayout} screenListeners={ROOT_SCREEN_LISTENERS}>
-                  <Stack.Protected guard={showTabs} redirectTo="/who-is-watching">
+                  <Stack.Protected guard={showTabs} redirectTo="who-is-watching">
                     <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
                   </Stack.Protected>
                   {/* Nothing lies beneath it, so Menu and back leave the app, as at any root. */}
