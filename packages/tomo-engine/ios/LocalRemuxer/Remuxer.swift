@@ -380,6 +380,8 @@ final class RemuxSession {
     var firstRetainedSegment = 0
     /// The live TARGETDURATION served so far: it never falls, and rises only for a segment longer than it.
     var liveTargetDuration: Int?
+    /// Last segment first advertised on each plain HLS rendition, under stateLock.
+    var livePlaylistEdges: [String: (segment: Int, since: TimeInterval)] = [:]
     /// EXT-X-START's distance behind the newest segment, fixed by the first live playlist.
     var liveStartSeconds: Double?
     /// Split live HLS may start with video-only cuts. Keep them out of every rendition's opening window.

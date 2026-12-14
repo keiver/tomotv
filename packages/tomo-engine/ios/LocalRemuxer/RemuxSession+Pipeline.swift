@@ -4081,7 +4081,6 @@ extension RemuxSession {
         }
         sourceRetryAttempts = 0
         recovering = false
-        let lowLatency = lowLatencyInput
         let opening = config.isLive && !reportedFirstLiveSegment && !doomed && !failed && !cancelled && n >= firstRetainedSegment
         let audio = opening ? openingAudioPrefixLocked() : nil
         let firstLiveSegment: Bool
@@ -4095,7 +4094,7 @@ extension RemuxSession {
         if firstVideo { liveAudioWaitStarted = Date() }
         if firstLiveSegment { reportedFirstLiveSegment = true }
         stateLock.unlock()
-        if lowLatency { signalParts() }
+        if config.isLive { signalParts() }
         if firstVideo && !firstLiveSegment {
             // Tiles do not request a playlist until first_segment. Bound the wait even without an HTTP client.
             segmentWriter.asyncAfter(deadline: .now() + Self.liveAudioWaitSeconds) { [weak self] in

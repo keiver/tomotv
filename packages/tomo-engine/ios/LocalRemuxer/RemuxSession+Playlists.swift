@@ -793,21 +793,56 @@ extension RemuxSession {
         return generation == 0 ? "\(base).mp4" : "\(base)-g\(generation).mp4"
     }
 
+    /// At 1.5 target durations an unchanged response makes AVPlayer back off (-12888).
+    /// Give an imminent cut up to half a target, capped at one second. An outage cannot
+    /// extend the deadline by polling again because only a new segment resets the clock.
+    static func liveReloadWait(age: TimeInterval, target: Int) -> TimeInterval {
+        let seconds = Double(target)
+        let lateBy = age - 1.5 * seconds
+        guard lateBy >= 0 else { return 0 }
+        return max(0, min(1, seconds / 2) - lateBy)
+    }
+
     /// Sliding-window playlist for a live rendition: retained segments only, measured EXTINF,
     /// a MAP per generation and a DISCONTINUITY at every splice. No ENDLIST, no PLAYLIST-TYPE.
     func livePlaylist(prefix: String) -> String {
-        guard let rendition = rendition(withPrefix: prefix) else { return "#EXTM3U\n" }
         // An empty media playlist is a player error; the first segment is seconds away. The first
         // answer also waits for the start buffer, which the player then holds ahead of it.
         _ = waitUntil(deadline: liveFirstAnswerDeadline) { [weak self] in
             guard let self else { return true }
             self.stateLock.lock()
             defer { self.stateLock.unlock() }
+            guard let rendition = self.renditions.first(where: { $0.prefix == prefix }) else { return true }
             return self.liveAnswerReadyLocked(rendition) || self.failed || self.cancelled
+        }
+        stateLock.lock()
+        let previous = livePlaylistEdges[prefix]
+        let previousTarget = liveTargetDuration
+        stateLock.unlock()
+        if let previous, let previousTarget {
+            let age = ProcessInfo.processInfo.systemUptime - previous.since
+            let wait = Self.liveReloadWait(age: age, target: previousTarget)
+            if wait > 0 {
+                _ = waitForParts(deadline: wait) {
+                    self.stateLock.lock()
+                    defer { self.stateLock.unlock() }
+                    guard !self.cancelled, !self.failed,
+                          let current = self.renditions.first(where: { $0.prefix == prefix }) else { return true }
+                    return current.completed.contains { $0 > previous.segment }
+                }
+            }
         }
         let target = liveTarget()
         stateLock.lock()
-        let segments = livePublishedSegmentsLocked(rendition, videoPlaylist: prefix.isEmpty)
+        // A splice can replace the rendition while the reload is waiting.
+        guard let current = renditions.first(where: { $0.prefix == prefix }) else {
+            stateLock.unlock()
+            return "#EXTM3U\n"
+        }
+        let segments = livePublishedSegmentsLocked(current, videoPlaylist: prefix.isEmpty)
+        if let last = segments.last, livePlaylistEdges[prefix]?.segment != last {
+            livePlaylistEdges[prefix] = (last, ProcessInfo.processInfo.systemUptime)
+        }
         let first = segments.first ?? firstRetainedSegment
         let durations = liveDurations
         let dates = liveProgramDates
