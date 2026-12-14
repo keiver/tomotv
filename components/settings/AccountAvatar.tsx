@@ -44,6 +44,8 @@ interface AccountAvatarProps {
   onBlur?: () => void;
   /** tvOS: the native node Left lands on, the row that led into the column. */
   nextFocusLeft?: number;
+  /** tvOS: the cell focus starts on. */
+  hasTVPreferredFocus?: boolean;
 }
 
 /**
@@ -53,7 +55,24 @@ interface AccountAvatarProps {
  * Forwards its ref to the Pressable, so a focus guide can name it.
  */
 export const AccountAvatar = forwardRef<ViewInstance, AccountAvatarProps>(function AccountAvatar(
-  { label, seed, sublabel, uri, icon, size, connected = false, loading = false, onGold = false, onPress, onLongPress, disabled = false, onFocus, onBlur, nextFocusLeft }: AccountAvatarProps,
+  {
+    label,
+    seed,
+    sublabel,
+    uri,
+    icon,
+    size,
+    connected = false,
+    loading = false,
+    onGold = false,
+    onPress,
+    onLongPress,
+    disabled = false,
+    onFocus,
+    onBlur,
+    nextFocusLeft,
+    hasTVPreferredFocus,
+  }: AccountAvatarProps,
   ref,
 ) {
   // Fabric resolves nextFocus* tags against the root view when the prop is applied, and a new
@@ -75,6 +94,7 @@ export const AccountAvatar = forwardRef<ViewInstance, AccountAvatarProps>(functi
       onFocus={onFocus}
       onBlur={onBlur}
       nextFocusLeft={leftTarget}
+      hasTVPreferredFocus={hasTVPreferredFocus}
       disabled={disabled}
       isTVSelectable={!disabled}
       tvParallaxProperties={{ enabled: false }}

@@ -84,27 +84,28 @@ describe("WhoIsWatchingScreen", () => {
     expect(cells(renderer)).toEqual([]);
   });
 
-  it("shows a Demo face and Add Account when no account is saved", async () => {
+  it("shows Add Account, then a Demo face, when no account is saved", async () => {
     mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [], accountsByServer: {} });
     const renderer = await render();
     const props = cells(renderer);
-    expect(props.map((p) => p.label)).toEqual(["connect.demoPerson", "connect.add"]);
-    expect(props.map((p) => p.sublabel)).toEqual(["Tomo TV", "connect.account"]);
-    expect(props[1].icon).toBe("add");
+    expect(props.map((p) => p.label)).toEqual(["connect.add", "connect.demoPerson"]);
+    expect(props.map((p) => p.sublabel)).toEqual(["connect.account", "Tomo TV"]);
+    expect(props[0].icon).toBe("add");
   });
 
-  it("shows the saved accounts most recently used first, with their server under each, and no Demo face", async () => {
+  it("shows Add Account first, then the saved accounts most recently used first with their server under each, and no Demo face", async () => {
     mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [home, office], accountsByServer: { [home.id]: [ben, ana], [office.id]: [cy] } });
     const renderer = await render();
     const props = cells(renderer);
-    expect(props.map((p) => p.label)).toEqual(["Ana", "Cy", "Ben", "connect.add"]);
-    expect(props.map((p) => p.sublabel)).toEqual(["Home", "10.0.0.5", "Home", "connect.account"]);
+    expect(props.map((p) => p.label)).toEqual(["connect.add", "Ana", "Cy", "Ben"]);
+    expect(props.map((p) => p.sublabel)).toEqual(["connect.account", "Home", "10.0.0.5", "Home"]);
+    expect(props.map((p) => p.hasTVPreferredFocus)).toEqual([undefined, true, false, false]);
   });
 
   it("a press continues as that account and a long press opens its options", async () => {
     mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [home], accountsByServer: { [home.id]: [ana] } });
     const renderer = await render();
-    const [person] = cells(renderer);
+    const [, person] = cells(renderer);
     person.onPress();
     expect(mockSelect.continueAs).toHaveBeenCalledWith(home, ana);
     person.onLongPress();
@@ -116,7 +117,7 @@ describe("WhoIsWatchingScreen", () => {
     mockSelect.activatingServerId = home.id;
     mockSelect.activatingUserId = ben.userId;
     const renderer = await render();
-    expect(cells(renderer).map((p) => p.loading)).toEqual([false, true, undefined]);
+    expect(cells(renderer).map((p) => p.loading)).toEqual([undefined, false, true]);
     mockSelect.activatingServerId = null;
     mockSelect.activatingUserId = null;
   });
@@ -128,7 +129,7 @@ describe("WhoIsWatchingScreen", () => {
     });
     const renderer = await render();
     await act(async () => {
-      cells(renderer)[0].onPress();
+      cells(renderer)[1].onPress();
     });
     expect(mockCalls).toEqual(["connectToDemoServer", "finishLogin"]);
   });
@@ -139,18 +140,18 @@ describe("WhoIsWatchingScreen", () => {
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const renderer = await render();
     await act(async () => {
-      cells(renderer)[0].onPress();
+      cells(renderer)[1].onPress();
     });
     expect(alert).toHaveBeenCalledWith("connect.demoConnectionFailed", "offline");
     expect(mockFinishLogin).not.toHaveBeenCalled();
-    expect(cells(renderer).map((p) => p.disabled)).toEqual([undefined, false]);
+    expect(cells(renderer).map((p) => p.disabled)).toEqual([false, undefined]);
     alert.mockRestore();
   });
 
   it("Add Account opens the connect screen", async () => {
     mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [], accountsByServer: {} });
     const renderer = await render();
-    cells(renderer)[1].onPress();
+    cells(renderer)[0].onPress();
     expect(mockPush).toHaveBeenCalledWith("/connect/servers");
   });
 

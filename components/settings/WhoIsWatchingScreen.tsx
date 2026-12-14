@@ -45,7 +45,7 @@ export function sortedPeople(servers: SavedServer[], accountsByServer: Record<st
 }
 
 /**
- * Who's watching: the saved accounts as faces, a Demo face while none is saved, and Add Account.
+ * Who's watching: one scrolling row of Add Account, then the saved accounts as faces, or a Demo face while none is saved.
  * The logged-out screen, as the root route and inside a tab that stays for its downloads.
  */
 export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatchingScreenProps) {
@@ -96,8 +96,9 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
         {people !== null ? (
           <>
             <Text style={styles.heading}>{t("connect.whoIsWatching")}</Text>
-            <View style={styles.row}>
-              {people.map(({ server, account }) => (
+            <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.strip} contentContainerStyle={styles.row}>
+              <AccountAvatar size={FACE_SIZE} icon="add" label={t("connect.add")} sublabel={t("connect.account")} disabled={connectingDemo} onPress={() => router.push("/connect/servers")} />
+              {people.map(({ server, account }, index) => (
                 <AccountAvatar
                   key={`${server.id}:${account.userId}`}
                   size={FACE_SIZE}
@@ -106,13 +107,15 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
                   sublabel={isAddressTitle(server.name) ? serverHost(server.name) : server.name}
                   loading={activatingServerId === server.id && activatingUserId === account.userId}
                   disabled={connectingDemo}
+                  hasTVPreferredFocus={index === 0}
                   onPress={() => continueAs(server, account)}
                   onLongPress={() => accountOptions(server, account, reload)}
                 />
               ))}
-              {people.length === 0 ? <AccountAvatar size={FACE_SIZE} label={t("connect.demoPerson")} sublabel="Tomo TV" loading={connectingDemo} onPress={() => void connectDemo()} /> : null}
-              <AccountAvatar size={FACE_SIZE} icon="add" label={t("connect.add")} sublabel={t("connect.account")} disabled={connectingDemo} onPress={() => router.push("/connect/servers")} />
-            </View>
+              {people.length === 0 ? (
+                <AccountAvatar size={FACE_SIZE} label={t("connect.demoPerson")} sublabel="Tomo TV" loading={connectingDemo} hasTVPreferredFocus onPress={() => void connectDemo()} />
+              ) : null}
+            </ScrollView>
           </>
         ) : null}
       </View>
@@ -166,10 +169,15 @@ const styles = StyleSheet.create({
     textAlign: "center",
     marginBottom: pick(56, 36, 28),
   },
+  strip: {
+    flexGrow: 0,
+    alignSelf: "stretch",
+  },
+  // Centred while the faces fit; past that the row scrolls.
   row: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+    flexGrow: 1,
     justifyContent: "center",
     gap: pick(36, 20, 12),
+    paddingHorizontal: pick(90, 0, 0),
   },
 });
