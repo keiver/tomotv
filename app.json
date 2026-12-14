@@ -19,7 +19,7 @@
       "supportsTablet": true,
       "appleTeamId": "64QR53M8C9",
       "bundleIdentifier": "dev.keiver.tomotv",
-      "buildNumber": "62",
+      "buildNumber": "63",
       "config": {
         "usesNonExemptEncryption": false
       },
