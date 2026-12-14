@@ -150,7 +150,8 @@ function MultiviewTileComponent({
       <Ionicons name="tv-outline" size={IS_TV ? 64 : 28} color={COLORS.TEXT_SECONDARY} />
     </View>
   );
-  return (
+  const bounds = { left: rect.x, top: rect.y, width: rect.width, height: rect.height };
+  const tile = (
     <TouchableOpacity
       ref={touchable}
       onPress={handlePress}
@@ -161,7 +162,7 @@ function MultiviewTileComponent({
       hasTVPreferredFocus={hasTVPreferredFocus}
       accessibilityRole="button"
       accessibilityLabel={[name, airing].filter(Boolean).join(", ")}
-      style={[styles.tile, overlay && styles.clear, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]}>
+      style={overlay ? [StyleSheet.absoluteFill, styles.clear] : [styles.tile, bounds]}>
       {overlay || spot || still ? null : logo}
       {still && !overlay ? <Image source={still} style={StyleSheet.absoluteFill} contentFit="cover" transition={LIVE_FRAME_TRANSITION_MS} cachePolicy="none" /> : null}
       {uri !== null ? <LiveClipView uri={uri} live={!played && live} muted={!main || played} onFailed={handleFailed} onPlaying={handlePlaying} style={StyleSheet.absoluteFill} /> : null}
@@ -185,7 +186,6 @@ function MultiviewTileComponent({
           ) : null}
         </>
       ) : null}
-      {overlay ? overlay.actions : null}
       {failed && !live ? (
         <View style={styles.warn} pointerEvents="none" testID="multiview-tile-warn">
           <View style={styles.warnNote}>
@@ -211,6 +211,14 @@ function MultiviewTileComponent({
         </GlassSurface>
       ) : null}
     </TouchableOpacity>
+  );
+  if (!overlay) return tile;
+  // Native glass buttons must sit outside the touchable that opens the player.
+  return (
+    <View style={[styles.tile, styles.clear, bounds]} pointerEvents="box-none">
+      {tile}
+      {overlay.actions}
+    </View>
   );
 }
 

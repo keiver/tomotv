@@ -260,6 +260,7 @@ describe("MultiviewTile", () => {
     expect(images(tree)).toHaveLength(0);
     expect(StyleSheet.flatten(tree.root.findByType(TouchableOpacity).props.style).backgroundColor).toBe("transparent");
     expect(tree.root.findAll((node) => node.props.testID === "spot-actions")).not.toHaveLength(0);
+    expect(tree.root.findByType(TouchableOpacity).findAllByProps({ testID: "spot-actions" })).toHaveLength(0);
     expect(spinner(tree)).toHaveLength(0);
   });
 
