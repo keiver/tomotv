@@ -18,9 +18,9 @@ const LABEL_GAP = 8;
 /** The widest a slot grows when the row has room to spare; its label widens with it. */
 const MAX_SLOT = IS_TV ? 140 : 84;
 const REST_FILL = withAlpha(COLORS.TEXT_PRIMARY, 0.14);
-/** Extra space between the toggles and the actions after them, when they share one row (tvOS). */
+/** Extra space between the toggles and the actions after them, when they share one line. */
 const GROUP_GAP = IS_TV ? 40 : 14;
-/** Vertical space between the toggle row and the action row when touch drops the actions to their own line. */
+/** Vertical space between the toggles and the actions when touch wraps the actions to their own line. */
 const ROW_GAP = 22;
 /** The smallest circle the phone row narrows to; past it the row wraps. */
 const MIN_CIRCLE = 56;
@@ -64,6 +64,11 @@ export function fittedSlot(width: number, count: number): { slot: number; circle
   if (share >= SLOT) return { slot: Math.min(MAX_SLOT, share), circle: CIRCLE };
   if (IS_TV || share - 4 < MIN_CIRCLE) return { slot: SLOT, circle: CIRCLE };
   return { slot: share, circle: share - 4 };
+}
+
+/** Touch: whether `count` full-size slots and the gap between the toggles and the actions fit one line of `width`. */
+export function sharesOneLine(width: number, count: number): boolean {
+  return count * SLOT + GROUP_GAP <= width;
 }
 
 /** The label broken at the space nearest its middle; a label with no space comes back whole. */
@@ -230,10 +235,10 @@ export function InfoActionRow({
   const firstAction: ActionKey | undefined =
     toggles.length === 0 ? undefined : onStopRecording || stopSpent ? "stop" : onToggleDownload && downloadState ? "download" : extras[0] && `extra:${extras[0].key}`;
   const actionCount = count - toggles.length;
-  // On touch the actions drop to their own line under the toggles, with ROW_GAP between; tvOS keeps the whole set on one row.
-  const splitRows = !IS_TV && toggles.length > 0 && actionCount > 0;
+  // Touch lays the toggles and the actions out as two groups: side by side when one line holds both at full size, the actions wrapped below otherwise.
+  const grouped = !IS_TV && toggles.length > 0 && actionCount > 0;
   const gap = IS_TV && firstAction ? GROUP_GAP : 0;
-  const fitted = IS_TV ? fittedSlot(rowWidth - gap, count) : fittedSlot(rowWidth, Math.max(toggles.length, actionCount) || 1);
+  const fitted = !grouped ? fittedSlot(rowWidth - gap, count) : sharesOneLine(rowWidth, count) ? fittedSlot(rowWidth - GROUP_GAP, count) : fittedSlot(rowWidth, Math.max(toggles.length, actionCount));
   const slotStyle = [styles.slot, { width: fitted.slot }];
   const actionSlot = (key: ActionKey) => (key === firstAction ? [...slotStyle, { marginLeft: gap }] : slotStyle);
   const circleStyle = { ...styles.circle, width: fitted.circle, height: fitted.circle, minHeight: fitted.circle };
@@ -312,11 +317,11 @@ export function InfoActionRow({
 
   return (
     <View style={styles.wrap} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
-      {splitRows ? (
-        <>
+      {grouped ? (
+        <View style={styles.groups}>
           <View style={styles.row}>{toggleGroup}</View>
-          <View style={[styles.row, styles.actionRow]}>{actionGroup}</View>
-        </>
+          <View style={styles.row}>{actionGroup}</View>
+        </View>
       ) : (
         <View style={styles.row}>
           {toggleGroup}
@@ -350,8 +355,12 @@ const styles = StyleSheet.create({
     flexWrap: "wrap",
     justifyContent: "center",
   },
-  actionRow: {
-    marginTop: ROW_GAP,
+  groups: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    columnGap: GROUP_GAP,
+    rowGap: ROW_GAP,
   },
   slot: {
     width: SLOT,

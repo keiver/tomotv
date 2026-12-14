@@ -1,5 +1,5 @@
 /** The info panel's Stop circle outlives its recording while it holds focus, so tvOS focus never falls off the row. */
-import { fittedSlot, InfoActionRow, twoLines } from "@/components/info-action-row";
+import { fittedSlot, InfoActionRow, sharesOneLine, twoLines } from "@/components/info-action-row";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 
@@ -147,6 +147,15 @@ describe("InfoActionRow layout", () => {
     expect(fittedSlot(319, 6)).toEqual({ slot: 76, circle: 66 });
     expect(fittedSlot(0, 5)).toEqual({ slot: 76, circle: 66 });
   });
+
+  it("says toggles and actions share one line when every circle fits at full size with the gap between them: four on a 393pt iPhone's 337pt card, seven on a landscape iPhone's 560pt and an iPad's 600pt", () => {
+    expect(sharesOneLine(337, 4)).toBe(true);
+    expect(sharesOneLine(337, 5)).toBe(false);
+    expect(sharesOneLine(560, 7)).toBe(true);
+    expect(sharesOneLine(600, 7)).toBe(true);
+    expect(sharesOneLine(600, 8)).toBe(false);
+    expect(sharesOneLine(0, 2)).toBe(false);
+  });
 });
 
 describe("InfoActionRow toggles and actions", () => {
@@ -232,22 +241,41 @@ describe("InfoActionRow toggles and actions", () => {
     expect(borders).toEqual([0, BUTTON_BORDER_WIDTH, BUTTON_BORDER_WIDTH]);
   });
 
-  it("drops the actions to their own row below the toggles with vertical space and no left margin, and keeps an actions-only set on one row", async () => {
-    const { StyleSheet } = jest.requireActual("react-native");
+  it("puts the toggles and the actions in two groups that wrap as wholes, with a gap between them on a shared line and between the two lines, and keeps an actions-only set on one row", async () => {
+    const { StyleSheet, View } = jest.requireActual("react-native");
     const extras = [{ key: "subtitles", icon: "text-outline" as const, label: "info.findSubtitles", onPress: jest.fn() }];
     const leftMargins = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType(FocusableButton).map((node) => StyleSheet.flatten(node.parent!.props.style).marginLeft ?? 0);
-    const rowTop = (renderer: TestRenderer.ReactTestRenderer, label: string) => {
-      const button = renderer.root.findAllByType(FocusableButton).find((node) => (node.props as CircleProps).accessibilityLabel === label)!;
-      // Each react-native View is a composite wrapping a host view, so the row sits three parents up from the circle.
-      return StyleSheet.flatten(button.parent!.parent!.parent!.props.style).marginTop ?? 0;
-    };
+    const styleOf = (node: TestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style) ?? {};
+    const groupBoxes = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType(View).filter((node: TestRenderer.ReactTestInstance) => styleOf(node).rowGap !== undefined);
     const mixed = await mountRow({ onToggleFavorite: jest.fn(async () => true), onToggleDownload: jest.fn(async () => true), downloadState: "none", extras });
-    // The toggle row sits flush; the action row is pushed down below it, and no circle carries a left margin.
-    expect(rowTop(mixed, "info.addFavorite")).toBe(0);
-    expect(rowTop(mixed, "info.download")).toBeGreaterThan(0);
+    const [box] = groupBoxes(mixed);
+    expect(groupBoxes(mixed)).toHaveLength(1);
+    expect(styleOf(box)).toMatchObject({ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", columnGap: 14, rowGap: 22 });
+    const groups = box.findAllByType(View).filter((node: TestRenderer.ReactTestInstance) => styleOf(node).flexWrap === "wrap" && styleOf(node).rowGap === undefined);
+    expect(groups.map((group: TestRenderer.ReactTestInstance) => group.findAllByType(FocusableButton).map((node) => (node.props as CircleProps).accessibilityLabel))).toEqual([
+      ["info.addFavorite"],
+      ["info.download", "info.findSubtitles"],
+    ]);
     expect(leftMargins(mixed)).toEqual([0, 0, 0]);
-    // Actions with no toggles before them stay on a single row.
-    expect(leftMargins(await mountRow({ extras }))).toEqual([0]);
+    const actionsOnly = await mountRow({ extras });
+    expect(groupBoxes(actionsOnly)).toHaveLength(0);
+    expect(leftMargins(actionsOnly)).toEqual([0]);
+  });
+
+  it("sizes the circles for one shared line when the toggles and actions fit it, and for each group's own line when they do not", async () => {
+    const { StyleSheet, View } = jest.requireActual("react-native");
+    const extras = [{ key: "subtitles", icon: "text-outline" as const, label: "info.findSubtitles", onPress: jest.fn() }];
+    const four = { onToggleFavorite: jest.fn(async () => true), onToggleWatched: jest.fn(async () => true), onToggleDownload: jest.fn(async () => true), downloadState: "none" as const, extras };
+    const slotWidths = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAllByType(FocusableButton).map((node) => StyleSheet.flatten(node.parent!.props.style).width);
+    const layOut = (renderer: TestRenderer.ReactTestRenderer, width: number) => act(async () => renderer.root.findAllByType(View)[0].props.onLayout({ nativeEvent: { layout: { width } } }));
+    const portrait = await mountRow(four);
+    await layOut(portrait, 337);
+    expect(slotWidths(portrait)).toEqual([80, 80, 80, 80]);
+    await layOut(portrait, 560);
+    expect(slotWidths(portrait)).toEqual([84, 84, 84, 84]);
+    const five = await mountRow({ ...four, onToggleProgress: jest.fn(() => true) });
+    await layOut(five, 337);
+    expect(slotWidths(five)).toEqual([84, 84, 84, 84, 84]);
   });
 
   it("puts what the press does under every circle and leaves the caption empty while a circle is focused", async () => {
