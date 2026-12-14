@@ -34,6 +34,16 @@ final class PlaylistShimTests: XCTestCase {
         ]
     }
 
+    func testAnEmptyMediaResponseIsNotPublishedOrCached() {
+        serve()
+        let shim = PlaylistShim(masterUrl: URL(string: "http://shim.test/master.m3u8")!, startOffsetSeconds: 0)
+        _ = shim.masterResponse()
+        ShimServerStub.routes["/main.m3u8"] = "#EXTM3U\n#EXT-X-TARGETDURATION:6\n"
+        guard case .temporarilyUnavailable = shim.mediaResponse(0) else { return XCTFail("empty playlist served") }
+        serve()
+        XCTAssertTrue(text(shim.mediaResponse(0)).contains("s0.mp4"))
+    }
+
     func testAResumeAsksForTheSegmentHoldingTheResumePointBeforeTheInitFile() {
         serve()
         let shim = PlaylistShim(masterUrl: URL(string: "http://shim.test/master.m3u8")!, startOffsetSeconds: 8)

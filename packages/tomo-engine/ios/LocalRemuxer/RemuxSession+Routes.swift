@@ -22,7 +22,7 @@ extension RemuxSession {
             return .data(Data(masterPlaylist().utf8), contentType: m3u8)
         case "media.m3u8":
             if config.isLive, servesParts { return lowLatencyPlaylistResponse(prefix: "", query: query) }
-            return .data(Data(mediaPlaylist().utf8), contentType: m3u8)
+            return .mediaPlaylist(mediaPlaylist())
         case "source.m3u8":
             return sourcePlaylistResponse()
         case "init.mp4":
@@ -58,7 +58,7 @@ extension RemuxSession {
         if name.hasPrefix("sub"), name.hasSuffix(".m3u8"),
            let index = Int(name.dropFirst(3).dropLast(5)),
            let playlist = subtitlePlaylist(streamIndex: index) {
-            return .data(Data(playlist.utf8), contentType: m3u8)
+            return .mediaPlaylist(playlist)
         }
         // "sub{stream}-{segment}.vtt": one window of an engine-decoded text
         // track. Blocks on the read loop, like a media segment does.
@@ -184,7 +184,7 @@ extension RemuxSession {
             let rest = String(name[split...])
             if rest == ".m3u8" {
                 if config.isLive, servesParts { return lowLatencyPlaylistResponse(prefix: prefix, query: query) }
-                return .data(Data(mediaPlaylist(prefix: prefix).utf8), contentType: m3u8)
+                return .mediaPlaylist(mediaPlaylist(prefix: prefix))
             }
             if rest == "-init.mp4" {
                 return initResponse(prefix: prefix)

@@ -68,7 +68,7 @@ final class ProviderIFrames {
         case "iframes.m3u8":
             guard let store = storeForRequest() else { return .notFound }
             let playlist = store.entries.playlist(durationSeconds: durationSeconds, targetDuration: Int(RemuxSession.segmentDuration))
-            return .data(Data(playlist.utf8), contentType: "application/vnd.apple.mpegurl")
+            return .mediaPlaylist(playlist)
         case "if-init.mp4":
             guard storeForRequest() != nil, let track = grabber.iframeInit(transcode: transcode) else { return .notFound }
             return .data(track.initSegment, contentType: "video/mp4")

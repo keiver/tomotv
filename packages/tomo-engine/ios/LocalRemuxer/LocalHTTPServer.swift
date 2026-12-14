@@ -34,6 +34,21 @@ enum LocalHTTPResponse {
     case gone
     case temporarilyUnavailable
     case badRequest
+
+    /// AVPlayer can stop on a successful but empty playlist. A preload hint alone is not a part.
+    static func mediaPlaylist(_ text: String) -> LocalHTTPResponse {
+        var duration = false
+        var media = false
+        text.enumerateLines { line, stop in
+            if line.hasPrefix("#EXTINF:") { duration = true }
+            if (duration && !line.isEmpty && !line.hasPrefix("#")) || (line.hasPrefix("#EXT-X-PART:") && line.contains("URI=\"")) {
+                media = true
+                stop = true
+            }
+        }
+        guard media else { return .temporarilyUnavailable }
+        return .data(Data(text.utf8), contentType: "application/vnd.apple.mpegurl")
+    }
 }
 
 /// One segment response in flight. The server marks it abandoned when the player closes the

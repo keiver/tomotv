@@ -204,6 +204,8 @@ final class RemuxSession {
     var newestRequest: [String: Int] = [:]
     /// Set by the first primary, audio or rung request; until then the playhead is the start offset's segment.
     var firstMediaRequestSeen = false
+    /// Once the first local VOD picture is served, AVPlayer owns subsequent audio picks.
+    var servedOpeningVideo = false
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
     /// index the playlist declares when the container runs slightly shorter
@@ -380,6 +382,10 @@ final class RemuxSession {
     var liveTargetDuration: Int?
     /// EXT-X-START's distance behind the newest segment, fixed by the first live playlist.
     var liveStartSeconds: Double?
+    /// Split live HLS may start with video-only cuts. Keep them out of every rendition's opening window.
+    var liveOpeningFloor: Int?
+    var liveOpeningVideoPublished = false
+    var liveAudioWaitStarted: Date?
     /// A live read past this time is aborted by the interrupt callback and the input reopened. Pipeline thread only.
     var liveReadDeadline: Date?
     var liveReadStalled = false

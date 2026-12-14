@@ -421,10 +421,8 @@ extension RemuxSession {
         signalParts()
     }
 
-    /// One output rendition: its own mp4 muxer, its own byte buffer, its own
-    /// segment files. The primary rendition carries video plus the default
-    /// audio track; each alternate audio track gets an audio-only rendition so
-    /// HLS can offer it for selection.
+    /// One output rendition has its own mp4 muxer, byte buffer and segment files.
+    /// With split audio the primary carries video alone, and every audio track has its own rendition.
     ///
     /// The muxer is rebuilt from scratch on every seek-restart because it
     /// requires monotonic DTS across fragments, but the box itself (and its
@@ -2281,6 +2279,7 @@ extension RemuxSession {
         }
         stateLock.lock()
         let openingAudioPosition = RemuxAudioTrack.openingPosition(inputAudioTracks ?? config.audioTracks)
+        let openingAudio = openingAudioPrefixLocked()
         stateLock.unlock()
         for (discoveredPosition, audioIndex) in audioIndices.enumerated() {
             let position = config.isLive ? discoveredPosition : config.audioTracks.firstIndex(where: { $0.index == audioIdentity[audioIndex] }) ?? discoveredPosition
@@ -2457,12 +2456,16 @@ extension RemuxSession {
         var generationOpenSeconds = 0.0
         var pictureReadEnd = 0.0
 
+        // Both files and live channels use this serial writer. Finish the selected audio before video,
+        // without changing track order in the master or activating a dormant alternate.
+        let writeOrder = Self.segmentWriteOrder(builtRenditions, openingAudio: openingAudio)
+
         /// Close segment `n` on every rendition. All renditions are cut on the
         /// same boundary so their timelines stay interchangeable, which is what
         /// lets AVPlayer swap audio renditions mid-playback.
         func finishSegment(_ n: Int) {
             var finished: [(rendition: Rendition, data: Data, bytes: Int)] = []
-            for rendition in builtRenditions {
+            for rendition in writeOrder {
                 guard let ctx = rendition.ctx, let avio = rendition.avio else { continue }
                 // Nothing was written for a segment the rendition already holds, landed or landing; its file stays.
                 stateLock.lock()
@@ -4034,6 +4037,14 @@ extension RemuxSession {
         }
     }
 
+    static func segmentWriteOrder(_ renditions: [Rendition], openingAudio: String?) -> [Rendition] {
+        guard let openingAudio, let index = renditions.firstIndex(where: { $0.prefix == openingAudio }), index > 0 else { return renditions }
+        var order = renditions
+        let audio = order.remove(at: index)
+        order.insert(audio, at: 0)
+        return order
+    }
+
     /// Writes a finished segment and completes it, on the writer queue. A segment the prune doomed
     /// meanwhile, or a stopped session's, leaves no file.
     func writeFinishedSegment(_ data: Data, for rendition: Rendition, index n: Int, bytes: Int, duration: Double) {
@@ -4071,15 +4082,42 @@ extension RemuxSession {
         sourceRetryAttempts = 0
         recovering = false
         let lowLatency = lowLatencyInput
-        let firstLiveSegment = config.isLive && !reportedFirstLiveSegment && current.prefix.isEmpty
-            && !doomed && !failed && !cancelled && n >= firstRetainedSegment
+        let opening = config.isLive && !reportedFirstLiveSegment && !doomed && !failed && !cancelled && n >= firstRetainedSegment
+        let audio = opening ? openingAudioPrefixLocked() : nil
+        let firstLiveSegment: Bool
+        if let audio {
+            firstLiveSegment = renditions.first { $0.prefix.isEmpty }?.completed.contains(n) == true
+                && renditions.first { $0.prefix == audio }?.completed.contains(n) == true
+        } else {
+            firstLiveSegment = opening && current.prefix.isEmpty
+        }
+        let firstVideo = current.prefix.isEmpty && audio != nil && liveAudioWaitStarted == nil
+        if firstVideo { liveAudioWaitStarted = Date() }
         if firstLiveSegment { reportedFirstLiveSegment = true }
         stateLock.unlock()
         if lowLatency { signalParts() }
+        if firstVideo && !firstLiveSegment {
+            // Tiles do not request a playlist until first_segment. Bound the wait even without an HTTP client.
+            segmentWriter.asyncAfter(deadline: .now() + Self.liveAudioWaitSeconds) { [weak self] in
+                self?.expireLiveAudioWait()
+            }
+        }
         if firstLiveSegment {
+            if let audio { NSLog("[LocalRemuxer] live %@ ready: video and %@ landed at segment %d", token, audio, n) }
             onStage?(["token": token, "stage": "first_segment", "elapsed": Date().timeIntervalSince(startedAt)])
         }
         if doomed { try? FileManager.default.removeItem(at: file) }
+    }
+
+    /// Runs on the segment writer, serialized with the last possible matching write.
+    static let liveAudioWaitSeconds: Double = 20
+
+    func expireLiveAudioWait() {
+        stateLock.lock()
+        let waiting = !cancelled && !failed && !reportedFirstLiveSegment && liveAudioWaitStarted != nil
+        let audio = waiting ? openingAudioPrefixLocked() : nil
+        stateLock.unlock()
+        if let audio { fail("live opening audio \(audio) did not match video within \(Int(Self.liveAudioWaitSeconds))s") }
     }
 
     /// Drop segments that sit outside the window around the playhead, across

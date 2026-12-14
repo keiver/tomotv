@@ -25,6 +25,10 @@ extension RemuxSession {
         // read as leaving the rungs.
         let inRange = config.isLive ? n >= firstRetainedSegment : n < segmentCount
         let done = rendition?.completed.contains(n) == true
+        // VOD lists the entire grid before the files exist. Pair the first requested picture
+        // (including a resume) with its own audio index, without waiting on unselected tracks.
+        let openingVideo = !config.isLive && prefix.isEmpty && !servedOpeningVideo
+        let paired = !openingVideo || missingOpeningAudioLocked(n) == nil
         let dead = failed || cancelled
         let landing = rendition.flatMap { landingSegmentLocked(n, $0) }
         if landing != nil, !sourceReleased { lastPrimaryDemandAt = Date() }
@@ -35,18 +39,41 @@ extension RemuxSession {
         if dead || !inRange { return .notFound }
         if let landing { return .data(landing, contentType: "video/iso.segment") }
         if prefix.isEmpty, !config.isLive, !config.tiers.isEmpty { stopIdleRungs() }
-        if done, let rendition {
+        if done, paired, let rendition {
             let file = dir.appendingPathComponent(rendition.segmentName(n))
             if FileManager.default.fileExists(atPath: file.path) {
                 stateLock.lock()
                 if !sourceReleased { lastPrimaryDemandAt = Date() }
+                if openingVideo { servedOpeningVideo = true }
                 stateLock.unlock()
                 return .file(file, contentType: "video/iso.segment")
             }
         }
         if let deferred = mediaResponseDeferral(prefix: prefix) { return deferred }
         if config.isLive { return .streamed(contentType: "video/iso.segment") { [weak self] in self?.segmentURL(n, prefix: prefix) } }
-        return .segment(contentType: "video/iso.segment") { [weak self] request in self?.segmentURL(n, prefix: prefix, request: request) }
+        return .segment(contentType: "video/iso.segment") { [weak self] request in
+            guard let self, let url = self.segmentURL(n, prefix: prefix, request: request) else { return nil }
+            guard openingVideo else { return url }
+            // Discovery can finish while the video request waits. Re-read the master's choice now.
+            guard !request.isAbandoned else { return nil }
+            self.stateLock.lock()
+            let audio = self.servedOpeningVideo ? nil : self.missingOpeningAudioLocked(n)
+            self.stateLock.unlock()
+            if let audio, self.segmentURL(n, prefix: audio, request: request) == nil { return nil }
+            guard !request.isAbandoned else { return nil }
+            self.stateLock.lock()
+            self.servedOpeningVideo = true
+            self.stateLock.unlock()
+            return url
+        }
+    }
+
+    /// The usual case is already paired by the writer. Only ask the existing bounded segment
+    /// reader for audio when it is absent, preserving its cancellation and end-of-track handling.
+    func missingOpeningAudioLocked(_ n: Int) -> String? {
+        guard let audio = openingAudioPrefixLocked(),
+              renditions.first(where: { $0.prefix == audio })?.completed.contains(n) != true else { return nil }
+        return audio
     }
 
     func initResponse(prefix: String = "", generation: Int = 0) -> LocalHTTPResponse {

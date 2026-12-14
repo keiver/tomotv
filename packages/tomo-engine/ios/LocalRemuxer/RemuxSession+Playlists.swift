@@ -687,13 +687,10 @@ extension RemuxSession {
         return out
     }
 
-    /// Rendition prefix for the alternate audio track at `position` (>= 1).
+    /// Split audio uses one playlist per track, including position zero.
     func audioPrefix(_ position: Int) -> String { "a\(position)" }
 
-    /// Media playlist for a rendition. `prefix` is "" for the primary
-    /// (video + default audio) and "aN" for an alternate audio track; the
-    /// segment timeline is identical across all of them, because every
-    /// rendition is cut on the same boundaries.
+    /// The primary uses an empty prefix. When audio is split, each track has its own aN playlist on the same cuts.
     func mediaPlaylist(prefix: String = "") -> String {
         if config.isLive { return livePlaylist(prefix: prefix) }
         awaitGrid()
@@ -810,8 +807,8 @@ extension RemuxSession {
         }
         let target = liveTarget()
         stateLock.lock()
-        let first = firstRetainedSegment
-        let segments = rendition.completed.filter { $0 >= first }.sorted()
+        let segments = livePublishedSegmentsLocked(rendition, videoPlaylist: prefix.isEmpty)
+        let first = segments.first ?? firstRetainedSegment
         let durations = liveDurations
         let dates = liveProgramDates
         let starts = liveGenerationStarts
@@ -843,20 +840,71 @@ extension RemuxSession {
     /// A rendition's playlist may answer: once a segment exists, and the first answer of the session
     /// only once the start buffer is built (under stateLock).
     func liveAnswerReadyLocked(_ rendition: Rendition) -> Bool {
-        guard !rendition.completed.isEmpty else { return false }
-        return liveStartSeconds != nil || liveBufferedSecondsLocked() >= config.liveBufferSeconds
+        guard rendition.completed.contains(where: { $0 >= max(firstRetainedSegment, liveOpeningFloor ?? 0) }) else { return false }
+        if liveStartSeconds != nil { return true }
+        let buffered = liveBufferedSecondsLocked()
+        return buffered > 0 && buffered >= config.liveBufferSeconds
     }
 
-    /// How long a live playlist still waits for its answer: a segment, or the start buffer on top of it, counted from the session's start.
-    var liveFirstAnswerDeadline: Double { Self.liveFirstAnswerWait(bufferSeconds: config.liveBufferSeconds, elapsed: Date().timeIntervalSince(startedAt)) }
+    /// A slow provider open must not consume the split audio wait before the first video file lands.
+    var liveFirstAnswerDeadline: Double {
+        stateLock.lock()
+        let start = openingAudioPrefixLocked() == nil ? startedAt : (liveAudioWaitStarted ?? Date())
+        stateLock.unlock()
+        return Self.liveFirstAnswerWait(bufferSeconds: config.liveBufferSeconds, elapsed: Date().timeIntervalSince(start))
+    }
 
     static func liveFirstAnswerWait(bufferSeconds: Double, elapsed: Double) -> Double {
-        max(0, 20 + bufferSeconds - elapsed)
+        max(0, liveAudioWaitSeconds + bufferSeconds - elapsed)
     }
 
-    /// Seconds of live output a player bound now would hold ahead of it (under stateLock).
+    /// The master's DEFAULT=YES slot. Muxed and server-supplied audio have no separate local file.
+    func openingAudioPrefixLocked() -> String? {
+        let tracks = inputAudioTracks ?? config.audioTracks
+        guard !tracks.isEmpty else { return nil }
+        let slot = RemuxAudioTrack.openingPosition(tracks)
+        guard !tracks[slot].usesServerAudio, tracks.count > 1 || !config.tiers.isEmpty else { return nil }
+        return audioPrefix(slot)
+    }
+
+    /// Each cut has one index across renditions. Low-latency clients can also read cuts held in memory.
+    func liveOpeningRangeLocked(audio: String, includeParts: Bool = false) -> ClosedRange<Int>? {
+        guard let video = renditions.first(where: { $0.prefix.isEmpty }),
+              let sound = renditions.first(where: { $0.prefix == audio }) else { return nil }
+        func available(_ track: Rendition) -> Set<Int> {
+            guard includeParts else { return track.completed }
+            var cuts = track.completed.union(track.writing)
+            if config.liveLowLatencyTargetSeconds > 0 {
+                for (n, parts) in track.liveParts where !parts.isEmpty { cuts.insert(n) }
+            }
+            return cuts
+        }
+        let shared = available(video).intersection(available(sound))
+        guard let last = shared.max(), last >= firstRetainedSegment else { return nil }
+        var first = last
+        while first > firstRetainedSegment && shared.contains(first - 1) { first -= 1 }
+        return first...last
+    }
+
+    /// Freeze the opening floor once, including when the subtitle playlist arrives first.
+    func livePublishedSegmentsLocked(_ rendition: Rendition, videoPlaylist: Bool = false) -> [Int] {
+        if !liveOpeningVideoPublished, let audio = openingAudioPrefixLocked() {
+            guard let range = liveOpeningRangeLocked(audio: audio) else { return [] }
+            if liveOpeningFloor == nil { liveOpeningFloor = range.lowerBound }
+            // Do not include an unpaired cut in the first video playlist, even if the audio playlist was requested first.
+            if videoPlaylist { liveOpeningVideoPublished = true }
+            if rendition.prefix.isEmpty || rendition.prefix == audio { return Array(range) }
+        }
+        let first = max(firstRetainedSegment, liveOpeningFloor ?? 0)
+        return rendition.completed.filter { $0 >= first }.sorted()
+    }
+
     func liveBufferedSecondsLocked() -> Double {
         guard config.isLive, let primary = renditions.first(where: { $0.prefix.isEmpty }) else { return 0 }
+        if let audio = openingAudioPrefixLocked() {
+            guard let range = liveOpeningRangeLocked(audio: audio) else { return 0 }
+            return range.reduce(0) { $0 + (liveDurations[$1] ?? config.liveSegmentSeconds) }
+        }
         return primary.completed.filter { $0 >= firstRetainedSegment }.reduce(0) { $0 + (liveDurations[$1] ?? config.liveSegmentSeconds) }
     }
 
@@ -876,8 +924,8 @@ extension RemuxSession {
         let target = liveTarget(fixing: true)
         let subtitles = lowLatency ? sessionSubtitles() : []
         stateLock.lock()
-        let first = firstRetainedSegment
-        let segments = rendition.completed.filter { $0 >= first }.sorted()
+        let segments = livePublishedSegmentsLocked(rendition)
+        let first = segments.first ?? firstRetainedSegment
         let durations = liveDurations
         let dates = liveProgramDates
         let starts = liveGenerationStarts

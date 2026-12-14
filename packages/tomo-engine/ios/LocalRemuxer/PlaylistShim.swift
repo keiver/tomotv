@@ -187,13 +187,15 @@ final class PlaylistShim {
             }
         }
         let rewritten = out.joined(separator: "\n")
+        let response = LocalHTTPResponse.mediaPlaylist(rewritten)
+        guard case .data = response else { return response }
         lock.lock()
         mediaCache[n] = rewritten
         initUrls.merge(inits) { _, new in new }
         if retag { retaggedInits.formUnion(inits.keys) }
         if let resumeSegment { for index in inits.keys { resumeSegments[index] = resumeSegment } }
         lock.unlock()
-        return .data(Data(rewritten.utf8), contentType: Self.m3u8)
+        return response
     }
 
     /// Whether a STREAM-INF line declares an HDR variant; its content is left as it came.
