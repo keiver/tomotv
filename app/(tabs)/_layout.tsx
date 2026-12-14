@@ -4,7 +4,7 @@ import { getLiveTvAvailability, subscribeLiveTvAvailability } from "@/services/l
 import { subscribe as subscribeSyncPlay } from "@/services/syncPlayManager";
 import { useNavigation } from "expo-router";
 import { StackActions } from "expo-router/react-navigation";
-import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { NativeTabs } from "expo-router/native-tabs";
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 import { t } from "@/services/i18n";

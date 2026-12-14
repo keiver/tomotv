@@ -486,7 +486,7 @@ navigating), and a second press exited the app.
 
 ### Root Cause
 
-The tabs are a native `UITabBarController` (expo-router `unstable-native-tabs`). On tvOS, a tab whose
+The tabs are a native `UITabBarController` (expo-router `native-tabs`). On tvOS, a tab whose
 content has **no navigation stack** lets the tab bar's focus engine claim the Menu button. There was
 no real stack for Menu to pop, so it could only collapse focus to the tab bar / exit — the
 platform-intended behavior given the (wrong) structure.
