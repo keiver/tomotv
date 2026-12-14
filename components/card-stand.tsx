@@ -26,6 +26,8 @@ export function standNameText(zoom: number): { fontSize: number; letterSpacing: 
 }
 const STAND_PADDING = IS_TV ? 18 : 9;
 const LEAD_GAP = IS_TV ? 8 : 4;
+/** How long a focused card's name holds still before it scrolls. */
+export const NAME_SCROLL_DELAY_MS = 2000;
 
 /** The fill's share in percent, floored at 5 so a just-started item still shows one. */
 export function standFillPercent(fraction: number): number {
@@ -81,7 +83,7 @@ export function CardStand({ name, icon, focused, offline = false, mark, progress
             {/* The mark sits at the left edge and the name clears it on both sides, centred on TV. */}
             {lead ? <View style={[styles.leadSlot, zoom !== 1 && { gap: leadGap }]}>{lead}</View> : null}
             <View style={[styles.scrollSlot, lead ? { marginHorizontal: glyphSize + leadGap } : null]}>
-              <MarqueeText active={focused} style={StyleSheet.flatten([nameStyle, styles.scrollName])!}>
+              <MarqueeText active={focused} startDelayMs={NAME_SCROLL_DELAY_MS} style={StyleSheet.flatten([nameStyle, styles.scrollName])!}>
                 {name}
               </MarqueeText>
             </View>

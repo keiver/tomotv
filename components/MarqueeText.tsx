@@ -11,15 +11,25 @@ interface MarqueeTextProps {
   active: boolean;
   style?: TextStyle;
   speed?: number; // px per second, default 60
+  /** How long the title holds still after `active` before it scrolls. */
+  startDelayMs?: number;
 }
 
 /**
- * Single-line title that scrolls on TV while its card is focused and the text overflows.
- * At rest it is one Text: the measuring pair and the animated value mount only for the
- * focused card, so a shelf of resting cards carries none of them.
+ * Single-line title that scrolls on TV while active and overflowing, once startDelayMs has passed.
+ * Until then it is one Text: the measuring pair and the animated value mount only after the wait.
  */
-export function MarqueeText({ children, active, style, speed = 60 }: MarqueeTextProps) {
-  if (!IS_TV || !active) {
+export function MarqueeText({ children, active, style, speed = 60, startDelayMs = 0 }: MarqueeTextProps) {
+  const waits = IS_TV && active && startDelayMs > 0;
+  const [waited, setWaited] = useState(false);
+  if (!waits && waited) setWaited(false);
+  useEffect(() => {
+    if (!waits) return;
+    const timer = setTimeout(() => setWaited(true), startDelayMs);
+    return () => clearTimeout(timer);
+  }, [waits, startDelayMs]);
+
+  if (!IS_TV || !active || (waits && !waited)) {
     return (
       <Text style={style} numberOfLines={1}>
         {children}

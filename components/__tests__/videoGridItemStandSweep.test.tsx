@@ -23,7 +23,8 @@ import { CardCornerNotch } from "@/components/card-corner-notch";
 import { t } from "@/services/i18n";
 import { DEFAULT_UI_PREFERENCES, updateUiPreferences } from "@/services/uiPreferences";
 import { CardNavProgress } from "@/components/card-nav-progress";
-import { CardStand, STAND_NAME_TEXT, standFillPercent } from "@/components/card-stand";
+import { CardStand, NAME_SCROLL_DELAY_MS, STAND_NAME_TEXT, standFillPercent } from "@/components/card-stand";
+import { MarqueeText } from "@/components/MarqueeText";
 import { Image } from "expo-image";
 import { STAND_HEIGHT } from "@/constants/app";
 import { VideoGridItem } from "@/components/video-grid-item";
@@ -207,6 +208,13 @@ describe("media card base", () => {
     const stand = tree.root.findByType(CardStand);
     expect(stand.findAll((n) => n.props.name === "videocam-outline")).not.toHaveLength(0);
     expect(stand.findAll((n) => n.props.name === "heart")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("holds a focused card's name still for 2 seconds before it scrolls", () => {
+    const tree = mount(<VideoGridItem video={movie} onPress={jest.fn()} index={0} highlighted />);
+    expect(NAME_SCROLL_DELAY_MS).toBe(2000);
+    expect(tree.root.findByType(MarqueeText).props).toMatchObject({ active: true, startDelayMs: 2000 });
     act(() => tree.unmount());
   });
 
