@@ -78,7 +78,7 @@ All notable changes to Tomo TV are documented here.
 ### Changed
 
 - Expo SDK 58 and React Native 0.88 (issue 118), from SDK 57 and 0.86
-  - React 19.3.0, `react-native-reanimated` 4.7.2 (4.7.1 does not compile on Mac Catalyst), `react-native-worklets` 0.13.0, `react-native-screens` 4.30.1. The last three take patch releases
+  - React 19.3.0, `react-native-reanimated` 4.7.2 (4.7.1 does not compile on Mac Catalyst), `react-native-worklets` 0.13.0, `react-native-screens` 4.30.1 (4.31.0 does not compile on Mac Catalyst). The last three take patch releases
   - `File.write()` returns a promise in expo-file-system 58: the 11 call sites use `File.writeSync()` (`@keiver/tomo-engine@1.8.2` for its one)
   - `ios.enableSceneSupport` is gone from `app.json`: the 58 template ships the scene delegate
   - `npx tsc --noEmit` is clean against React Native 0.88's strict TypeScript API
