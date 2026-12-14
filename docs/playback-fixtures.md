@@ -1,6 +1,6 @@
 # Playback fixtures
 
-Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-12. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
+Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-14. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
 
 ### T01
 
@@ -1894,6 +1894,7 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Container tags | COMPATIBLE_BRANDS=isomav01iso2mp41; MAJOR_BRAND=isom; MINOR_VERSION=512; ENCODER=Lavf62.12.103 |
 | Origin | unverified |
 | Expected lane | On-device remux, validate none |
+| Skipped | The SIMULATOR has no AV1 decoder and re-encodes below real time: no segment in 80s (measured 2026-12-13). Run with --only T118 on a device that decodes AV1. |
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -1913,6 +1914,7 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Container tags | COMPATIBLE_BRANDS=isomav01iso2mp41; MAJOR_BRAND=isom; MINOR_VERSION=512; ENCODER=Lavf62.12.103 |
 | Origin | unverified |
 | Expected lane | On-device remux, validate none |
+| Skipped | The SIMULATOR has no AV1 decoder and re-encodes below real time: 6s of picture took 49.9s (measured 2026-12-13). Run with --only T119 on a device build. |
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2057,30 +2059,30 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 
 ### L01
 
-Live TV channel **Bloomberg TV+ 4K HEVC (partner)**, origin `https://d8975dc3.wurl.com/master/f36d25e7e52f1ba8d7e56eb859c636563214f541/U2Ftc3VuZy1nYl9CbG9vbWJlcmdUVlBsdXNfSExT/playlist.m3u8` in [`test/playback/live/real.m3u`](../test/playback/live/real.m3u). Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.
+Live TV channel **Tomo HEVC 1080p**, generated locally by [`scripts/playback-live-channels.mjs`](../scripts/playback-live-channels.mjs) and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.
 
-Expected lane: On-device remux, validate live, harness expects {"audioTracks":1}.
+Expected lane: On-device remux, validate live, harness expects {"audioTracks":1,"video":"hevc","audio":"aac","resolution":"1920x1080"}.
 
 ### L02
 
-Live TV channel **Africanews English**, origin `https://cdn-euronews.akamaized.net/live/eds/africanews-en/25049/index.m3u8` in [`test/playback/live/real.m3u`](../test/playback/live/real.m3u). Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.
+Live TV channel **Tomo H264 TS**, generated locally by [`scripts/playback-live-channels.mjs`](../scripts/playback-live-channels.mjs) and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.
 
-Expected lane: On-device remux, validate live, harness expects {"audioTracks":1}.
+Expected lane: On-device remux, validate live, harness expects {"audioTracks":1,"video":"h264","audio":"aac","resolution":"1280x544"}.
 
 ### L03
 
-Live TV channel **Unified live**, origin `https://demo.unified-streaming.com/k8s/live/stable/live.isml/.m3u8` in [`test/playback/live/real.m3u`](../test/playback/live/real.m3u). Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.
+Live TV channel **Tomo Audio Group**, generated locally by [`scripts/playback-live-channels.mjs`](../scripts/playback-live-channels.mjs) and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.
 
-Expected lane: On-device remux, validate live, harness expects {"audioTracks":1}.
+Expected lane: On-device remux, validate live, harness expects {"audioTracks":1,"video":"h264","audio":"aac","resolution":"1024x576"}.
 
 ### L04
 
-Live TV channel **Unified SCTE-35 live**, origin `https://demo.unified-streaming.com/k8s/live/stable/scte35.isml/.m3u8` in [`test/playback/live/real.m3u`](../test/playback/live/real.m3u). Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.
+Live TV channel **Tomo Discontinuity**, generated locally by [`scripts/playback-live-channels.mjs`](../scripts/playback-live-channels.mjs) and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.
 
-Expected lane: On-device remux, validate live, harness expects {"audioTracks":1}.
+Expected lane: On-device remux, validate live, harness expects {"discontinuity":true}.
 
 ### L05
 
-Live TV channel **DW English**, origin `https://dwamdstream102.akamaized.net/hls/live/2015525/dwstream102/master.m3u8` in [`test/playback/live/real.m3u`](../test/playback/live/real.m3u). Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.
+Live TV channel **Tomo Multi-Variant**, generated locally by [`scripts/playback-live-channels.mjs`](../scripts/playback-live-channels.mjs) and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.
 
-Expected lane: On-device remux, validate live, harness expects {"audioTracks":1}.
+Expected lane: On-device remux, validate live, harness expects {"audioTracks":1,"video":"h264","audio":"aac","resolution":"1280x720"}.

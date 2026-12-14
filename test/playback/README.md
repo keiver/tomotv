@@ -134,25 +134,19 @@ Manual Testing Videos) and are **not** regenerable by script; everything from T6
 is, via `npm run make:test-media`. Per-fixture origin is recorded in
 [`provenance.json`](./provenance.json).
 
-**A Jellyfin server must be running and indexing those folders.** Which library
-holds them does not matter, and neither do their names. The driver resolves a
-manifest title only against items whose own directory is one of the three roots
-above, overridable with the `JELLYFIN_FIXTURE_ROOTS` environment variable.
+**Every run brings up its own Jellyfin.** The driver starts a `jellyfin/jellyfin`
+container (`scripts/lib/jellyfin-rig.mjs`, removed when the run ends), mounts the
+three roots above into it read-only, one library per root with every metadata
+provider off, and adds the generated Live TV channels as its tuner. Docker must be
+running. No other Jellyfin is read or written; the roots are overridable with the
+`JELLYFIN_FIXTURE_ROOTS` environment variable.
 
-Anchoring on the path is what survives a misconfigured server. Jellyfin attributes
-a file to the top-level physical folder that owns it, so a library nested inside
-another indexes empty, and two libraries over one path answer the same item ids:
-library names are not a scope any client can rely on. A copy of a fixture outside
-the roots (a staging tree, say) is ignored rather than resolving at random, and
-two files sharing a title _inside_ a root still fail the run loudly.
+The driver resolves manifest titles to item ids fresh every run, matching by item
+Name or by file-path basename among items whose own directory is one of the roots.
+Two files sharing a title inside a root fail the run loudly.
 
-`npm run make:test-media -- --with-library` registers the three named libraries
-for convenience. It is not a prerequisite, and on a server whose libraries already
-cover `~/Movies` and `~/Music` those libraries will index empty.
-
-The driver triggers `/Library/Refresh` and resolves manifest titles to item ids fresh
-every run, matching by item Name or by file-path basename, so nothing about ids is
-stored anywhere and server rescans or database rebuilds are harmless.
+`npm run make:test-media -- --with-library` registers three named libraries on the
+server `JELLYFIN_URL` names. The suite does not need them.
 
 **Posters go through the API, not the media folder.** A sibling `<name>-poster.jpg`
 also lands as its own item in a library that accepts photos. The older items still do
@@ -172,9 +166,7 @@ JELLYFIN_API_KEY=<Dashboard -> Advanced -> API Keys>
 Device ABR drills additionally require `JELLYFIN_ACCESS_TOKEN` and
 `JELLYFIN_USER_ID`, with optional `JELLYFIN_DEVICE_ID`, in the environment.
 
-The key is also used to reset each item's resume position before launch, for every user on the server, so every run starts at 0; without that, resume carries across runs and the hash window starts past seg0.
-
-**The app on the simulator must be signed in to the SAME server** `JELLYFIN_URL` points at. With `JELLYFIN_USER` and `JELLYFIN_PASSWORD` set the suite signs a dev build in itself after the prewarm launch, through the `tomotv://dev-session` link (`app/dev-session.tsx`, `__DEV__` only). Without them the app keeps its own SecureStore credentials. If the app is signed into a different server (e.g. the LAN IP of the same machine, which is fine) the item ids still match because it is the same server database. Signed out, or signed into a genuinely different server, every item fails with "no probe events" or metadata errors.
+`JELLYFIN_URL` names the server the app normally uses. The run does not test against it: it signs a dev build into the throwaway Jellyfin through the `tomotv://dev-session` link (`app/dev-session.tsx`, `__DEV__` only), and when it ends it signs the app back into `JELLYFIN_URL` with `JELLYFIN_USER` and `JELLYFIN_PASSWORD`. Without those two the app is left signed into a server that is gone, and the run says so.
 
 **A dev build needs Metro.** Run `npm start` first; the suite prewarms the app once per run so the first item does not eat the JS bundle download. The app must be installed on the target simulator (`npm run ios` / `npm run both`).
 
@@ -195,7 +187,7 @@ The prewarm does not cover a COLD bundle for a platform Metro has not built yet.
 - `title`: Jellyfin item name = filename without extension. The contract between repo and media folder; rename a file and this must follow (the item also gets a new id, which is fine).
 - `mode`: expected playback mode. `allowRetry` + `finalMode`: for items whose real-world behavior is a legitimate auto-retry (T54: AVPlayer has no Ogg demuxer, direct fails, app retries with transcode).
 - `validate`: `copy` (exact video packet hashes), `devtc` (tolerant, VideoToolbox re-encode), `subsync` (server-lane subtitle-sync invariant, see below), `live` (the engine's live window, see Live TV below), `none` (mode + progress only).
-- `expect`: post-remux stream layout (codecs, subtitle rendition count, audio rendition count, VIDEO-RANGE). Live items: `audioTracks` (renditions the master must offer) and `discontinuity` (an `EXT-X-DISCONTINUITY` must be in the window after the play).
+- `expect`: post-remux stream layout (codecs, subtitle rendition count, audio rendition count, VIDEO-RANGE). Live items: `audioTracks` (renditions the master must offer), `video`, `audio` and `resolution` (what ffprobe reads off the engine's output) and `discontinuity` (an `EXT-X-DISCONTINUITY` must be in the window after the play).
 - `expect.tier`: the engine's tier report, `copy` for a ladder-eligible file (video and audio from the server, HDR included): the link carries it, so the master names the copy alone, with no `t0.m3u8` rungs and no `audio-lo` group. The report reaches the probe file, so a device checks it too. On every target a `localRemux` item whose engine reports rungs `listed` fails. Rung shape on a thin link is covered by the engine's `MasterPlaylistTests` and the ABR drill.
 - `live`: a Live TV channel, resolved by name from `/LiveTv/Channels` instead of from the fixture roots.
 - `skip`: a simulator limitation; skipped on a simulator unless named in `--only`, always run on a `--device` target. Currently T10 (simulator rejects HDR PQ) and T32, T36, T41 (the simulator has no HEVC encoder).
@@ -327,27 +319,30 @@ refuses to start if a proxy from an earlier run still holds the port.
 
 ## Live TV (`L` items, `validate: "live"`)
 
-The `L` items play channels of the local Jellyfin's M3U tuner, `live/real.m3u` with the XMLTV
-guide `live/real-guide.xml`, resolved by channel name from `/LiveTv/Channels`. Every channel is a
-public HLS origin, so the same server and sign-in as the file items serve them on a simulator and
-on a device. A channel whose origin dies fails its item at the engine's `open_input`; swap the
-title for a live one in `real.m3u`.
+The `L` items play channels this Mac generates. `scripts/playback-live-channels.mjs` cuts a short
+loop from a fixture for each channel, FFmpeg serves it as a sliding HLS playlist on ports
+19211-19215, and an m3u on port 19210 lists the five. The run adds that m3u as the tuner of its
+throwaway Jellyfin and resolves each item by channel name from `/LiveTv/Channels`. No public
+channel and no network beyond the LAN is involved. `npm run live:channels` serves the same five
+by hand.
 
-| Item | Channel                         | Shape                                      |
-| ---- | ------------------------------- | ------------------------------------------ |
-| L01  | Bloomberg TV+ 4K HEVC (partner) | 4K HEVC and AAC                            |
-| L02  | Africanews English              | H.264 and AAC in MPEG-TS segments          |
-| L03  | Unified live                    | audio as a separate rendition group        |
-| L04  | Unified SCTE-35 live            | SCTE-35 ad cues (EXT-X-CUE-OUT, DATERANGE) |
-| L05  | DW English                      | multi-variant news channel                 |
+| Item | Channel            | Shape                                                 | The item checks                      |
+| ---- | ------------------ | ----------------------------------------------------- | ------------------------------------ |
+| L01  | Tomo HEVC 1080p    | HEVC 1080p and AAC                                    | hevc, aac, 1920x1080                 |
+| L02  | Tomo H264 TS       | H.264 and AAC in MPEG-TS segments                     | h264, aac, 1280x544                  |
+| L03  | Tomo Audio Group   | audio as a separate rendition group                   | h264, aac, 1024x576                  |
+| L04  | Tomo Discontinuity | a splice under `EXT-X-DISCONTINUITY` about every 10 s | the tag in the engine's own playlist |
+| L05  | Tomo Multi-Variant | 720p over 360p under one master                       | h264, aac, 1280x720 (the top one)    |
 
-`real.m3u` must be a tuner on the Jellyfin (`POST /LiveTv/TunerHosts`, `Type` `m3u`, `Url` the
-file's absolute path). Removing the tuner removes these channels and Bunny.
+Every live item also checks the engine's window: no `EXT-X-ENDLIST`, the live tags present, and
+the newest segment advancing between two reads 14 s apart.
 
 ### Bunny (screenshot channel)
 
-Bunny, the last entry in `real.m3u`, is a Big Buck Bunny loop used for store screenshots. It is
-not a public origin: Docker containers on this Mac serve it at `http://127.0.0.1:9101/live.ts`.
+Bunny, the one entry in `live/real.m3u`, is a Big Buck Bunny loop used for store screenshots, not
+a suite item. Docker containers on this Mac serve it at `http://127.0.0.1:9101/live.ts`, and it
+plays once `real.m3u` is a tuner on a Jellyfin (`POST /LiveTv/TunerHosts`, `Type` `m3u`, `Url` the
+file's absolute path).
 
 | Container                 | Role                                                |
 | ------------------------- | --------------------------------------------------- |

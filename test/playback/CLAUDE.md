@@ -15,25 +15,20 @@ before anything else is worth reading.
 | `~/Music/Development Audio`    | stereo audio-only (T50-T55) and the lyric songs (T113-T117)                 |
 | `~/Music/Development Surround` | surround audio-only (T56, T70-T73)                                          |
 
-75 file items resolve out of these, and five Live TV channels (L01-L05) out of the
-rig. `resolveItems` matches a title only when the item's own directory is one of
-the roots, so the driver does not care which library holds them, how many
-libraries cover the path, or what they are called.
+96 file items resolve out of these, and five Live TV channels (L01-L05) out of
+`scripts/playback-live-channels.mjs`. `resolveItems` matches a title only when the
+item's own directory is one of the roots.
 Override the roots with `JELLYFIN_FIXTURE_ROOTS` in `.env.playback-test`.
 
-## What the server is allowed to look like
+## The server is the run's own
 
-Anything that indexes the roots. A catch-all `Movies` library over `~/Movies` is
-fine. Two facts make library names useless as a scope, both measured on 10.11.11:
+Every run starts a throwaway Jellyfin in Docker (`scripts/lib/jellyfin-rig.mjs`),
+mounts the roots into it read-only, adds the generated channels as its tuner, and
+removes the container when it ends. The personal Jellyfin is never read or written
+by the suite: the run only signs the app back into it afterwards.
 
-- A library nested inside another library's folder **indexes empty**. The outer
-  library owns the files, and Jellyfin logs `Found duplicate path`.
-- Two libraries over one path answer the **same item ids**, so no query
-  separates them. `/Items` accepts `ParentId` and nothing else.
-
-`npm run make:test-media -- --with-library` registers three named libraries as a
-convenience. It is not a prerequisite, and on a server whose libraries already
-cover `~/Movies` and `~/Music` those three will index nothing.
+`npm run make:test-media -- --with-library` registers three named libraries on the
+server `JELLYFIN_URL` names. The suite does not need them.
 
 ## Duplicate copies of the fixtures
 
@@ -44,17 +39,17 @@ loudly, which is the case worth failing on.
 
 ## Before a run
 
-- `.env.playback-test` (gitignored): `JELLYFIN_URL`, `JELLYFIN_API_KEY`. Optional
-  `BUNDLE_ID`, `JELLYFIN_FIXTURE_ROOTS`.
-- `npm run test:playback:preflight` covers all eight prerequisites, and its
-  server checks are authenticated. `/System/Info/Public` answers 200 to a dead
-  key, so a reachability check that skips auth proves nothing.
+- `.env.playback-test` (gitignored): `JELLYFIN_URL`, `JELLYFIN_API_KEY`, naming
+  the server the app normally uses. Optional `BUNDLE_ID`, `JELLYFIN_FIXTURE_ROOTS`.
+- `npm run test:playback:preflight` covers all ten prerequisites: the environment,
+  ffprobe, ffmpeg, Docker, the Jellyfin image, the fixture folders, the live
+  channel sources, the target, the installed app and the baselines.
 - Pass `--udid` whenever more than one simulator is booted.
-- The app must be signed in to the same server the harness resolves ids from.
-  `JELLYFIN_USER` + `JELLYFIN_PASSWORD` in the env make the run sign a dev build
-  in itself (`tomotv://dev-session`); otherwise one line names the host it
-  actually talks to:
-  `xcrun simctl spawn <udid> log show --last 45m --predicate 'process == "TomoTV"' | grep -o -E "url: https?://[^/]+" | sort | uniq -c`
+- The run signs a dev build into its throwaway Jellyfin (`tomotv://dev-session`).
+  `JELLYFIN_USER` + `JELLYFIN_PASSWORD` in the env let it sign the app back into
+  `JELLYFIN_URL` when it ends; without them the app is left on a server that is gone.
+- Do not edit app source while a run plays on a dev build: a Metro reload reopens
+  the item and the engine session the driver is probing answers 404.
 - Metro must be running for a dev build, and detached, not inside a tool call
   that times out.
 - A fresh install shows tvOS's one-time "Open in Tomo TV?" dialog on the first

@@ -40,7 +40,7 @@ function fixtureHtml(f) {
   const head = `<h3>${esc(f.id)}<span>${esc(f.title.replace(new RegExp(`^${f.id}\\s*`), ""))}</span></h3>`;
   let body;
   if (f.live)
-    body = `<p>Live TV channel, ${f.live.url ? `origin <code>${esc(f.live.url)}</code> in` : "not found in"} <code>test/playback/live/real.m3u</code>. Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.</p><p>${esc(f.expectLine)}</p>`;
+    body = `<p>Live TV channel, generated locally by <code>scripts/playback-live-channels.mjs</code> and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.</p><p>${esc(f.expectLine)}</p>`;
   else if (!f.facts) body = `<p>No file with this title under the fixture roots, so nothing is probed.</p>`;
   else {
     const facts = f.facts.map(([k, v, code]) => `<tr><td>${esc(k)}</td><td>${code ? `<code>${esc(v)}</code>` : esc(v)}</td></tr>`).join("");

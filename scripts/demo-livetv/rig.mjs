@@ -2,7 +2,7 @@
 /**
  * A throwaway Live TV rig on this Mac: relay.py fed looped fixtures (raw MPEG-TS), a tuner naming them, and a fresh
  * Jellyfin container with that tuner, an admin and a non-admin user. Runs until Ctrl-C (the container is --rm).
- *   node scripts/demo-livetv/rig.mjs [image tag, default 12.0] [host port, default 18112] [flags]
+ *   node scripts/demo-livetv/rig.mjs [image tag, default 12.2] [host port, default 18112] [flags]
  *     --tuner m3u|hdhomerun   how Jellyfin reads the relay (default m3u; hdhomerun is relay.py's HDHomeRun face)
  *     --captures <dir>        one channel per *.ts in the directory, lineup labels from <name>.json beside it
  *                             ({"videoCodec","audioCodec","hd","name"}); default: the single T01 fixture
@@ -23,6 +23,7 @@ import { connect } from "node:net";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { DEFAULT_TAG, addTuner, createUsers, jellyfinCall, runWizard, startJellyfin, waitUntilUp } from "../lib/jellyfin-rig.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const positional = process.argv.slice(2).filter((arg, i, all) => !arg.startsWith("--") && !(all[i - 1] ?? "").startsWith("--"));
@@ -30,7 +31,7 @@ const flag = (name) => {
   const at = process.argv.indexOf(`--${name}`);
   return at >= 0 ? process.argv[at + 1] : undefined;
 };
-const TAG = positional[0] ?? "12.0";
+const TAG = positional[0] ?? DEFAULT_TAG;
 const PORT = Number(positional[1] ?? 18112);
 const TUNER = flag("tuner") ?? "m3u";
 const CAPTURES = flag("captures");
@@ -49,7 +50,6 @@ const LAN = Object.values(networkInterfaces())
   .find((i) => i.family === "IPv4" && !i.internal)?.address;
 if (!LAN) throw new Error("no LAN address");
 const URL_BASE = `http://127.0.0.1:${PORT}`;
-const CLIENT = 'MediaBrowser Client="tomo-rig", Device="tomo-rig", DeviceId="tomo-rig-1", Version="1"';
 
 const children = [];
 const stop = () => {
@@ -162,59 +162,18 @@ for (const channel of channels) {
 const m3u = `#EXTM3U\n${channels.map((c) => `#EXTINF:-1 tvg-id="rig.${c.id}" tvg-name="${c.name}" group-title="Rig",${c.name}\nhttp://${LAN}:${c.port}/live.ts\n`).join("")}`;
 const m3uServer = createServer((_, response) => response.writeHead(200, { "Content-Type": "audio/x-mpegurl" }).end(m3u)).listen(M3U_PORT, "0.0.0.0");
 
-spawnSync("docker", ["stop", NAME], { stdio: "ignore" });
-const dockerEnv = PROBESIZE ? ["-e", `JELLYFIN_FFmpeg__probesize=${PROBESIZE}`] : [];
-const run = spawnSync("docker", ["run", "-d", "--rm", "--name", NAME, "-p", `${PORT}:8096`, ...dockerEnv, `jellyfin/jellyfin:${TAG}`], { encoding: "utf8" });
-if (run.status !== 0) fail(run.stderr);
-
-const call = async (path, { method = "GET", body, token } = {}) => {
-  const response = await fetch(`${URL_BASE}${path}`, {
-    method,
-    headers: { Authorization: token ? `${CLIENT}, Token="${token}"` : CLIENT, "Content-Type": "application/json" },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-  if (!response.ok) throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
-  const text = await response.text();
-  return text ? JSON.parse(text) : null;
-};
-// Jellyfin 12 answers a 503 startup page until it is up; the wizard's own endpoint answering JSON is the signal.
-for (let i = 0; ; i++) {
-  try {
-    const response = await fetch(`${URL_BASE}/Startup/Configuration`, { headers: { Authorization: CLIENT } });
-    if (response.ok && (response.headers.get("content-type") ?? "").includes("json")) break;
-  } catch {}
-  if (i > 90) throw new Error("jellyfin did not come up");
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-}
-// First-run wizard; its endpoints answer only until it completes.
-await call("/Startup/Configuration", { method: "POST", body: { UICulture: "en-US", MetadataCountryCode: "US", PreferredMetadataLanguage: "en" } });
-await call("/Startup/User");
-await call("/Startup/User", { method: "POST", body: { Name: "rig", Password: "rig" } });
-await call("/Startup/Complete", { method: "POST" });
-const admin = await call("/Users/AuthenticateByName", { method: "POST", body: { Username: "rig", Pw: "rig" } });
-const token = admin.AccessToken;
-const viewer = await call("/Users/New", { method: "POST", token, body: { Name: "viewer", Password: "viewer" } });
-const policy = await call(`/Users/${viewer.Id}`, { token }).then((user) => user.Policy);
-await call(`/Users/${viewer.Id}/Policy`, { method: "POST", token, body: { ...policy, IsAdministrator: false, EnableLiveTvAccess: true } });
-const userToken = (await call("/Users/AuthenticateByName", { method: "POST", body: { Username: "viewer", Pw: "viewer" } })).AccessToken;
+startJellyfin({ name: NAME, tag: TAG, port: PORT, dockerEnv: PROBESIZE ? ["-e", `JELLYFIN_FFmpeg__probesize=${PROBESIZE}`] : [] });
+const call = jellyfinCall(URL_BASE);
+await waitUntilUp(URL_BASE);
+const accounts = { admin: { name: "rig", pw: "rig" }, viewer: { name: "viewer", pw: "viewer" } };
+await runWizard(call, accounts);
+const { token, adminUserId, userToken } = await createUsers(call, accounts);
 
 const tunerHost =
   TUNER === "hdhomerun"
     ? { Type: "hdhomerun", Url: `http://${LAN}:${HDHR_PORT}`, TunerCount: TUNERS, FriendlyName: "Rig HDHomeRun" }
     : { Type: "m3u", Url: `http://${LAN}:${M3U_PORT}/rig.m3u`, TunerCount: 0, FriendlyName: "Rig" };
-await call("/LiveTv/TunerHosts", { method: "POST", token, body: tunerHost });
-let listed = [];
-for (let i = 0; ; i++) {
-  listed = (await call(`/LiveTv/Channels?UserId=${admin.User.Id}`, { token })).Items;
-  if (listed.length >= channels.length) break;
-  if (i === 5) {
-    const tasks = await call("/ScheduledTasks", { token });
-    const refresh = tasks.find((t) => t.Key === "RefreshGuide");
-    if (refresh) await call(`/ScheduledTasks/Running/${refresh.Id}`, { method: "POST", token });
-  }
-  if (i > 60) throw new Error("no channels after adding the tuner");
-  await new Promise((resolve) => setTimeout(resolve, 2000));
-}
+const listed = await addTuner(call, token, tunerHost, { expect: channels.length, adminUserId });
 // Jellyfin reads mediainfo/<md5(OpenToken)>.json before it probes a live stream (LiveStreamHelper.AddMediaInfoWithProbe)
 // and takes the streams it finds there. A file shaped like the tuner's lineup placeholders gives every open the
 // answer a failed probe leaves: the labels verbatim, Index -1, no transcode offered.
@@ -222,7 +181,7 @@ if (PLACEHOLDER_PROBE) {
   for (const channel of channels) {
     const item = listed.find((c) => c.Name === channel.name || c.ChannelNumber === String(channel.number));
     if (!item) continue;
-    const info = await call(`/Items/${item.Id}/PlaybackInfo?UserId=${admin.User.Id}`, { token });
+    const info = await call(`/Items/${item.Id}/PlaybackInfo?UserId=${adminUserId}`, { token });
     const source = info.MediaSources?.[0];
     if (!source?.OpenToken) continue;
     const video = (channel.videoCodec ?? "H264").toLowerCase() === "mpeg2" ? "mpeg2video" : (channel.videoCodec ?? "H264");

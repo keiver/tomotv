@@ -1055,8 +1055,26 @@
       "progressMin": 15,
       "comment": "T73's audio with no sidecar: its lyrics were uploaded through the server's API."
     },
-    { "id": "T118", "title": "T118 REMUX AV1 4K HDR10 real", "serverTranscoding": "never", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8 },
-    { "id": "T119", "title": "T119 REMUX AV1 1080p 10bit real", "serverTranscoding": "never", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8 },
+    {
+      "id": "T118",
+      "title": "T118 REMUX AV1 4K HDR10 real",
+      "serverTranscoding": "never",
+      "mode": "localRemux",
+      "validate": "none",
+      "playSeconds": 14,
+      "progressMin": 8,
+      "skip": "The SIMULATOR has no AV1 decoder and re-encodes below real time: no segment in 80s (measured 2026-12-13). Run with --only T118 on a device that decodes AV1."
+    },
+    {
+      "id": "T119",
+      "title": "T119 REMUX AV1 1080p 10bit real",
+      "serverTranscoding": "never",
+      "mode": "localRemux",
+      "validate": "none",
+      "playSeconds": 14,
+      "progressMin": 8,
+      "skip": "The SIMULATOR has no AV1 decoder and re-encodes below real time: 6s of picture took 49.9s (measured 2026-12-13). Run with --only T119 on a device build."
+    },
     { "id": "T120", "title": "T120 REMUX AV1 10bit 420 conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8 },
     { "id": "T121", "title": "T121 REMUX AV1 10bit 444 conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8, "expect": { "videoAction": "encode" } },
     { "id": "T122", "title": "T122 REMUX AV1 12bit 420 conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8, "expect": { "videoAction": "encode" } },
@@ -1066,58 +1084,58 @@
     { "id": "T126", "title": "T126 REMUX AV1 8K HDR10 real", "mode": "transcode", "validate": "none", "playSeconds": 14, "progressMin": 8 },
     {
       "id": "L01",
-      "title": "Bloomberg TV+ 4K HEVC (partner)",
+      "title": "Tomo HEVC 1080p",
       "live": true,
       "mode": "localRemux",
       "validate": "live",
       "playSeconds": 30,
       "progressMin": 8,
-      "expect": { "audioTracks": 1 },
-      "comment": "Live TV, 4K HEVC and AAC from an HLS origin in the local tuner (test/playback/live/real.m3u)."
+      "expect": { "audioTracks": 1, "video": "hevc", "audio": "aac", "resolution": "1920x1080" },
+      "comment": "Live TV, HEVC 1080p and AAC from a generated loopback channel (scripts/playback-live-channels.mjs)."
     },
     {
       "id": "L02",
-      "title": "Africanews English",
+      "title": "Tomo H264 TS",
       "live": true,
       "mode": "localRemux",
       "validate": "live",
       "playSeconds": 30,
       "progressMin": 8,
-      "expect": { "audioTracks": 1 },
-      "comment": "Live TV, H.264 and AAC in MPEG-TS segments from an HLS origin in the local tuner."
+      "expect": { "audioTracks": 1, "video": "h264", "audio": "aac", "resolution": "1280x544" },
+      "comment": "Live TV, H.264 and AAC in MPEG-TS segments from a generated loopback channel."
     },
     {
       "id": "L03",
-      "title": "Unified live",
+      "title": "Tomo Audio Group",
       "live": true,
       "mode": "localRemux",
       "validate": "live",
       "playSeconds": 30,
       "progressMin": 8,
-      "expect": { "audioTracks": 1 },
-      "comment": "Live TV, an HLS origin whose audio rides as a separate rendition group."
+      "expect": { "audioTracks": 1, "video": "h264", "audio": "aac", "resolution": "1024x576" },
+      "comment": "Live TV, a generated channel whose audio rides as a separate rendition group."
     },
     {
       "id": "L04",
-      "title": "Unified SCTE-35 live",
+      "title": "Tomo Discontinuity",
       "live": true,
       "mode": "localRemux",
       "validate": "live",
-      "playSeconds": 75,
+      "playSeconds": 40,
       "progressMin": 8,
-      "expect": { "audioTracks": 1 },
-      "comment": "Live TV, an HLS origin carrying SCTE-35 ad cues (EXT-X-CUE-OUT, DATERANGE) every two minutes."
+      "expect": { "discontinuity": true },
+      "comment": "Live TV, a generated channel that splices about every 10s, so the engine re-emits EXT-X-DISCONTINUITY in its window."
     },
     {
       "id": "L05",
-      "title": "DW English",
+      "title": "Tomo Multi-Variant",
       "live": true,
       "mode": "localRemux",
       "validate": "live",
       "playSeconds": 30,
       "progressMin": 8,
-      "expect": { "audioTracks": 1 },
-      "comment": "Live TV, IPTV list shape: a multi-variant news HLS channel in the local tuner."
+      "expect": { "audioTracks": 1, "video": "h264", "audio": "aac", "resolution": "1280x720" },
+      "comment": "Live TV, a generated multi-variant channel, 720p over 360p under one master; the top one plays."
     }
   ]
 }

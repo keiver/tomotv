@@ -40,6 +40,8 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { commandFailure, redactTestOutput } from "./lib/test-environment.mjs";
+import { startLiveChannels, LIVE_CHANNEL_NAMES, LIVE_SOURCE_FILES } from "./playback-live-channels.mjs";
+import { DEFAULT_TAG, startJellyfin, stopJellyfin, waitUntilUp, runWizard, createUsers, addTuner, addLibrary, jellyfinCall } from "./lib/jellyfin-rig.mjs";
 
 const exec = promisify(execFile);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -139,21 +141,10 @@ export async function resolveItems(env, items) {
     .filter(Boolean);
   await jf(env, "/Library/Refresh", { method: "POST" }).catch((e) => console.warn(`  library refresh failed (continuing): ${e.message}`));
 
-  // Live channels are not files under the roots: they resolve by name from the tuner's list.
-  const liveResolved = new Map();
-  const liveWanted = items.filter((m) => m.live);
-  if (liveWanted.length) {
-    const { Items = [] } = await (await jf(env, "/LiveTv/Channels?EnableTotalRecordCount=false")).json();
-    for (const m of liveWanted) {
-      const hit = Items.find((c) => c.Name === m.title);
-      if (!hit) fail(`Live channel "${m.title}" is not on the server (the local tuner, test/playback/live/real.m3u, provides it)`);
-      liveResolved.set(m.title, { id: hit.Id, path: null });
-    }
-  }
-
+  // Live channels are not files under the roots: the caller resolves them by name.
   const wanted = new Map(items.filter((m) => !m.live).map((m) => [m.title, m]));
   const resolved = new Map();
-  const deadline = Date.now() + 90000;
+  const deadline = Date.now() + 180000;
   while (resolved.size < wanted.size && Date.now() < deadline) {
     const res = await jf(env, "/Items?Recursive=true&EnableTotalRecordCount=false&mediaTypes=Video,Audio&fields=Path");
     const { Items = [] } = await res.json();
@@ -195,7 +186,7 @@ export async function resolveItems(env, items) {
         `A file on disk that answers nothing here is not indexed: its folder has to sit inside a library Jellyfin scans, and a library nested inside another one indexes empty.`,
     );
   }
-  return new Map([...resolved, ...liveResolved]);
+  return resolved;
 }
 
 /**
@@ -326,8 +317,13 @@ export async function signInApp(env, target) {
   if (!authRes.ok) fail(`Sign-in as ${env.JELLYFIN_USER} on ${env.JELLYFIN_URL} failed: HTTP ${authRes.status}`);
   const auth = await authRes.json();
   const info = await (await fetch(`${env.JELLYFIN_URL}/System/Info/Public`)).json();
+  // A device cannot reach this Mac's loopback, so it is handed the LAN address instead.
+  const lan = Object.values(os.networkInterfaces())
+    .flat()
+    .find((a) => a.family === "IPv4" && !a.internal)?.address;
+  const appUrl = target.kind === "device" ? env.JELLYFIN_URL.replace(/\/\/(localhost|127\.0\.0\.1)(?=[:/]|$)/, `//${lan}`) : env.JELLYFIN_URL;
   const query = new URLSearchParams({
-    server: env.JELLYFIN_URL,
+    server: appUrl,
     token: auth.AccessToken,
     userId: auth.User.Id,
     userName: auth.User.Name,
@@ -625,6 +621,8 @@ async function ffprobeStreams(url) {
     }
   }
   byType.audioDetail = audioDetail;
+  // Not enumerable: the baselines compare this object as JSON.
+  Object.defineProperty(byType, "resolution", { value: streams.filter((s) => s.codec_type === "video").map((s) => `${s.width}x${s.height}`) });
   return byType;
 }
 
@@ -1063,7 +1061,21 @@ async function validateLiveOutput(masterUrl, item) {
     const served = audioRenditions > 0 ? audioRenditions : 1;
     if (served !== expectedAudio) problems.push(`master offers ${served} audio track(s), expected ${expectedAudio}`);
   }
-  if (item.expect?.discontinuity && !tag(second, "#EXT-X-DISCONTINUITY")) problems.push("no EXT-X-DISCONTINUITY in the window after the splice");
+  const { video, audio, resolution } = item.expect ?? {};
+  if (video || audio || resolution) {
+    const streams = await ffprobeStreams(masterUrl);
+    if (video && !streams.video.includes(video)) problems.push(`video codec ${JSON.stringify(streams.video)}, expected ${video}`);
+    if (audio && !streams.audio.includes(audio)) problems.push(`audio codec ${JSON.stringify(streams.audio)}, expected ${audio}`);
+    if (resolution && !streams.resolution.includes(resolution)) problems.push(`picture ${JSON.stringify(streams.resolution)}, expected ${resolution}`);
+  }
+  if (item.expect?.discontinuity) {
+    let seen = tag(first, "#EXT-X-DISCONTINUITY") || tag(second, "#EXT-X-DISCONTINUITY");
+    for (let i = 0; i < 8 && !seen; i++) {
+      await sleep(3000);
+      seen = tag(await get(mediaUrl), "#EXT-X-DISCONTINUITY");
+    }
+    if (!seen) problems.push("no EXT-X-DISCONTINUITY in the window after the splice");
+  }
   return problems;
 }
 
@@ -1100,7 +1112,7 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
 
   // Arming the probe clears the app's engine verdicts (services/playbackProbe.ts).
   probe.listener.reset();
-  const serverLog = serverLogMark();
+  const serverLog = serverLogMark(env.JELLYFIN_LOG_DIR);
 
   await openDeepLink(env, target, `tomotv://player?videoId=${itemId}&probe=${encodeURIComponent(probe.url)}`);
 
@@ -1296,6 +1308,7 @@ function verifyManifest(manifest) {
     if (!item.title) problems.push(`${item.id}: no title to resolve in Jellyfin`);
     if (!MODES.includes(item.mode)) problems.push(`${item.id}: mode "${item.mode}" is not one of ${MODES.join(", ")}`);
     if (!VALIDATIONS.includes(item.validate)) problems.push(`${item.id}: validate "${item.validate}" is not one of ${VALIDATIONS.join(", ")}`);
+    if (item.live && !LIVE_CHANNEL_NAMES.includes(item.title)) problems.push(`${item.id}: "${item.title}" is not a generated channel (${LIVE_CHANNEL_NAMES.join(", ")})`);
   }
 
   const files = fs.existsSync(BASELINE_DIR) ? fs.readdirSync(BASELINE_DIR).filter((f) => f.endsWith(".json")) : [];
@@ -1360,20 +1373,28 @@ async function preflight() {
     return stdout.split("\n")[0];
   });
 
-  // Authenticated: /System/Info/Public answers 200 to a dead key.
-  await check("jellyfin reachable", async () => {
-    if (!env) throw new Error("skipped, no env");
-    const info = await (await jf(env, "/System/Info")).json();
-    return `${info.ServerName} ${info.Version}`;
+  await check("docker", async () => {
+    const { stdout } = await exec("docker", ["version", "--format", "{{.Server.Version}}"]);
+    return `server ${stdout.trim()}`;
   });
 
-  await check("fixtures indexed", async () => {
+  await check("jellyfin image", async () => {
+    await exec("docker", ["image", "inspect", `jellyfin/jellyfin:${DEFAULT_TAG}`]);
+    return `jellyfin/jellyfin:${DEFAULT_TAG}`;
+  });
+
+  await check("fixture files", async () => {
     if (!env) throw new Error("skipped, no env");
     const roots = (env.JELLYFIN_FIXTURE_ROOTS || DEFAULT_FIXTURE_ROOTS).split(",").map((p) => p.trim().replace(/\/+$/, ""));
-    const { Items = [] } = await (await jf(env, "/Items?Recursive=true&EnableTotalRecordCount=false&mediaTypes=Video,Audio&fields=Path")).json();
-    const found = Items.filter((it) => it.Path && roots.includes(path.dirname(it.Path)));
-    if (!found.length) throw new Error(`nothing indexed under ${roots.join(", ")}`);
-    return `${found.length} items under ${roots.length} roots`;
+    const empty = roots.filter((root) => !fs.existsSync(root) || fs.readdirSync(root).length === 0);
+    if (empty.length) throw new Error(`nothing in ${empty.join(", ")}`);
+    return `${roots.length} roots`;
+  });
+
+  await check("live sources", async () => {
+    const missing = LIVE_SOURCE_FILES.filter((file) => !fs.existsSync(file));
+    if (missing.length) throw new Error(`missing ${missing.map((file) => path.basename(file)).join(", ")}`);
+    return `${LIVE_CHANNEL_NAMES.length} channels from ${LIVE_SOURCE_FILES.length} fixtures`;
   });
 
   let target = null;
@@ -1443,63 +1464,137 @@ async function main() {
   console.log(`Target:    ${describeTarget(target)}`);
   const appDescription = await describeInstalledApp(env, target).catch(() => null);
   if (appDescription) console.log(`App:       ${appDescription}`);
-  console.log(`Jellyfin:  ${env.JELLYFIN_URL}`);
 
-  console.log("Resolving manifest items in Jellyfin...");
-  const ids = await resolveItems(env, items);
+  const fileItems = items.filter((i) => !i.live);
+  const liveItems = items.filter((i) => i.live);
 
-  // Prewarm: a dev build's first launch pays the Metro bundle download; without
-  // this the first item's probe window can expire before JS even runs.
-  console.log("Prewarming app (JS bundle load)...");
-  await terminateApp(env, target);
-  if (target.kind === "sim") await simctl(["launch", target.udid, env.BUNDLE_ID]).catch(() => {});
-  else await devicectl(["device", "process", "launch", "--device", target.name, "--terminate-existing", env.BUNDLE_ID]).catch(() => {});
-  await sleep(15000);
-  // A device keeps its own account: dev-session would sign it out of the one it
-  // is already on, and assertAppOnSameServer below is what checks it.
-  if (target.kind === "sim") await signInApp(env, target);
-  // While it is still running: a terminated app has no session to find.
-  await assertAppOnSameServer(env);
-  await terminateApp(env, target);
+  // The run's own Jellyfin: fixture roots mounted read-only, the generated channels as its m3u tuner.
+  const hostRoots = env.JELLYFIN_FIXTURE_ROOTS.split(",")
+    .map((p) => p.trim().replace(/\/+$/, ""))
+    .filter(Boolean);
+  const mounts = fileItems.length ? hostRoots.map((host, i) => ({ host, container: `/fixtures/${i}`, movies: /\/Movies\//.test(host) })) : [];
 
-  const listener = await startProbeListener();
-  const host = await probeHost(env, target).catch((e) => fail(e.message));
-  const probe = { listener, url: `http://${host}:${listener.port}/probe` };
-  console.log(`Probe:     ${probe.url}`);
-
-  // The run assumes the default Server transcoding level; a device carries its
-  // owner's. dev-prefs sets it and answers the previous value, restored below.
-  const priorTranscoding = await applyServerTranscoding(env, target, probe, "linkOrFile");
-  if (priorTranscoding && priorTranscoding !== "linkOrFile") console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
-
+  console.log("\nStanding up a throwaway Jellyfin for the run...");
+  const channels = liveItems.length ? await startLiveChannels({ only: liveItems.map((i) => i.id) }) : null;
+  const rigName = "tomo-suite-jf";
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "tomotv-playback-"));
-
+  // The rig writes its log here, where the per-item ffmpeg-job check reads it.
+  const rigLog = path.join(work, "jellyfin-log");
+  fs.mkdirSync(rigLog);
+  const rig = startJellyfin({ name: rigName, port: 18114, mounts: [...mounts, { host: rigLog, container: "/config/log", writable: true }] });
+  // fail() exits without unwinding, so the container is also stopped from the exit hook.
+  process.once("exit", () => stopJellyfin(rigName));
+  const listener = await startProbeListener();
   const results = [];
-  for (const item of items) {
-    console.log(`\n▶ ${item.id} ${item.title} (expect ${item.mode}, play ${item.playSeconds}s)`);
-    const itemWork = fs.mkdtempSync(path.join(work, `${item.id}-`));
-    // An item that pins its own Server transcoding level runs under it; the run's level returns after.
-    if (item.serverTranscoding) await applyServerTranscoding(env, target, probe, item.serverTranscoding);
-    let r = await runItem(env, target, item, ids.get(item.title), updateBaselines, probe);
-    // Read before the level is restored: applyServerTranscoding resets the listener.
-    let received = listener.events(ids.get(item.title).id);
-    const deniedSince = Date.now();
-    while (item.live && providerRefused(received) && Date.now() - deniedSince < PROVIDER_RETRY_MS) {
-      console.log("    (provider refused the open, a connection is still held; trying again in 5s)");
-      await sleep(5000);
-      r = await runItem(env, target, item, ids.get(item.title), updateBaselines, probe);
-      received = listener.events(ids.get(item.title).id);
+  let priorTranscoding = null;
+
+  try {
+    await waitUntilUp(rig.urlBase);
+    const call = jellyfinCall(rig.urlBase);
+    await runWizard(call, { admin: { name: "rig", pw: "rig" } });
+    const { token, adminUserId } = await createUsers(call, { admin: { name: "rig", pw: "rig" }, viewer: { name: "viewer", pw: "viewer" } });
+    const rigEnv = {
+      ...env,
+      JELLYFIN_URL: rig.urlBase,
+      JELLYFIN_API_KEY: token,
+      JELLYFIN_USER: "viewer",
+      JELLYFIN_PASSWORD: "viewer",
+      JELLYFIN_FIXTURE_ROOTS: mounts.map((m) => m.container).join(","),
+      JELLYFIN_LOG_DIR: rigLog,
+    };
+    console.log(`Jellyfin:  ${rig.urlBase} (throwaway rig, ${DEFAULT_TAG})`);
+
+    if (fileItems.length) {
+      console.log("Adding fixture libraries (metadata providers off)...");
+      for (const m of mounts) {
+        await addLibrary(
+          call,
+          token,
+          m.movies
+            ? { name: `fixtures-${m.container.slice(1)}`, collectionType: "movies", path: m.container, types: ["Movie"] }
+            : { name: `fixtures-${m.container.slice(1)}`, collectionType: "music", path: m.container, types: ["Audio"] },
+        );
+      }
     }
-    if (item.serverTranscoding) await applyServerTranscoding(env, target, probe, "linkOrFile");
-    if (received.length) {
-      r.probePath = path.join(itemWork, PROBE_FILENAME);
-      fs.writeFileSync(r.probePath, received.map((e) => JSON.stringify(e)).join("\n") + "\n");
+    if (liveItems.length) {
+      await addTuner(call, token, { Type: "m3u", Url: channels.m3uUrl, FriendlyName: "Tomo Suite", TunerCount: 0 }, { expect: liveItems.length, adminUserId });
     }
-    results.push(r);
-    console.log(r.problems.length ? `  ✗ ${r.problems.join("\n    ")}` : `  ✓ mode=${r.actual} pos=${r.position}s validation=${r.validation}`);
-    if (r.problems.some((p) => p.includes("Server transcoding is off"))) {
-      fail(`${item.id}: the app's Server transcoding setting blocks this run and dev-prefs could not set it; set Settings > Streaming > Server transcoding to "When needed" and rerun`);
+
+    console.log("Resolving manifest items in Jellyfin...");
+    const fileIds = fileItems.length ? await resolveItems(rigEnv, fileItems) : new Map();
+    // The rig names each file by its mount; the validators open the same file on this Mac.
+    const ids = new Map(
+      [...fileIds].map(([title, hit]) => {
+        const mount = mounts.find((m) => hit.path.startsWith(`${m.container}/`));
+        return [title, { ...hit, path: mount.host + hit.path.slice(mount.container.length) }];
+      }),
+    );
+    const { Items: rigChannels = [] } = liveItems.length ? await (await jf(rigEnv, "/LiveTv/Channels?EnableTotalRecordCount=false")).json() : {};
+    for (const m of liveItems) {
+      const hit = rigChannels.find((c) => c.Name === m.title);
+      if (!hit) fail(`generated live channel "${m.title}" is not listed on the rig (channel names must match manifest titles)`);
+      ids.set(m.title, { id: hit.Id, path: null });
     }
+
+    // Prewarm: a dev build's first launch pays the Metro bundle download; without
+    // this the first item's probe window can expire before JS even runs.
+    console.log("Prewarming app (JS bundle load)...");
+    await terminateApp(rigEnv, target);
+    if (target.kind === "sim") await simctl(["launch", target.udid, rigEnv.BUNDLE_ID]).catch(() => {});
+    else await devicectl(["device", "process", "launch", "--device", target.name, "--terminate-existing", rigEnv.BUNDLE_ID]).catch(() => {});
+    await sleep(15000);
+    await signInApp(rigEnv, target);
+    // While it is still running: a terminated app has no session to find.
+    await assertAppOnSameServer(rigEnv);
+    await terminateApp(rigEnv, target);
+
+    const host = await probeHost(rigEnv, target).catch((e) => fail(e.message));
+    const probe = { listener, url: `http://${host}:${listener.port}/probe` };
+    console.log(`Probe:     ${probe.url}`);
+
+    // The run assumes the default Server transcoding level; a device carries its
+    // owner's. dev-prefs sets it and answers the previous value, restored below.
+    priorTranscoding = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+    if (priorTranscoding && priorTranscoding !== "linkOrFile") console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
+
+    for (const item of items) {
+      console.log(`\n▶ ${item.id} ${item.title} (expect ${item.mode}, play ${item.playSeconds}s)`);
+      const itemWork = fs.mkdtempSync(path.join(work, `${item.id}-`));
+      // An item that pins its own Server transcoding level runs under it; the run's level returns after.
+      if (item.serverTranscoding) await applyServerTranscoding(rigEnv, target, probe, item.serverTranscoding);
+      let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
+      // Read before the level is restored: applyServerTranscoding resets the listener.
+      let received = listener.events(ids.get(item.title).id);
+      const deniedSince = Date.now();
+      while (item.live && providerRefused(received) && Date.now() - deniedSince < PROVIDER_RETRY_MS) {
+        console.log("    (provider refused the open, a connection is still held; trying again in 5s)");
+        await sleep(5000);
+        r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
+        received = listener.events(ids.get(item.title).id);
+      }
+      if (item.serverTranscoding) await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+      if (received.length) {
+        r.probePath = path.join(itemWork, PROBE_FILENAME);
+        fs.writeFileSync(r.probePath, received.map((e) => JSON.stringify(e)).join("\n") + "\n");
+      }
+      results.push(r);
+      console.log(r.problems.length ? `  ✗ ${r.problems.join("\n    ")}` : `  ✓ mode=${r.actual} pos=${r.position}s validation=${r.validation}`);
+      if (r.problems.some((p) => p.includes("Server transcoding is off"))) {
+        fail(`${item.id}: the app's Server transcoding setting blocks this run and dev-prefs could not set it; set Settings > Streaming > Server transcoding to "When needed" and rerun`);
+      }
+    }
+
+    if (priorTranscoding && priorTranscoding !== "linkOrFile") {
+      await applyServerTranscoding(rigEnv, target, probe, priorTranscoding).catch(() => {});
+      console.log(`Server transcoding restored: ${priorTranscoding}`);
+    }
+  } finally {
+    // Put the app back on your server, then tear the rig and channels down whatever happened.
+    if (env.JELLYFIN_USER && env.JELLYFIN_PASSWORD) await signInApp(env, target).catch(() => {});
+    else console.warn(`app is left signed into the torn-down rig; reconnect it to ${env.JELLYFIN_URL} in the app (set JELLYFIN_USER/PASSWORD to restore it automatically)`);
+    stopJellyfin(rigName);
+    if (channels) await channels.stop();
+    listener.close();
   }
 
   const failed = results.filter((r) => r.problems.length);
@@ -1513,7 +1608,7 @@ async function main() {
   // Machine-readable run record, for a CI job to publish or a bisect to diff.
   const jsonPath = opt("--json");
   if (jsonPath) {
-    fs.writeFileSync(jsonPath, JSON.stringify({ total: results.length, passed: results.length - failed.length, target: describeTarget(target), server: env.JELLYFIN_URL, results }, null, 2));
+    fs.writeFileSync(jsonPath, JSON.stringify({ total: results.length, passed: results.length - failed.length, target: describeTarget(target), server: rig.urlBase, results }, null, 2));
     console.log(`Wrote ${jsonPath}`);
   }
 
@@ -1525,11 +1620,6 @@ async function main() {
     console.warn(`fixture inventory not written: ${e.message}`);
   }
 
-  if (priorTranscoding && priorTranscoding !== "linkOrFile") {
-    await applyServerTranscoding(env, target, probe, priorTranscoding).catch(() => {});
-    console.log(`Server transcoding restored: ${priorTranscoding}`);
-  }
-  listener.close();
   if (failed.length) process.exit(1);
 }
 

@@ -52,6 +52,7 @@
     "test:playback": "node scripts/playback-regression.mjs",
     "test:playback:preflight": "node scripts/playback-regression.mjs --preflight",
     "test:playback:manifest": "node scripts/playback-regression.mjs --verify-manifest",
+    "live:channels": "node scripts/playback-live-channels.mjs",
     "bench:transcode": "node scripts/transcode-bench.mjs",
     "report:playback": "node scripts/playback-report.mjs",
     "make:test-media": "node scripts/make-test-media.mjs",
