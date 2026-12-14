@@ -953,8 +953,8 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
 
   const castRow = (
     <ScrollView horizontal={!IS_TV} scrollEnabled={!IS_TV} showsHorizontalScrollIndicator={false} contentContainerStyle={styles.castRow}>
-      {people.map((person) => (
-        <View key={person.Id} style={styles.castEntry}>
+      {people.map((person, index) => (
+        <View key={`${person.Id}-${index}`} style={styles.castEntry}>
           {person.PrimaryImageTag ? (
             <Image source={{ uri: getPersonImageUrl(person.Id) }} style={styles.castPhoto} contentFit="cover" transition={200} accessible accessibilityLabel={cleanLabel(person.Name)} />
           ) : (
