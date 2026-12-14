@@ -36,6 +36,7 @@ All notable changes to Tomo TV are documented here.
 - Downloads show watched progress and are marked watched at the end. A folder's row counts its watched items
 - A loose download queues itself and every row below it
 - Appearance and Playback settings when signed out
+- Settings: a Live TV row under Playback opens Channel Settings, when signed in
 - Finder file sharing on iPhone and iPad
 - Russian, the fourth translation after German, French and Spanish. The app follows the device language or a pick in Settings
 
