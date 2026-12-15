@@ -21,7 +21,7 @@ jest.mock("@/components/glass-icon-button", () => ({ GlassIconButton: () => null
 jest.mock("@/components/close-overlay-button", () => ({ CloseOverlayButton: () => null }));
 
 const props = {
-  channel: { Id: "1", Name: "News" },
+  channel: { Id: "1", Name: "News", Type: "TvChannel", Path: "" },
   metrics: { rowHeight: 120, channelColumnWidth: 200 },
   columnWidth: { get: () => 200 },
   cardScale: { get: () => 1 },
@@ -29,10 +29,16 @@ const props = {
   compact: false,
   bare: false,
   resizing: false,
+  opening: false,
   playing: false,
   playsRecording: false,
   nowMs: 0,
-} as React.ComponentProps<typeof GuidePinnedBand>;
+  onOpen: jest.fn(),
+  onClose: jest.fn(),
+  onRecordStart: jest.fn(),
+  onRecordSettled: jest.fn(),
+  onHeight: jest.fn(),
+} as unknown as React.ComponentProps<typeof GuidePinnedBand>;
 
 it("keeps the loading picture above the guide divider on an opaque near-black background", () => {
   let tree!: TestRenderer.ReactTestRenderer;

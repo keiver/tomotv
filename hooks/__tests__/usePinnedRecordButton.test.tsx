@@ -9,7 +9,7 @@ jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));
 it("keeps the pinned stop button icon-only with an accessible name even on wider screens", () => {
   let result!: ReturnType<typeof usePinnedRecordButton>;
   function Harness() {
-    result = usePinnedRecordButton({ channel: { Id: "1", Name: "News" }, nowMs: 0, playsRecording: false, onRecordStart: jest.fn(), onRecordSettled: jest.fn() });
+    result = usePinnedRecordButton({ channel: { Id: "1", Name: "News", Type: "TvChannel", Path: "" }, nowMs: 0, playsRecording: false, onRecordStart: jest.fn(), onRecordSettled: jest.fn() });
     return null;
   }
   let tree!: TestRenderer.ReactTestRenderer;
