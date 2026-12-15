@@ -135,6 +135,7 @@ npm run logs              # Stream native NSLog/os_log from the booted simulator
 npx jest <path>           # The touched Jest tests: the only Jest run while working
 swift test --package-path packages/tomo-engine --filter <TestClass>   # The touched Swift tests (or --package-path native/ios)
 npm run lint              # ESLint and Prettier checks
+npm run test:local        # Local run of the Test PR workflow's checks (no Swift engine tests)
 npm run test:release      # Project and release script tests
 npm run test:engine       # Every Swift test in both packages (about 10 minutes): release-final only, never during work or as a review step
 npm run probe:codecs      # What the FFmpeg build registers
