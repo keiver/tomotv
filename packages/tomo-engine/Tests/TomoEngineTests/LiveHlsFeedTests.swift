@@ -65,9 +65,10 @@ final class LiveHlsFeedTests: XCTestCase {
 
         XCTAssertTrue(feed.discontinuityStartsMicros().contains(2_000_000)) // the discontinuity's output start
 
-        // The live edge's offset, which the subtitle follower adds to a provider-clock cue: disc 1's
-        // delta (2 s of wall clock, less its reset to 3000 ticks), not disc 0's.
-        XCTAssertEqual(feed.videoReStampOffset(), 177_000)
+        // Both files have been fetched, but the first keyframe still needs disc 0's offset.
+        XCTAssertEqual(feed.videoReStampOffset(atMicros: 0), -90_000)
+        XCTAssertEqual(feed.videoReStampOffset(atMicros: 1_999_999), -90_000)
+        XCTAssertEqual(feed.videoReStampOffset(atMicros: 2_000_000), 177_000)
     }
 
     /// The audio playlist is numbered one ahead of the video, each dates only its first segment, and both are
@@ -199,7 +200,8 @@ final class LiveHlsFeedTests: XCTestCase {
             let adStart: Int64 = dated ? 1_260_000 : 1_083_600
             XCTAssertEqual(try firstPts(2), adStart, "dated \(dated)")
             XCTAssertEqual(feed.discontinuityStartsMicros(), [adStart * 1_000_000 / 90_000], "dated \(dated)")
-            XCTAssertEqual(feed.videoReStampOffset(), adStart - 3_000, "dated \(dated)")
+            XCTAssertNil(feed.videoReStampOffset(atMicros: 12_000_000))
+            XCTAssertEqual(feed.videoReStampOffset(atMicros: adStart * 1_000_000 / 90_000), adStart - 3_000, "dated \(dated)")
         }
     }
 

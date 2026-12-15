@@ -84,12 +84,6 @@ final class LiveHlsFeed {
         return reStamp[Self.videoId] == true
     }
 
-    func videoKeepsProviderClock() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        return carried[Self.videoId] != nil
-    }
-
     /// The media playlist for a rendition. When it carries a discontinuity the feed owns the chain:
     /// its segments are renamed to `<id>-<mediaSequence>.ts` and its keys and discontinuities are
     /// stripped (the feed decrypts and re-stamps). Otherwise the origin's playlist is served through
@@ -240,11 +234,14 @@ final class LiveHlsFeed {
         return result
     }
 
-    /// The offset the video rendition's live edge is re-stamped by, nil when the feed serves through.
-    /// A provider-clock timestamp plus this lands on the output timeline FFmpeg demuxes.
-    func videoReStampOffset() -> Int64? {
-        guard isRestamping() else { return nil }
-        return continuity.currentOffset(Self.videoId)
+    /// FFmpeg can prefetch across a splice. Use the same boundary as the
+    /// generation roll, even if the next discontinuity has already been fetched.
+    func videoReStampOffset(atMicros keyframe: Int64) -> Int64? {
+        lock.lock()
+        let disc = discontinuityStarts.filter { $0.value * 1_000_000 / 90_000 <= keyframe }.keys.max()
+        lock.unlock()
+        guard let disc else { return nil }
+        return continuity.offset(Self.videoId, discontinuity: disc)
     }
 
     /// The output times (microseconds) where a video discontinuity begins, sorted. The read loop

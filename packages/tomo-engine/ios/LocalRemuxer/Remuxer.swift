@@ -360,10 +360,12 @@ final class RemuxSession {
         liveProgramDates[segment] = origin.addingTimeInterval(seconds)
         liveDates[segment] = now
         liveSegmentStarts[segment] = seconds
+        // Drain before a completed segment becomes visible to the subtitle route.
+        if !pendingLiveCues.isEmpty { placePendingLiveCuesLocked(through: seconds, now: now) }
     }
 
-    /// Live subtitle follower's source anchor: the negated video re-stamp offset when the feed
-    /// re-stamps, nil to use sessionAnchorSeconds. Its cues are read in the provider's clock.
+    /// Provider time at output zero for live subtitles. The generation anchor less the video
+    /// re-stamp offset, or nil to use sessionAnchorSeconds when the feed passes timestamps through.
     var liveSourceAnchorSeconds: Double?
     /// Live: the engine's own HLS client, set for a channel served from a master playlist. It parses
     /// and re-stamps a rendition that carries a discontinuity, and serves the rest through.
@@ -372,8 +374,12 @@ final class RemuxSession {
     var liveSubtitleRenditions: [String] = []
     /// Live text subtitle track -> the playlist URI of its rendition.
     var liveSubtitleURIs: [Int: String] = [:]
-    /// Live text subtitle track -> when its last completed read of the rendition playlist began.
+    /// Live text subtitle track -> when the last complete poll with new VTT data began.
     var liveSubtitlePolledAt: [Int32: Date] = [:]
+    /// Provider-clock cues awaiting the video cut that establishes their output window.
+    var pendingLiveCues: [Int32: [TextSubtitleCue: Date]] = [:]
+    /// First unanswered caption request since the last complete poll, shared by a track's segments.
+    var liveSubtitlePendingSince: [Int32: Date] = [:]
     /// Segment index -> generation that opened there. Every entry after segment 0 is a splice.
     var liveGenerationStarts: [Int: Int] = [0: 0]
     /// Splices whose bookkeeping the prune dropped; DISCONTINUITY-SEQUENCE counts them still.

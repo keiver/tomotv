@@ -3663,10 +3663,11 @@ extension RemuxSession {
                     sessionAnchorUs = sessionAnchorUs ?? anchor
                     timelineAnchorUs = anchor
                     stateLock.lock()
-                    sessionAnchorSeconds = Double(anchor) / Double(SWIFT_AV_TIME_BASE)
-                    // Provider time at output 0: the feed's time there (the anchor, when it kept the provider's clock) less its offset.
-                    let feedZero = liveHlsFeed?.videoKeepsProviderClock() == true ? Double(anchor) / Double(SWIFT_AV_TIME_BASE) : 0
-                    liveSourceAnchorSeconds = liveHlsFeed?.videoReStampOffset().map { feedZero - Double($0) / 90_000 }
+                    // Video output = provider PTS + feed offset - generation anchor. Even a feed
+                    // starting at zero can shift when a splice resumes at the previous video end.
+                    let feedZero = Double(anchor) / Double(SWIFT_AV_TIME_BASE)
+                    sessionAnchorSeconds = feedZero
+                    liveSourceAnchorSeconds = liveHlsFeed?.videoReStampOffset(atMicros: keyframeUs).map { feedZero - Double($0) / 90_000 }
                     liveGenerationStarts[currentSegment] = generation
                     let openSeconds = Double(keyframeUs - anchor) / Double(SWIFT_AV_TIME_BASE)
                     recordLiveStartLocked(currentSegment, seconds: openSeconds)

@@ -422,9 +422,7 @@ final class LiveSubtitleTests: XCTestCase {
         XCTAssertEqual(cueTexts(session, segment: 5), ["restarted"])
     }
 
-    /// When the feed re-stamps, the follower's cues are in the provider's clock; the video re-stamp
-    /// offset, held as the source anchor, lands them in the output window, which the re-stamped anchor
-    /// (near zero) would prune far past.
+    /// Provider-clock cues need the source anchor to land inside the output window.
     func testAReStampedChannelPlacesProviderClockCuesWithTheSourceAnchor() throws {
         let cue = TextSubtitleCue(start: 213.5, end: 214.5, text: "restamped")
         let pruned = try placedSession() // anchor 100, no source anchor: the cue sits 113.5 s past output 0
@@ -432,10 +430,70 @@ final class LiveSubtitleTests: XCTestCase {
 
         let placed = try placedSession()
         placed.stateLock.lock()
-        placed.liveSourceAnchorSeconds = 211 // provider source time at output 0 (= -videoReStampOffset/90000)
+        placed.liveSourceAnchorSeconds = 211 // provider time at output zero
         placed.stateLock.unlock()
         XCTAssertEqual(placed.placeLiveCues([cue], streamIndex: 10_000), [], "the source anchor lands the cue in the window")
         XCTAssertEqual(cueTexts(placed, segment: 1), ["restamped"]) // output 2.5 s
+    }
+
+    /// The ad runs for six seconds, but the program date advances by only five. Publish the
+    /// return after the ad is read so the muxer has to carry the actual video end across the splice.
+    func testLiveCueFollowsWrittenVideoAcrossOverlappingProgramDates() throws {
+        for tool in [hostFfmpeg, hostFfprobe] where !FileManager.default.isExecutableFile(atPath: tool) {
+            throw XCTSkip("missing \(tool)")
+        }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("live-cue-splice-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ name: String, _ body: String) throws {
+            try body.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        for (name, offset) in [("ad", 1), ("show", 100)] {
+            let encoder = Process()
+            encoder.executableURL = URL(fileURLWithPath: hostFfmpeg)
+            encoder.arguments = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25", "-t", "6",
+                                 "-c:v", "libx264", "-g", "50", "-sc_threshold", "0", "-output_ts_offset", "\(offset)",
+                                 "-f", "hls", "-hls_time", "2", root.appendingPathComponent("\(name).m3u8").path]
+            try encoder.run()
+            encoder.waitUntilExit()
+            XCTAssertEqual(encoder.terminationStatus, 0)
+        }
+        try write("master.m3u8", """
+        #EXTM3U
+        #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",URI="subs.m3u8"
+        #EXT-X-STREAM-INF:BANDWIDTH=900000,SUBTITLES="subs"
+        video.m3u8
+
+        """)
+        let header = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-DISCONTINUITY-SEQUENCE:7\n"
+        let ad = header + "#EXT-X-PROGRAM-DATE-TIME:2026-12-15T14:23:00.000Z\n"
+            + (0..<3).map { "#EXTINF:2,\nad\($0).ts\n" }.joined()
+        try write("video.m3u8", ad)
+        // Tie the cue to the first video packet of the second program segment, independently
+        // of the feed's offset and the session's timeline calculations.
+        let source = try Data(contentsOf: root.appendingPathComponent("show1.ts"))
+        let pts = try XCTUnwrap(TsTimestampShift.observe(Array(source)).firstPts)
+        try write("cue.vtt", "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:\(pts),LOCAL:00:00:00.000\n\n00:00:00.000 --> 00:00:01.000\nline 1\n")
+        try write("subs.m3u8", header + "#EXTINF:2,\ncue.vtt\n")
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        let run = try EngineRun(inputUrl: "\(origin.base)/master.m3u8")
+        defer { run.stop() }
+        let deadline = Date().addingTimeInterval(15)
+        while Date() < deadline, run.lastSegment < 1, run.snapshot.failure == nil { Thread.sleep(forTimeInterval: 0.1) }
+        XCTAssertGreaterThanOrEqual(run.lastSegment, 1)
+        try write("video.m3u8", ad + "#EXT-X-DISCONTINUITY\n#EXT-X-PROGRAM-DATE-TIME:2026-12-15T14:23:05.000Z\n"
+            + (0..<3).map { "#EXTINF:2,\nshow\($0).ts\n" }.joined())
+
+        let cue = try XCTUnwrap(waitForCues(run, count: 1)[1])
+        let entries = playlistEntries(run.session.mediaPlaylist())
+        let splice = try XCTUnwrap(entries.firstIndex { $0.closedBySplice })
+        let entry = try XCTUnwrap(entries.dropFirst(splice + 2).first)
+        let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("localremux").appendingPathComponent(run.session.token)
+        let probe = try probeRendition(dir: dir, map: entry.map, segment: entry.name, stream: "v:0", entries: "stream=start_time")
+        let video = try XCTUnwrap(probe.fields.first.flatMap(Double.init), probe.context)
+        XCTAssertEqual(cue, video, accuracy: 0.001, probe.context)
     }
 
     /// A cut that carried a hole of a second or more leaves the splice limit where it was.

@@ -1260,21 +1260,49 @@ extension RemuxSession {
         return out
     }
 
-    /// Never hold a loopback request open for an upstream poll. A silent window needs a
-    /// successful poll after the cut, but cues already placed on the timeline are available now.
+    /// AVPlayer retries a pending VTT at about 1 s and 3 s, then backs off and can fail the
+    /// entire item. Allow a short retry window per outage while the follower keeps polling.
+    static let liveCaptionRetrySeconds: TimeInterval = 3
+
     func liveSubtitleBody(streamIndex: Int, segment: Int) -> String? {
+        let index = Int32(streamIndex)
         stateLock.lock()
-        let decoder = textSubtitles[Int32(streamIndex)]
-        let start = liveSegmentStarts[segment]
-        let duration = liveDurations[segment]
-        let cutAt = liveDates[segment + 1]
-        let polledAt = liveSubtitlePolledAt[Int32(streamIndex)]
-        stateLock.unlock()
-        guard let decoder, let start, let duration else { return nil }
-        let cues = decoder.cues(from: start, to: start + duration)
-        if cues.isEmpty {
-            guard let cutAt, let polledAt, polledAt >= cutAt else { return nil }
+        guard let decoder = textSubtitles[index], let start = liveSegmentStarts[segment],
+              let duration = liveDurations[segment] else {
+            stateLock.unlock()
+            return nil
         }
+        // Compare at the precision we actually write. MLB splits a line at .201
+        // while the video cuts at .200533. Its old half ends exactly at the
+        // displayed boundary and cannot make the next VTT ready.
+        let end = start + duration
+        let startMS = (start * 1000).rounded()
+        let endMS = (end * 1000).rounded()
+        let cues = decoder.cues(from: start, to: end).filter {
+            ($0.end * 1000).rounded() > startMS && ($0.start * 1000).rounded() < endMS
+        }
+        // Preserve genuine carryover, but wait for this window's own captions.
+        // Take the cue snapshot and poll status under the same lock as placement.
+        let fresh = cues.contains { ($0.start * 1000).rounded() >= startMS }
+        let confirmed = liveDates[segment + 1].map { (liveSubtitlePolledAt[index] ?? .distantPast) >= $0 } ?? false
+        if !fresh && !confirmed {
+            guard liveDates[segment + 1] != nil else {
+                stateLock.unlock()
+                return nil
+            }
+            let now = Date()
+            let since = liveSubtitlePendingSince[index] ?? now
+            liveSubtitlePendingSince[index] = since
+            stateLock.unlock()
+            if now.timeIntervalSince(since) < Self.liveCaptionRetrySeconds { return nil }
+        } else {
+            stateLock.unlock()
+        }
+        #if DEBUG
+        NSLog("[LocalRemuxer] live VTT %d-%d %.3f..%.3f cues=%d fresh=%d confirmed=%d",
+              streamIndex, segment, start, end, cues.count, fresh ? 1 : 0, confirmed ? 1 : 0)
+        #endif
+        if cues.isEmpty { return emptySubtitleBody() }
         var out = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n"
         for cue in cues {
             out += "\n" + webVTTTimestamp(cue.start) + " --> " + webVTTTimestamp(cue.end) + "\n"

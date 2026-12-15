@@ -128,15 +128,21 @@ extension RemuxSession {
             let streamIndex = Int32(track.index)
             DispatchQueue.global(qos: .utility).async { [weak self] in
                 var read = Set<URL>()
-                var waiting: [(cue: TextSubtitleCue, since: Date)] = []
                 while let self, !self.isCancelled, !self.hasFailed {
+                    // The follower starts before the first keyframe. Do not lose a full
+                    // playlist poll interval while the video clock is still opening.
+                    guard self.liveAnchorSeconds() != nil else {
+                        usleep(50_000)
+                        continue
+                    }
                     var wait = 2.0
                     let began = Date()
                     var complete = false
+                    var fetched = false
                     self.stateLock.lock()
                     let uri = self.liveSubtitleURIs[track.index]
                     self.stateLock.unlock()
-                    if let uri, let playlistURL = URL(string: uri), self.liveAnchorSeconds() != nil,
+                    if let uri, let playlistURL = URL(string: uri),
                        case .status(200..<300, let landed, let body) = EndpointProbe.request(playlistURL, headers: headers, keepBody: true, timeout: 5),
                        let playlist = body.flatMap({ String(data: $0, encoding: .utf8) }),
                        playlist.prefix(while: { !$0.isNewline }) == "#EXTM3U" {
@@ -154,16 +160,18 @@ extension RemuxSession {
                                 continue
                             }
                             read.insert(url)
-                            waiting += self.liveSourceCues(text).map { ($0, Date()) }
+                            fetched = true
+                            // Serve the opening cues without waiting for every later VTT download.
+                            self.placeLiveCues(self.liveSourceCues(text), streamIndex: streamIndex)
                         }
                         read.formIntersection(segments)
                     }
-                    let unplaced = Set(self.placeLiveCues(waiting.map(\.cue), streamIndex: streamIndex))
-                    waiting = waiting.filter { unplaced.contains($0.cue) && Date().timeIntervalSince($0.since) < 60 }
                     self.stateLock.lock()
-                    // Only a complete read of the current rendition can confirm a silent window.
-                    if complete, self.liveSubtitleURIs[track.index] == uri {
+                    // An unchanged playlist fetched after a cut says nothing about
+                    // captions for that cut. It must not reset the retry budget either.
+                    if fetched, complete, self.liveSubtitleURIs[track.index] == uri {
                         self.liveSubtitlePolledAt[streamIndex] = began
+                        self.liveSubtitlePendingSince[streamIndex] = nil
                     }
                     self.stateLock.unlock()
                     let until = Date().addingTimeInterval(wait)
@@ -196,21 +204,38 @@ extension RemuxSession {
         return cues.map { TextSubtitleCue(start: $0.start + map, end: $0.end + map, text: $0.text) }
     }
 
-    /// Stores the source-time cues the current generation has read up to, on the output timeline; returns the rest.
+    /// A VTT can arrive before or after its video cut. Serialize both paths with the
+    /// generation anchor so the first response includes all cues already fetched for it.
+    @discardableResult
     func placeLiveCues(_ cues: [TextSubtitleCue], streamIndex: Int32) -> [TextSubtitleCue] {
+        guard !cues.isEmpty else { return [] }
         stateLock.lock()
-        let decoder = textSubtitles[streamIndex]
-        let anchor = liveSourceAnchorSeconds ?? sessionAnchorSeconds
-        let opened = liveGenerationStarts.keys.max().flatMap { liveSegmentStarts[$0] } ?? liveSegmentStarts.values.min()
-        let newest = liveSegmentStarts.values.max()
-        stateLock.unlock()
-        guard let decoder, let anchor, let opened, let newest else { return cues }
-        let reach = newest + 2 * config.liveSegmentSeconds
-        return cues.filter { cue in
-            let start = cue.start - anchor
-            guard start >= opened - 1, start <= reach else { return true }
-            decoder.add(TextSubtitleCue(start: start, end: cue.end - anchor, text: cue.text))
-            return false
+        defer { stateLock.unlock() }
+        let now = Date()
+        for cue in cues { pendingLiveCues[streamIndex, default: [:]][cue] = now }
+        if let last = liveSegmentStarts.keys.max(), let start = liveSegmentStarts[last] {
+            placePendingLiveCuesLocked(through: start + (liveDurations[last] ?? 0), now: now)
+        }
+        return cues.filter { pendingLiveCues[streamIndex]?[$0] != nil }
+    }
+
+    /// The real cut can be several seconds beyond the configured target on a copied stream.
+    /// Keep future cues in provider time until their generation and its actual cut are known.
+    func placePendingLiveCuesLocked(through end: Double, now: Date) {
+        guard let anchor = liveSourceAnchorSeconds ?? sessionAnchorSeconds,
+              let opened = liveGenerationStarts.keys.max().flatMap({ liveSegmentStarts[$0] }) ?? liveSegmentStarts.values.min(),
+              end > opened else { return }
+        for (index, pending) in pendingLiveCues {
+            guard let decoder = textSubtitles[index] else { continue }
+            let remaining = pending.filter { cue, since in
+                let start = cue.start - anchor
+                let finish = cue.end - anchor
+                guard start < end, finish > opened else { return now.timeIntervalSince(since) < 60 }
+                // A phrase already in progress at tune-in belongs to the visible window.
+                decoder.add(TextSubtitleCue(start: max(start, opened), end: finish, text: cue.text))
+                return false
+            }
+            pendingLiveCues[index] = remaining.isEmpty ? nil : remaining
         }
     }
 

@@ -1649,6 +1649,73 @@ describe("useVideoPlayback (mounted)", () => {
         }
       });
 
+      it("keeps playing through three slightly late five-second MLB segments", async () => {
+        jest.useFakeTimers();
+        try {
+          const { ref, renderer } = await playToStable();
+          await act(async () => {
+            jest.advanceTimersByTime(60_000);
+            [5.3, 5.19, 5.39].forEach((produceSeconds, i) => {
+              throughputListener!({ ...starving, segment: 20 + i, segmentSeconds: 5, produceSeconds, readSeconds: produceSeconds - 0.01, cushion: 1 });
+            });
+          });
+          expect(ref.current!.get().state.type).toBe("PLAYING");
+          expect(mockProbeEmit).not.toHaveBeenCalledWith("rebuffer", expect.anything());
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("autoplays the deeper session and ignores the automatic subtitle deselection during replacement", async () => {
+        jest.useFakeTimers();
+        const { saveSubtitlePreference } = jest.requireMock("@/services/subtitlePreference");
+        (getSubtitlePreferenceSync as jest.Mock).mockReturnValue({ kind: "language", tag: "en" });
+        (selectedTextTrackFor as jest.Mock).mockImplementation(jest.requireActual("@/services/subtitlePreference").selectedTextTrackFor);
+        try {
+          const { ref, renderer } = await playToStable();
+          const current = () => ref.current!.get();
+          const report = (selected: boolean) => current().videoCallbacks.onTextTracks({ textTracks: [{ index: 0, language: "en", selected }] } as never);
+          await act(async () => report(true));
+          expect(current().selectedTextTrack).toMatchObject({ type: "language", value: "en" });
+          mockStartLocalRemux.mockResolvedValue("http://127.0.0.1:9999/s/new/master.m3u8");
+          await act(async () => {
+            jest.advanceTimersByTime(60_000);
+          });
+          await feed();
+          for (let i = 0; i < 5; i++)
+            await act(async () => {
+              jest.advanceTimersByTime(20);
+            });
+          expect(current().sourceUri).toContain("/new/");
+          expect(current().state.type).toBe("INITIALIZING_PLAYER");
+          (observedFromReport as jest.Mock).mockReturnValue({ kind: "off" });
+          await act(async () => {
+            report(false);
+            jest.advanceTimersByTime(SUBTITLE_CAPTURE_SETTLE_MS + 1);
+          });
+          expect(saveSubtitlePreference).not.toHaveBeenCalled();
+          await act(async () => {
+            current().videoCallbacks.onLoad({ duration: 10 } as never);
+            jest.advanceTimersByTime(101);
+          });
+          expect(current().paused).toBe(false);
+          await act(async () => {
+            current().videoCallbacks.onProgress({ currentTime: 1 } as never);
+            current().videoCallbacks.onProgress({ currentTime: 2 } as never);
+            jest.advanceTimersByTime(501);
+          });
+          expect(current().state.type).toBe("PLAYING");
+          expect(current().selectedTextTrack).toMatchObject({ type: "language", value: "en" });
+          await act(async () => renderer.unmount());
+        } finally {
+          (getSubtitlePreferenceSync as jest.Mock).mockReturnValue({ kind: "system" });
+          (selectedTextTrackFor as jest.Mock).mockReturnValue({ type: "system" });
+          jest.useRealTimers();
+        }
+      });
+
       it("steps the start buffer up once the feed under-delivers after the first minute", async () => {
         jest.useFakeTimers();
         try {
@@ -2150,6 +2217,29 @@ describe("useVideoPlayback (mounted)", () => {
       expect(mockStartLocalRemux).not.toHaveBeenCalled();
       expect(ref.current!.get().state).toMatchObject({ type: "ERROR", canRetryWithTranscode: false });
       expect(mockProbeEmit).not.toHaveBeenCalledWith("fallback", expect.anything());
+    });
+
+    it("retries a live item that has enough buffered media but still hasn't loaded after ten seconds", async () => {
+      jest.useFakeTimers();
+      try {
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        await act(async () => {
+          jest.advanceTimersByTime(20);
+        });
+        expect(ref.current!.get().state.type).toBe("INITIALIZING_PLAYER");
+        (engineProgress as jest.Mock).mockResolvedValueOnce({ alive: true, bufferedSeconds: 30 });
+        await act(async () => {
+          jest.advanceTimersByTime(10_000);
+        });
+        await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(ref.current!.get().state.type).toBe("ERROR");
+        expect(mockStopLocalRemux).toHaveBeenCalledWith("abc");
+        await act(async () => renderer.unmount());
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("treats a stream the player has not opened in 45s as dropped", async () => {

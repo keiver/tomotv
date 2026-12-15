@@ -4,6 +4,139 @@ import XCTest
 @testable import TomoEngine
 
 final class LiveSubtitleRecoveryTests: XCTestCase {
+    /// A copied five-second segment can be much longer than the one-second live target.
+    /// The follower reads both phrases before the next keyframe closes the video segment.
+    func testFirstVttResponseIncludesEveryFetchedPhraseAtTheVideoCut() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nsub.vtt\n"
+            .write(to: root.appendingPathComponent("sub.m3u8"), atomically: true, encoding: .utf8)
+        let text = """
+        WEBVTT
+
+        00:01:38.000 --> 00:01:40.250
+        Already speaking
+
+        00:01:40.500 --> 00:01:41.700
+        First phrase
+
+        00:01:43.400 --> 00:01:45.400
+        Second phrase
+
+        """
+        try text.write(to: root.appendingPathComponent("sub.vtt"), atomically: true, encoding: .utf8)
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        let sub = RemuxSubtitle(index: 10000, name: "English", language: "en", vttUrl: "", localVtt: "",
+                                isDefault: true, isForced: false, isImage: false, isEngineText: true)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, subtitles: [sub], isLive: true, liveSegmentSeconds: 1))
+        defer { session.stop() }
+        session.liveSubtitleURIs[sub.index] = origin.base + "/sub.m3u8"
+        session.textSubtitles[10000] = TextSubtitleDecoder(liveStreamIndex: 10000)
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        session.sessionAnchorSeconds = 100
+        session.recordLiveStartLocked(0, seconds: 0)
+        session.followLiveSubtitles([sub], headers: [:])
+        XCTAssertTrue(spinMainRunLoop(seconds: 2) {
+            session.stateLock.lock()
+            defer { session.stateLock.unlock() }
+            return session.liveSubtitlePolledAt[10000] != nil
+        })
+        func publish(_ n: Int) {
+            session.stateLock.lock()
+            defer { session.stateLock.unlock() }
+            session.liveDurations[n] = 5
+            session.recordLiveStartLocked(n + 1, seconds: Double(5 * (n + 1)))
+            video.completed.insert(n)
+        }
+        func body(_ segment: Int) -> String {
+            guard case .data(let data, _) = session.route("sub10000-\(segment).vtt") else {
+                XCTFail("missing segment \(segment)")
+                return ""
+            }
+            return String(decoding: data, as: UTF8.self)
+        }
+        publish(0)
+        let first = body(0)
+        XCTAssertTrue(first.contains("First phrase"), first)
+        XCTAssertTrue(first.contains("Second phrase"), first)
+        XCTAssertTrue(first.contains("Already speaking"), first)
+        publish(1)
+        // The second poll still lists only the first file. Wait for the next request
+        // to know the follower has processed that unchanged playlist.
+        XCTAssertTrue(spinMainRunLoop(seconds: 7) {
+            origin.requests.filter { $0.path == "/sub.m3u8" }.count >= 3
+        })
+        guard case .temporarilyUnavailable = session.route("sub10000-1.vtt") else {
+            return XCTFail("An unchanged playlist confirmed a window it never listed")
+        }
+        try "WEBVTT\n\n00:01:45.400 --> 00:01:47.000\nThird phrase\n"
+            .write(to: root.appendingPathComponent("next.vtt"), atomically: true, encoding: .utf8)
+        try "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nsub.vtt\n#EXTINF:5,\nnext.vtt\n"
+            .write(to: root.appendingPathComponent("sub.m3u8"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(spinMainRunLoop(seconds: 4) {
+            session.liveSubtitleBody(streamIndex: 10000, segment: 1)?.contains("Third phrase") == true
+        })
+        let second = body(1)
+        XCTAssertTrue(second.contains("Second phrase"))
+        XCTAssertTrue(second.contains("Third phrase"))
+        XCTAssertEqual(origin.requests.filter { $0.path == "/sub.vtt" }.count, 1)
+    }
+
+    func testRoundedPlutoBoundaryCannotPublishThePreviousLineAsTheNextSegment() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        session.textSubtitles[10000] = TextSubtitleDecoder(liveStreamIndex: 10000)
+        // MLB video cuts at 49882.200533 s. The two VTT files split the same line at 49882.201 s.
+        session.sessionAnchorSeconds = 49867.200533
+        session.recordLiveStartLocked(0, seconds: 0)
+        session.recordLiveStartLocked(3, seconds: 15)
+        session.liveDurations[3] = 5
+        session.placeLiveCues([TextSubtitleCue(start: 49880.168, end: 49882.201, text: "Split line")], streamIndex: 10000)
+        session.recordLiveStartLocked(4, seconds: 20)
+        XCTAssertNil(session.liveSubtitleBody(streamIndex: 10000, segment: 3))
+        session.placeLiveCues([
+            TextSubtitleCue(start: 49882.201, end: 49882.604, text: "Split line"),
+            TextSubtitleCue(start: 49882.604, end: 49884.372, text: "New words"),
+            TextSubtitleCue(start: 49884.372, end: 49886.875, text: "More words"),
+            TextSubtitleCue(start: 49886.875, end: 49887.201, text: "Last line")
+        ], streamIndex: 10000)
+        let body = try XCTUnwrap(session.liveSubtitleBody(streamIndex: 10000, segment: 3))
+        XCTAssertEqual(body.components(separatedBy: "-->").count - 1, 4, body)
+        XCTAssertTrue(body.contains("New words") && body.contains("More words") && body.contains("Last line"))
+    }
+
+    func testFirstSubtitlePollStartsAsSoonAsTheVideoClockOpens() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXTINF:5,\nsub.vtt\n"
+            .write(to: root.appendingPathComponent("sub.m3u8"), atomically: true, encoding: .utf8)
+        try "WEBVTT\n\n00:00:00.100 --> 00:00:01.500\nOpening\n"
+            .write(to: root.appendingPathComponent("sub.vtt"), atomically: true, encoding: .utf8)
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        let sub = RemuxSubtitle(index: 10000, name: "English", language: "en", vttUrl: "", localVtt: "",
+                                isDefault: true, isForced: false, isImage: false, isEngineText: true)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, audioTracks: [], subtitles: [sub], isLive: true))
+        defer { session.stop() }
+        session.liveSubtitleURIs[sub.index] = origin.base + "/sub.m3u8"
+        session.textSubtitles[10000] = TextSubtitleDecoder(liveStreamIndex: 10000)
+        session.followLiveSubtitles([sub], headers: [:])
+        Thread.sleep(forTimeInterval: 0.2)
+        XCTAssertTrue(origin.requests.isEmpty)
+        session.stateLock.lock()
+        session.sessionAnchorSeconds = 0
+        session.liveSegmentStarts = [0: 0, 1: 5]
+        session.liveDurations = [0: 5]
+        session.stateLock.unlock()
+        XCTAssertTrue(spinMainRunLoop(seconds: 1) {
+            session.liveSubtitleBody(streamIndex: sub.index, segment: 0)?.contains("Opening") == true
+        })
+    }
+
     func testLiveSubtitleRequestReturnsPromptlyAndRetriesFailedReadsBeforeReportingSilence() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -36,6 +169,14 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
             guard case .temporarilyUnavailable = response else { return XCTFail("unread captions reported as silence") }
         }
         assertPending()
+        // After the retry budget, every segment of the same outage can answer without
+        // blocking playback. The follower can still recover the first cue.
+        session.liveSubtitlePendingSince[10000] = Date().addingTimeInterval(-RemuxSession.liveCaptionRetrySeconds - 1)
+        for path in [uri, "sub10000-1.vtt"] {
+            guard case .data(let data, _) = session.route(path) else { return XCTFail("outage blocked playback") }
+            XCTAssertEqual(String(decoding: data, as: UTF8.self), session.emptySubtitleBody())
+        }
+        session.liveSubtitlePendingSince.removeAll()
         session.followLiveSubtitles([sub], headers: [:])
         // The first request gets a 503, the second a malformed body. Neither confirms silence.
         for attempt in 2...3 {
