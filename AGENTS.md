@@ -10,6 +10,10 @@ Install dependencies with `npm install`. `npm run clear` prepares iOS, Mac and t
 
 ## Coding Style & Naming Conventions
 
+Choose the most robust solution across native and JavaScript code. Avoiding a native change or rebuild is never a reason to choose a less reliable fix. Keep review and readiness requests read-only. Explain proposed changes and wait for authorization before editing tested work.
+
+The user handles prebuild and Xcode builds. Leave those steps to them unless they explicitly request otherwise.
+
 The codebase is TypeScript-first with strict ESLint and Prettier configs: use 2-space indentation, semicolons, and single quotes inside TS/TSX. Components and hooks follow `PascalCase` filenames (`VideoShelf.tsx`, `usePlayback.ts`). Utilities and services use `camelCase`. Keep styles beside components, prefer `StyleSheet.create`, and avoid editing generated outputs inside `android/`, `ios/`, `macos/` or `tvos/` unless performing a native patch.
 
 ## Testing Guidelines
