@@ -496,7 +496,7 @@
   "connect.connectionFailed": "Falló la conexión",
   "connect.demoConnectionFailed": "Falló la conexión con la demostración",
   "connect.whoIsWatching": "¿Quién está viendo?",
-  "connect.demoPerson": "Demo",
+  "connect.demoPerson": "demo",
   "connect.add": "Añadir",
   "connect.account": "Cuenta",
   "connect.unableToConnect": "No se pudo conectar con el servidor.",

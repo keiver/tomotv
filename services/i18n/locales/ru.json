@@ -496,7 +496,7 @@
   "connect.connectionFailed": "Не удалось подключиться",
   "connect.demoConnectionFailed": "Не удалось подключиться к демо",
   "connect.whoIsWatching": "Кто смотрит?",
-  "connect.demoPerson": "Демо",
+  "connect.demoPerson": "demo",
   "connect.add": "Добавить",
   "connect.account": "Учётная запись",
   "connect.unableToConnect": "Не удалось подключиться к серверу.",

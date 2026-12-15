@@ -496,7 +496,7 @@
   "connect.connectionFailed": "Connection Failed",
   "connect.demoConnectionFailed": "Demo Connection Failed",
   "connect.whoIsWatching": "Who's watching?",
-  "connect.demoPerson": "Demo",
+  "connect.demoPerson": "demo",
   "connect.add": "Add",
   "connect.account": "Account",
   "connect.unableToConnect": "Unable to connect to server.",
