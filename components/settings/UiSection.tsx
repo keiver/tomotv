@@ -1,7 +1,6 @@
 import { ListRow } from "@/components/settings/ListRow";
 import { hasMoreBelow } from "@/components/settings/MoreBelowHint";
 import { settingsStyles } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { useLanguageChoice } from "@/hooks/useLocale";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { themeName } from "@/components/theme/theme-name";
@@ -91,11 +90,10 @@ export function UiSection({ signedIn }: UiSectionProps) {
               icon="image"
               title={t("settings.devicePosters")}
               subtitle={t("settings.devicePostersHint")}
-              trailingIcon={devicePosters ? tick : undefined}
+              switchedOn={devicePosters}
               onPress={toggleDevicePosters}
               onFocus={IS_TV ? pinListToBottom : undefined}
               onBlur={IS_TV ? leave : undefined}
-              accessibilityState={{ checked: devicePosters }}
               isLast
             />
           )}

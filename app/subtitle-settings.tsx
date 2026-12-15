@@ -3,7 +3,6 @@ import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { SectionListCard, type RowGroup, type RowPlace } from "@/components/settings/SectionListCard";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { SunkenTextInput } from "@/components/sunken-text-input";
 import { COLORS } from "@/constants/colors";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
@@ -120,7 +119,7 @@ export default function SubtitleSettingsScreen() {
           icon="search"
           title={t("subtitles.find")}
           subtitle={t("subtitles.findHint")}
-          trailingIcon={findSubtitles ? tick : undefined}
+          switchedOn={findSubtitles}
           onPress={toggleFind}
           onFocus={place.onFocus}
           onBlur={place.onBlur}
@@ -128,7 +127,6 @@ export default function SubtitleSettingsScreen() {
           isFirst={place.isFirst}
           isLast={place.isLast}
           moreBelow={place.moreBelow}
-          accessibilityState={{ checked: findSubtitles }}
         />
       );
     }
@@ -137,14 +135,13 @@ export default function SubtitleSettingsScreen() {
         <ListRow
           icon="cloud-upload-outline"
           title={t("subtitles.save")}
-          trailingIcon={saveSubtitles ? tick : undefined}
+          switchedOn={saveSubtitles}
           onPress={toggleSave}
           onFocus={place.onFocus}
           onBlur={place.onBlur}
           isFirst={place.isFirst}
           isLast={place.isLast}
           moreBelow={place.moreBelow}
-          accessibilityState={{ checked: saveSubtitles }}
         />
       );
     }

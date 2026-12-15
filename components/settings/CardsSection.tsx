@@ -3,7 +3,6 @@ import { LabeledGlyph } from "@/components/settings/LabeledGlyph";
 import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { settingsStyles } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { CARD_SIZES } from "@/constants/app";
 import { useCardZoom, useCardZoomCeiling } from "@/hooks/useCardZoom";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
@@ -44,9 +43,8 @@ export function CardsSection() {
             icon={BADGE_ROWS[kind].icon}
             title={t(BADGE_ROWS[kind].title)}
             subtitle={t(BADGE_ROWS[kind].hint)}
-            trailingIcon={cardBadges[kind] ? tick : undefined}
+            switchedOn={cardBadges[kind]}
             onPress={() => updateUiPreferences({ cardBadges: { ...cardBadges, [kind]: !cardBadges[kind] } })}
-            accessibilityState={{ checked: cardBadges[kind] }}
             isFirst={index === 0}
           />
         ))}

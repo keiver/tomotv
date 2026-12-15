@@ -3,7 +3,6 @@ import { FocusableButton } from "@/components/FocusableButton";
 import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { COLORS } from "@/constants/colors";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
 import { forgetGuide, guideSourceStatuses, preloadGuide, subscribeGuideSources } from "@/services/externalGuide";
@@ -163,10 +162,10 @@ export default function GuideSourceScreen() {
               isFirst
             />
             <ListRow
-              icon="checkmark-circle-outline"
+              icon="calendar-outline"
               title={t("liveTv.useGuide")}
               subtitle={file ? `${t("liveTv.guideUpdatedAt").replace("{when}", guideUpdatedAt(file.savedAt, openedAt, t))} · ${formatFileSize(file.bytes) || "0 KB"}` : undefined}
-              trailingIcon={enabled ? tick : undefined}
+              switchedOn={enabled}
               onPress={toggle}
               hasTVPreferredFocus
             />

@@ -1,7 +1,6 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { ListRow } from "@/components/settings/ListRow";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
 import { listenerAvailable, listenHintKey } from "@/services/lyrics/listener";
@@ -46,37 +45,19 @@ export default function LyricsSettingsScreen() {
             <Text style={settingsStyles.sectionHeaderText}>{t("detail.lyrics")}</Text>
           </View>
           <View style={settingsStyles.section}>
-            <ListRow
-              icon="musical-notes-outline"
-              title={t("settings.showLyrics")}
-              trailingIcon={showLyrics ? tick : undefined}
-              onPress={toggleShow}
-              hasTVPreferredFocus
-              isFirst
-              accessibilityState={{ checked: showLyrics }}
-            />
-            <ListRow
-              icon="search"
-              title={t("lyrics.find")}
-              subtitle={t("lyrics.findHint")}
-              trailingIcon={findLyrics ? tick : undefined}
-              onPress={toggleFind}
-              accessibilityState={{ checked: findLyrics }}
-            />
+            <ListRow icon="musical-notes-outline" title={t("settings.showLyrics")} switchedOn={showLyrics} onPress={toggleShow} hasTVPreferredFocus isFirst />
+            <ListRow icon="search" title={t("lyrics.find")} subtitle={t("lyrics.findHint")} switchedOn={findLyrics} onPress={toggleFind} />
             <ListRow
               icon="ear-outline"
               title={t("lyrics.listen")}
               subtitle={t(listenHintKey(canListen, IS_TV))}
-              trailingIcon={canListen && listenForLyrics ? tick : undefined}
+              switchedOn={canListen && listenForLyrics}
               onPress={toggleListen}
               disabled={!canListen}
               isLast={!canSave}
-              accessibilityState={{ checked: canListen && listenForLyrics, disabled: !canListen }}
             />
 
-            {canSave && (
-              <ListRow icon="cloud-upload-outline" title={t("lyrics.save")} trailingIcon={saveLyrics ? tick : undefined} onPress={toggleSave} isLast accessibilityState={{ checked: saveLyrics }} />
-            )}
+            {canSave && <ListRow icon="cloud-upload-outline" title={t("lyrics.save")} switchedOn={saveLyrics} onPress={toggleSave} isLast />}
           </View>
         </View>
       </ScrollView>

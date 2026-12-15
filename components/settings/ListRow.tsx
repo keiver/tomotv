@@ -1,6 +1,7 @@
 import { AccountPill } from "@/components/settings/AccountPill";
 import { GLYPH_INK, glyphSize, LeadingTile, useTileHeight } from "@/components/settings/LeadingTile";
 import { MoreBelowHint } from "@/components/settings/MoreBelowHint";
+import { SwitchMark } from "@/components/settings/SwitchMark";
 import { goldRowShadow, IS_PAD, POSTER_MARK_SIDE, ROW_CONTENT_MIN_HEIGHT, SUBTITLE_GAP, SUBTITLE_LINE_HEIGHT, settingsStyles, useSettingsAccentStyles } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
@@ -52,6 +53,8 @@ interface ListRowProps {
   /** Trailing mark, inked to match the fill, or a function drawing one (a green tick). Omit
    *  for a row that only states a value. */
   trailingIcon?: IoniconName | LeadingMark;
+  /** An on/off row: its state, drawn as a switch in place of the trailing mark. `onPress` flips it. */
+  switchedOn?: boolean;
   /** A second press target before the trailing mark, a glyph or a short thin-lettered word. Phone and iPad only: on tvOS it would be a focusable of its own. */
   trailingAction?: ({ icon: IoniconName; text?: undefined } | { text: string; icon?: undefined }) & { label: string; hint?: string; onPress: () => void };
   /** A short thin-lettered word before the trailing mark that only states something (a license name on tvOS). Ignored when trailingAction is set. */
@@ -135,6 +138,7 @@ export const ListRow = forwardRef<ViewInstance, ListRowProps>(function ListRow(
     titlePill,
     unread = false,
     trailingIcon,
+    switchedOn,
     trailingAction,
     trailingText,
     nested = false,
@@ -182,10 +186,10 @@ export const ListRow = forwardRef<ViewInstance, ListRowProps>(function ListRow(
       disabled={disabled}
       isTVSelectable={!disabled}
       hasTVPreferredFocus={hasTVPreferredFocus}
-      accessibilityRole={accessibilityRole ?? (actionable ? "button" : "text")}
+      accessibilityRole={accessibilityRole ?? (switchedOn !== undefined ? "switch" : actionable ? "button" : "text")}
       accessibilityLabel={accessibilityLabel ?? (subtitle ? `${title}, ${subtitle}` : title)}
       accessibilityHint={accessibilityHint}
-      accessibilityState={accessibilityState}
+      accessibilityState={switchedOn !== undefined ? { checked: switchedOn, ...accessibilityState } : accessibilityState}
       tvParallaxProperties={{ enabled: false }}
       unstable_pressDelay={PRESS_DELAY}
       style={({ focused, pressed }) => {
@@ -275,6 +279,11 @@ export const ListRow = forwardRef<ViewInstance, ListRowProps>(function ListRow(
                 </Text>
               </View>
             ) : null}
+            {switchedOn !== undefined ? (
+              <View style={styles.switch} collapsable={false}>
+                <SwitchMark size={TRAILING_SIZE} on={switchedOn} onToggle={onPress} disabled={disabled} onGold={onGold} />
+              </View>
+            ) : null}
             {isLoading || trailingIcon ? (
               <View style={styles.trailing} collapsable={false}>
                 {isLoading ? (
@@ -357,6 +366,10 @@ const styles = StyleSheet.create({
     width: TRAILING_SIZE,
     alignSelf: "stretch",
     alignItems: "center",
+    justifyContent: "center",
+  },
+  switch: {
+    alignSelf: "stretch",
     justifyContent: "center",
   },
   action: {

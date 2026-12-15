@@ -62,16 +62,8 @@ export default function ChannelSettingsScreen() {
             <Text style={settingsStyles.sectionHeaderText}>{t("liveTv.channelsHeader")}</Text>
           </View>
           <View style={settingsStyles.section}>
-            <ListRow
-              icon="refresh"
-              title={t("liveTv.autoUpdate")}
-              subtitle={t("liveTv.autoUpdateHint")}
-              trailingIcon={preferences.autoUpdate ? tick : undefined}
-              onPress={toggleAutoUpdate}
-              hasTVPreferredFocus
-              isFirst
-            />
-            <ListRow icon="eye-off-outline" title={t("liveTv.hideOffline")} trailingIcon={preferences.hideOffline ? tick : undefined} onPress={toggleHideOffline} />
+            <ListRow icon="refresh" title={t("liveTv.autoUpdate")} subtitle={t("liveTv.autoUpdateHint")} switchedOn={preferences.autoUpdate} onPress={toggleAutoUpdate} hasTVPreferredFocus isFirst />
+            <ListRow icon="eye-off-outline" title={t("liveTv.hideOffline")} switchedOn={preferences.hideOffline} onPress={toggleHideOffline} />
             <ListRow
               icon="eye-outline"
               title={preferences.hidden.length > 0 ? t("liveTv.hiddenChannelsCount").replace("{count}", String(preferences.hidden.length)) : t("liveTv.hiddenChannels")}

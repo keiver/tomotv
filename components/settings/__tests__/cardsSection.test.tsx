@@ -86,12 +86,11 @@ describe("CardsSection on touch and the Mac", () => {
   it("turns one kind of badge off and on from its row and leaves the other two alone", () => {
     withPicker((_picker, tree) => {
       const row = (title: string) => tree.root.findAllByType(ListRow).filter((node) => node.props.title === title)[0];
-      expect(row("Show episode number").props.accessibilityState).toEqual({ checked: true });
+      expect(row("Show episode number").props.switchedOn).toBe(true);
       act(() => row("Show episode number").props.onPress());
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: false, live: true });
-      expect(row("Show episode number").props.accessibilityState).toEqual({ checked: false });
-      expect(row("Show episode number").props.trailingIcon).toBeUndefined();
-      expect(row("Show item count").props.accessibilityState).toEqual({ checked: true });
+      expect(row("Show episode number").props.switchedOn).toBe(false);
+      expect(row("Show item count").props.switchedOn).toBe(true);
       act(() => row("Show Live TV status").props.onPress());
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: false, live: false });
       act(() => row("Show episode number").props.onPress());
