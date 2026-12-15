@@ -1,4 +1,4 @@
-/** The stepped slider's labels each stay on one line under their detent. */
+/** The stepped slider's labels each stay on one line under their detent, the end labels inside the track's span. */
 import { DurationSlider } from "@/components/settings/DurationSlider";
 import React from "react";
 import { StyleSheet, Text } from "react-native";
@@ -18,7 +18,7 @@ const OPTIONS = [
   { value: 3, label: "Strong" },
 ] as const;
 
-it("draws every label on one line, in a box wider than the slot it is centred on", () => {
+it("draws every label on one line, the middle ones centered on their detent and the end ones starting at the track's ends", () => {
   let tree!: TestRenderer.ReactTestRenderer;
   act(() => {
     tree = TestRenderer.create(<DurationSlider options={OPTIONS} selected={3} onSelect={jest.fn()} />);
@@ -30,7 +30,14 @@ it("draws every label on one line, in a box wider than the slot it is centred on
   expect(labels.map((label) => label.props.children)).toEqual(["Off", "Light", "Medium", "Strong"]);
   for (const label of labels) {
     expect(label.props.numberOfLines).toBe(1);
-    expect(StyleSheet.flatten(label.props.style)).toMatchObject({ width: 96, textAlign: "center" });
+    expect(StyleSheet.flatten(label.props.style)).toMatchObject({ width: 96 });
   }
+  const [first, light, medium, last] = labels.map((label) => StyleSheet.flatten(label.props.style));
+  expect(first).toMatchObject({ textAlign: "left", marginLeft: 24 });
+  expect(light).toMatchObject({ textAlign: "center" });
+  expect(medium).toMatchObject({ textAlign: "center" });
+  expect(last).toMatchObject({ textAlign: "right", marginRight: 24 });
+  const slots = labels.map((label) => StyleSheet.flatten(label.parent!.props.style));
+  expect(slots.map((slot) => slot.alignItems)).toEqual(["flex-start", "center", "center", "flex-end"]);
   act(() => tree.unmount());
 });

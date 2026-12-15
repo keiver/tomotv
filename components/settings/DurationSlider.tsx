@@ -9,7 +9,7 @@ const THUMB = 26;
 const TRACK_H = 6;
 const DETENT = 4;
 const LABEL_SLOT = 48;
-/** The room a label takes on its one line, centred on its detent and free to overhang the slot. */
+/** The room a label takes on its one line, free to overhang the slot: centred on its detent, the end labels run inward from the track's ends. */
 const LABEL_WIDTH = 96;
 const SNAP_MS = 120;
 /** Covers the label row under the track, so the whole band scrubs. */
@@ -135,8 +135,8 @@ export function DurationSlider<V extends number>({ options, selected, onSelect, 
       {trackW > 0 ? (
         <View style={styles.labels} pointerEvents="none">
           {options.map((option, index) => (
-            <View key={option.value} style={styles.labelSlot}>
-              <Text style={[styles.label, index === liveIndex && [styles.labelSelected, themed.labelSelected]]} numberOfLines={1}>
+            <View key={option.value} style={[styles.labelSlot, index === 0 && styles.labelSlotFirst, index === last && styles.labelSlotLast]}>
+              <Text style={[styles.label, index === 0 && styles.labelFirst, index === last && styles.labelLast, index === liveIndex && [styles.labelSelected, themed.labelSelected]]} numberOfLines={1}>
                 {option.label}
               </Text>
             </View>
@@ -200,12 +200,27 @@ const styles = StyleSheet.create({
     width: LABEL_SLOT,
     alignItems: "center",
   },
+  // The end labels stop at the track's ends.
+  labelSlotFirst: {
+    alignItems: "flex-start",
+  },
+  labelSlotLast: {
+    alignItems: "flex-end",
+  },
   label: {
     width: LABEL_WIDTH,
     textAlign: "center",
     fontSize: 13,
     fontWeight: "500",
     color: COLORS.TEXT_TERTIARY,
+  },
+  labelFirst: {
+    marginLeft: LABEL_SLOT / 2,
+    textAlign: "left",
+  },
+  labelLast: {
+    marginRight: LABEL_SLOT / 2,
+    textAlign: "right",
   },
   labelSelected: {
     fontWeight: "700",

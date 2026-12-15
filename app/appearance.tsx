@@ -141,7 +141,9 @@ export default function AppearanceScreen() {
             {background !== "custom" ? null : IS_TV ? (
               <DurationChips options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} />
             ) : (
-              <DurationSlider options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} accessibilityLabel={t("appearance.backgroundBlur")} />
+              <View style={styles.blurSlider}>
+                <DurationSlider options={blurOptions} selected={customBackgroundBlur} onSelect={setBlur} accessibilityLabel={t("appearance.backgroundBlur")} />
+              </View>
             )}
           </View>
 
@@ -159,5 +161,9 @@ const styles = StyleSheet.create({
   },
   page: {
     alignItems: "center",
+  },
+  // Last in its card: the space under the labels matches the band's 22pt over the track.
+  blurSlider: {
+    paddingBottom: 8,
   },
 });
