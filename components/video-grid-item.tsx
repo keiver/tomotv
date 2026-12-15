@@ -28,7 +28,7 @@ import { formatIndexBadge } from "@/utils/seasonEpisode";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 
 // Cache platform values at module level for better performance
 const IS_TV = Platform.isTV;
@@ -152,7 +152,7 @@ interface VideoGridItemProps {
  * - No image transitions for instant display
  * - Platform values cached at module level
  */
-const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpacity>, VideoGridItemProps>(function VideoGridItemComponent(
+const VideoGridItemComponent = forwardRef<React.ElementRef<typeof Pressable>, VideoGridItemProps>(function VideoGridItemComponent(
   {
     video,
     onPress,
@@ -314,7 +314,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   );
 
   return (
-    <TouchableOpacity
+    <Pressable
       ref={ref}
       onPress={handlePress}
       onLongPress={onLongPress ? handleLongPress : undefined}
@@ -324,7 +324,6 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
       // (accent border, glow, accent base). TV keeps onFocus/onBlur only.
       onPressIn={IS_TV ? undefined : handleFocus}
       onPressOut={IS_TV ? undefined : handleBlur}
-      activeOpacity={0.95}
       isTVSelectable={!inert}
       disabled={inert}
       hasTVPreferredFocus={hasTVPreferredFocus}
@@ -344,6 +343,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
       accessibilityHint={IS_TV ? (hasProgress ? t("a11y.pressToResume") : t("a11y.pressToPlay")) : hasProgress ? t("a11y.doubleTapResume") : t("a11y.doubleTapPlay")}
       style={[
         styles.container,
+        pressFocused && styles.pressed,
         cardWidth != null
           ? { width: cardWidth }
           : cardHeight != null
@@ -409,7 +409,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
         )}
         {focused ? <View style={[styles.focusRing, { borderColor: palette.accent }, square && styles.square]} pointerEvents="none" /> : null}
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 
@@ -476,6 +476,9 @@ const styles = StyleSheet.create({
   container: {
     // width is set inline (cardWidth px, or 100/columns% derived from the slot)
     padding: CARD_PADDING,
+  },
+  pressed: {
+    opacity: 0.95,
   },
   card: {
     borderRadius: DESIGN.BORDER_RADIUS_CARD,

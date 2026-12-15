@@ -33,7 +33,7 @@ import { JellyfinItem } from "@/types/jellyfin";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 
 const IS_TV = Platform.isTV;
 const CARD_PADDING = IS_TV ? 16 : 8;
@@ -76,7 +76,7 @@ interface FolderGridItemProps {
   recording?: boolean;
 }
 
-const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpacity>, FolderGridItemProps>(function FolderGridItemComponent(
+const FolderGridItemComponent = forwardRef<React.ElementRef<typeof Pressable>, FolderGridItemProps>(function FolderGridItemComponent(
   {
     folder,
     onPress,
@@ -168,7 +168,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
   const depth = [styles.depth, focused && [styles.cardFocused, { shadowColor: palette.accent }]];
 
   return (
-    <TouchableOpacity
+    <Pressable
       ref={ref}
       onPress={handlePress}
       onLongPress={onLongPress ? handleLongPress : undefined}
@@ -178,13 +178,13 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
       // (accent border, glow, accent base). TV keeps onFocus/onBlur only.
       onPressIn={IS_TV ? undefined : handleFocus}
       onPressOut={IS_TV ? undefined : handleBlur}
-      activeOpacity={0.95}
       isTVSelectable={true}
       hasTVPreferredFocus={hasTVPreferredFocus}
       nextFocusUp={nextFocusUp}
       nextFocusDown={nextFocusDown}
       style={[
         styles.container,
+        pressFocused && styles.pressed,
         cardWidth != null
           ? { width: cardWidth }
           : cardHeight != null
@@ -229,7 +229,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
         </View>
         {focused ? <View style={[styles.focusRing, { borderColor: palette.accent }]} pointerEvents="none" /> : null}
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 
@@ -271,6 +271,9 @@ const styles = StyleSheet.create({
   container: {
     // width is set inline (100/columns% derived from the slot orientation)
     padding: CARD_PADDING,
+  },
+  pressed: {
+    opacity: 0.95,
   },
   card: {
     borderRadius: DESIGN.BORDER_RADIUS_CARD,
