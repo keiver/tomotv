@@ -20,6 +20,8 @@ before anything else is worth reading.
 item's own directory is one of the roots.
 Override the roots with `JELLYFIN_FIXTURE_ROOTS` in `.env.playback-test`.
 
+Fixtures are synthetic: no real library paths, volume names or titles.
+
 ## The server is the run's own
 
 Every run starts a throwaway Jellyfin in Docker (`scripts/lib/jellyfin-rig.mjs`),
