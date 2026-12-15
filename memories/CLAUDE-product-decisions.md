@@ -20,7 +20,7 @@ Settled decisions: never re-propose them. `CLAUDE.md` imports this file, so it l
 
 - Never auto-logout on network failure. Recovery matches servers by stored `jellyfin_server_id`.
 - Issue 73: explicit `Recursive=false` on every non-recursive `/Items` call. Shared library folders are unsupported by Jellyfin; no app-side scoping.
-- Downloads are never removed by an auth/session event. `removeAll()` runs only when the viewer presses the storage gauge on the downloads screen and confirms.
+- Downloads are never removed by an auth/session event.
 
 ## tvOS UI
 
