@@ -18,12 +18,15 @@ jest.mock("@/hooks/useFinishLogin", () => ({ useFinishLogin: () => mockFinishLog
 const mockSelect = { continueAs: jest.fn(), accountOptions: jest.fn(), activatingServerId: null as string | null, activatingUserId: null as string | null };
 jest.mock("@/hooks/useSelectSavedServer", () => ({ useSelectSavedServer: () => mockSelect }));
 const mockPush = jest.fn();
+const mockFocus = { arrives: true };
 jest.mock("@/hooks/useMiniPlayerInset", () => ({ useMiniPlayerInset: () => 0, miniPlayerPadding: (own: number) => own }));
 jest.mock("expo-router", () => ({
   useRouter: () => ({ push: mockPush }),
   useFocusEffect: (effect: () => void) => {
     const { useEffect } = jest.requireActual<typeof React>("react");
-    useEffect(effect, [effect]);
+    useEffect(() => {
+      if (mockFocus.arrives) effect();
+    }, [effect]);
   },
 }));
 jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => null }));
@@ -66,6 +69,7 @@ const cells = (renderer: TestRenderer.ReactTestRenderer) => renderer.root.findAl
 beforeEach(() => {
   jest.clearAllMocks();
   mockCalls.length = 0;
+  mockFocus.arrives = true;
 });
 
 describe("sortedPeople", () => {
@@ -81,6 +85,13 @@ describe("WhoIsWatchingScreen", () => {
     mockApi.getSavedServersWithAccounts.mockReturnValue(new Promise(() => {}));
     const renderer = await render();
     expect(cells(renderer)).toEqual([]);
+  });
+
+  it("shows the faces when the screen mounts without a focus event", async () => {
+    mockFocus.arrives = false;
+    mockApi.getSavedServersWithAccounts.mockResolvedValue({ servers: [], accountsByServer: {} });
+    const renderer = await render();
+    expect(cells(renderer).map((p) => p.label)).toEqual(["connect.add", "connect.demoPerson"]);
   });
 
   it("shows Add Account, then a Demo face, when no account is saved", async () => {

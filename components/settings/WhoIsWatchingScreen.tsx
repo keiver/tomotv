@@ -13,7 +13,7 @@ import { SavedAccount, SavedServer } from "@/types/jellyfin";
 import { avatarSeed } from "@/utils/avatarSvg";
 import { logger } from "@/utils/logger";
 import { useFocusEffect, useRouter } from "expo-router";
-import React, { useCallback, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { Alert, Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -44,6 +44,16 @@ export function sortedPeople(servers: SavedServer[], accountsByServer: Record<st
   return servers.flatMap((server) => (accountsByServer[server.id] ?? []).map((account) => ({ server, account }))).sort((a, b) => b.account.lastUsedAt - a.account.lastUsedAt);
 }
 
+async function readPeople(): Promise<Person[]> {
+  try {
+    const { servers, accountsByServer } = await getSavedServersWithAccounts();
+    return sortedPeople(servers, accountsByServer);
+  } catch (error) {
+    logger.error("Error reading the saved accounts", error);
+    return [];
+  }
+}
+
 /**
  * Who's watching: one scrolling row of Add Account, then the saved accounts as faces, or a Demo face while none is saved.
  * The logged-out screen, as the root route and inside a tab that stays for its downloads.
@@ -57,14 +67,10 @@ export function WhoIsWatchingScreen({ title, onConnected, children }: WhoIsWatch
   const [people, setPeople] = useState<Person[] | null>(null);
   const [connectingDemo, setConnectingDemo] = useState(false);
 
-  const reload = useCallback(async () => {
-    try {
-      const { servers, accountsByServer } = await getSavedServersWithAccounts();
-      setPeople(sortedPeople(servers, accountsByServer));
-    } catch (error) {
-      logger.error("Error reading the saved accounts", error);
-      setPeople([]);
-    }
+  const reload = useCallback(() => readPeople().then(setPeople), []);
+
+  useEffect(() => {
+    void readPeople().then(setPeople);
   }, []);
 
   useFocusEffect(
