@@ -213,15 +213,29 @@ final class LiveSubtitleTests: XCTestCase {
         let player = AVPlayer(url: try XCTUnwrap(URL(string: "\(run.session.loopbackBase!)/master.m3u8")))
         defer { player.pause() }
         player.play()
-        XCTAssertTrue(spinMainRunLoop(seconds: 10) { player.currentItem?.status == .readyToPlay && player.currentTime().seconds > 0.1 })
+        let started = spinMainRunLoop(seconds: 10) { player.currentItem?.status == .readyToPlay && player.currentTime().seconds > 0.1 }
         let elapsed = Date().timeIntervalSince(start)
         lock.lock()
-        let statuses = requests.filter { $0.path.hasSuffix("/sub10000-0.vtt") }.map(\.status)
+        let served = requests
         lock.unlock()
+        let statuses = served.filter { $0.path.hasSuffix("/sub10000-0.vtt") }.map(\.status)
+        if !started || elapsed >= 3 || statuses != [200] {
+            let item = player.currentItem
+            let errors = item?.errorLog()?.events.map { "\($0.errorStatusCode) \($0.errorComment ?? "")" } ?? []
+            let trace = served.map { "\($0.path.split(separator: "/").last ?? "?") \($0.status) \($0.bytes)B \($0.doneMs)ms" }
+            print("[LiveSubtitleTests] startup after \(elapsed)s: item=\(String(describing: item?.status)) time=\(player.currentTime().seconds) control=\(player.timeControlStatus) wait=\(player.reasonForWaitingToPlay?.rawValue ?? "none")")
+            print("[LiveSubtitleTests] itemError=\(String(describing: item?.error)) errors=\(errors) engine=\(run.snapshot) served=\(trace)")
+        }
+        guard started else { return XCTFail("AVPlayer never reached readyToPlay with time past 0.1s in \(elapsed)s") }
         print("[LiveSubtitleTests] silent opening: \(statuses), playing in \(elapsed)s")
         XCTAssertEqual(statuses, [200])
         XCTAssertLessThan(elapsed, 3)
         XCTAssertTrue(text(run.session.route("sub10000-1.vtt")).contains("line 1"))
+        // This source is video-only. AVPlayer must get the actual format during startup.
+        let master = run.session.masterPlaylist()
+        XCTAssertTrue(master.contains("RESOLUTION=160x90"), master)
+        XCTAssertTrue(master.contains("FRAME-RATE=25,"), master)
+        XCTAssertFalse(master.contains("mp4a"), master)
     }
 
     /// Opt in with a live HLS master carrying an English WebVTT rendition.
@@ -283,8 +297,11 @@ final class LiveSubtitleTests: XCTestCase {
         private var failure: String?
 
         init(inputUrl: String, windowSeconds: Double = 300, livePlaylist: Bool = false, observer: ((LocalHTTPRequestRecord) -> Void)? = nil) throws {
-            var config = makeConfig(durationSeconds: 0, inputUrl: inputUrl, audioTracks: [], isLive: true,
-                                    liveSegmentSeconds: 2, liveWindowSeconds: windowSeconds)
+            // Match liveSessionConfig: discover the format instead of advertising makeConfig's 1080p/AAC defaults.
+            var config = makeConfig(durationSeconds: 0, inputUrl: inputUrl, videoRange: "", codecs: "",
+                                    width: 0, height: 0, frameRate: 0, bandwidth: 0,
+                                    isLive: true, liveSegmentSeconds: 2, liveWindowSeconds: windowSeconds)
+            config.describesInput = true
             config.livePlaylist = livePlaylist
             session = try RemuxSession(config: config)
             let session = session
