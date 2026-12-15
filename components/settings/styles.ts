@@ -374,6 +374,7 @@ export const settingsStyles = StyleSheet.create({
   listItemFirst: {
     borderTopLeftRadius: 32,
     borderTopRightRadius: 32,
+    paddingTop: Platform.isTV ? ROW_PADDING_V : ROW_PADDING_V + 4,
   },
   // Form cards (login, add server) hold labelled fields, not tap targets, so they
   // don't want listItem's row height. The card supplies a thin lip and the rows
