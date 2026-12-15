@@ -444,10 +444,16 @@ TOMO_LIVE_SOURCE_CC=http://127.0.0.1:9111/live.ts TOMO_LIVE_SOURCE_DVB=http://12
 English subtitle pages); `TOMO_LIVE_SOURCE_DASH` is any live MPD:
 
 ```
-curl -o live/teletextsubtitles.ts http://samples.ffmpeg.org/ffmpeg-bugs/trac/ticket2086/teletextsubtitles.ts
-python3 live/rawstream.py live/teletextsubtitles.ts 9113 14921012 127.0.0.1
-TOMO_LIVE_SOURCE_TELETEXT=http://127.0.0.1:9113/live.ts TOMO_LIVE_SOURCE_DASH=https://livesim2.dashif.org/livesim2/testpic_2s/Manifest.mpd npm run test:engine
+curl -fsSL -o live/teletextsubtitles.ts https://samples.ffmpeg.org/ffmpeg-bugs/trac/ticket2086/teletextsubtitles.ts
+python3 live/teletext.py live/teletextsubtitles.ts
+TOMO_LIVE_SOURCE_TELETEXT=http://127.0.0.1:9113/original.ts TOMO_LIVE_SOURCE_DASH=https://livesim2.dashif.org/livesim2/testpic_2s/Manifest.mpd npm run test:engine
 ```
+
+Run the server and the tests in separate terminals. The capture varies in bitrate. The server
+paces packets from the program clock (PCR) so busy sections reach the player on time.
+`/demo.m3u` lists the original and a deliberate backward timestamp jump at `/splice.ts`.
+Each viewer starts at the beginning. The 54.43-second original and 24.11-second splice loop
+with their original packet timestamps intact.
 
 `LiveAVPlayerTests` plays the same sessions through the Mac's own AVPlayer over the loopback
 server, routed the way the app routes: keyframe-cut long-GOP segments play, the declared caption
