@@ -3,7 +3,7 @@ import { StyleSheet, Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 jest.mock("@/hooks/useItemPoster", () => ({ useItemPoster: () => ({ uri: "https://server/poster.jpg" }) }));
 jest.mock("@/hooks/useMinuteClock", () => ({ useMinuteClock: () => 0 }));
 jest.mock("@/hooks/useNowPlaying", () => ({ useIsNowPlaying: () => false, useNowPlayingVideo: () => ({ active: false, playing: false }), useOpenNowPlaying: () => jest.fn() }));

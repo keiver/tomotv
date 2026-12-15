@@ -10,6 +10,7 @@ All notable changes to Tomo TV are documented here.
 - A filtered library keeps its folders: a show, season, album or folder stays when something inside it matches, and opens to its matches. Sort & Filter ends with Show results, In folders or All together, saved per library; All together is the earlier single list of every match
 - Live TV always plays on the device. Jellyfin's own HLS copy of a channel is no longer used, and a channel the server offers only that way does not play
 - Multiview opens on four equal spots. A saved layout is kept
+- Live TV: channel cards on the wall and the Live TV screen mark their picture NOW while it is under a minute old and EARLIER after, the marks of Multiview's strip cards. The LIVE badge that faded out after 15 seconds is gone
 - Opening a video or a channel goes straight to the player, with no loading overlay over the screen before it. Audio and folder plays that wait on the server keep it
 
 ### Added

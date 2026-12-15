@@ -7,7 +7,7 @@ jest.mock("@/components/MarqueeText", () => {
   return { MarqueeText: ({ children, style }: { children: React.ReactNode; style: object }) => <Text style={style}>{children}</Text> };
 });
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 jest.mock("@/components/poster-collage", () => ({ PosterCollage: () => null }));
 jest.mock("@/hooks/useItemPoster", () => ({ useItemPoster: () => undefined }));
 jest.mock("@/hooks/useMinuteClock", () => ({ useMinuteClock: () => 0 }));

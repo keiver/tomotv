@@ -9,7 +9,7 @@ jest.mock("@/components/MarqueeText", () => {
   return { MarqueeText: ({ children, style }: { children: React.ReactNode; style: object }) => <Text style={style}>{children}</Text> };
 });
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 let mockPoster: { uri: string } | undefined;
 jest.mock("@/hooks/useItemPoster", () => ({ useItemPoster: () => mockPoster }));
 jest.mock("@/hooks/useMinuteClock", () => ({ useMinuteClock: () => 0 }));
@@ -29,6 +29,7 @@ jest.mock("@/services/jellyfinApi", () => ({ isAudioItem: () => false, isBook: (
 import { CardBadge } from "@/components/card-badge";
 import { CardCornerNotch } from "@/components/card-corner-notch";
 import { GRID_LINE } from "@/components/live-tv/guide-cell";
+import { MultiviewFreshnessBadge } from "@/components/live-tv/multiview-freshness";
 import { VideoGridItem } from "@/components/video-grid-item";
 import { DESIGN, RAISED_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
@@ -77,7 +78,7 @@ describe("guide channel card without a title bar", () => {
     expect(render({ liveFrame: frame }).names).toBe(1);
   });
 
-  it("marks a channel card with no picture NOW for its airing programme, leaving LIVE to live pictures", () => {
+  it("marks a channel card with no picture NOW for its airing programme, leaving the freshness pill to live pictures", () => {
     const airing = { ...channel, CurrentProgram: { Name: "Evening News" } } as JellyfinVideoItem;
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
@@ -139,6 +140,14 @@ describe("channel wall stand", () => {
     expect(nameColor()).toBe(cardPalette(COLORS.ACCENT).ink);
     expect(style().height).toBe(resting.height);
     act(() => tree.unmount());
+  });
+
+  it("marks the picture with the NOW or EARLIER pill on the wall and on a guide card", () => {
+    for (const props of [{ stand: true }, {}]) {
+      const tree = mountCard(props);
+      expect(tree.root.findAllByType(MultiviewFreshnessBadge).map((b) => b.props.channelId)).toEqual(["c1"]);
+      act(() => tree.unmount());
+    }
   });
 
   it("wears the channel mark in the picture's corner, never on the stand, and no Offline pill over the grey stand", () => {

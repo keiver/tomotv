@@ -5,7 +5,7 @@ import { CardStand, STAND_NAME_TEXT } from "@/components/card-stand";
 import { LevelBars } from "@/components/level-bars";
 import { GRID_LINE } from "@/components/live-tv/guide-cell";
 import { LiveClip } from "@/components/live-tv/live-clip";
-import { LiveFreshnessBadge } from "@/components/live-tv/live-freshness-badge";
+import { MultiviewFreshnessBadge } from "@/components/live-tv/multiview-freshness";
 import { CARD_CHROME, CARD_DEPTH, CARD_FOCUS, cardPosterHeight, cardSlotRatio, DESIGN, GRID, RAISED_EDGE, slotColumns, STAND_HEIGHT, STAND_ROW_ROOM, type SlotOrientation } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardNavProgress } from "@/hooks/useCardNavProgress";
@@ -38,8 +38,8 @@ const CARD_PADDING = IS_TV ? 16 : 8;
 export function indexBadgeSegments(video: JellyfinVideoItem, nowMs: number = Date.now(), recording = false): BadgeSegment[] | null {
   // A channel's mark is the freshness badge, keyed to its own pictures, never a pill from here.
   if (video.Type === "TvChannel") return null;
-  // A programme from search: NOW while it airs, when it starts before then, nothing once it ended. LIVE stays the
-  // picture's claim. Recording, REC takes NOW's place and a scheduled start wears the camera.
+  // A programme from search: NOW while it airs, when it starts before then, nothing once it ended.
+  // Recording, REC takes NOW's place and a scheduled start wears the camera.
   if (video.Type === "Program") {
     const startMs = Date.parse(video.StartDate ?? "");
     if (Number.isNaN(startMs)) return null;
@@ -119,11 +119,11 @@ interface VideoGridItemProps {
   liveClip?: LiveFrame;
   /** Channel cards: plays the clip without the card's own focus, as when its guide row holds focus. */
   clipActive?: boolean;
-  /** Channel cards: the frame wears the freshness badge; off, it is a still with no live mark. */
+  /** Channel cards: the frame wears the freshness badge, NOW or EARLIER; off, it is a still with no live mark. */
   liveMark?: boolean;
   /** Channel cards: the health check concluded down; the art dims and the corner badge says Offline. */
   offline?: boolean;
-  /** Channel and programme cards: a timer covers it; REC takes LIVE's place, a scheduled programme's time wears the camera. */
+  /** Channel and programme cards: a timer covers it; REC takes the freshness badge's place, a scheduled programme's time wears the camera. */
   recording?: boolean;
   /** Guide channel cards: a 16:9 slot with no title bar, name or bottom wash over the live picture. */
   liveCard?: boolean;
@@ -378,12 +378,12 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
           {cardBadges.live && (offlinePill || (isChannel && (recording || (liveFrame ? liveMark : liveCard && airingName)))) ? (
             <View style={[styles.indexBadge, liveCard && styles.indexBadgeChannel]} pointerEvents="none">
               {offlinePill ? (
-                // A fact pill, not a broadcast mark: red stays for LIVE and REC.
+                // A fact pill, not a broadcast mark: red stays for NOW and REC.
                 <CardBadge segments={[{ icon: "cloud-offline" }]} focused={focused} />
               ) : isChannel && recording ? (
                 <CardBadge segments={[{ label: t("liveTv.rec") }]} focused={focused} tone="live" />
               ) : isChannel && liveFrame ? (
-                <LiveFreshnessBadge channelId={video.Id} />
+                <MultiviewFreshnessBadge channelId={video.Id} />
               ) : isChannel ? (
                 <CardBadge segments={[{ label: t("liveTv.now") }]} focused={focused} tone="live" />
               ) : null}

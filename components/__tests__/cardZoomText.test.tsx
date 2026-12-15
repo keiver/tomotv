@@ -9,7 +9,7 @@ jest.mock("@/components/MarqueeText", () => {
   const { Text } = require("react-native");
   return { MarqueeText: ({ children, style }: { children: React.ReactNode; style: object }) => <Text style={style}>{children}</Text> };
 });
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 jest.mock("@/services/liveFrames", () => ({ LIVE_FRAME_TRANSITION_MS: 0, LIVE_FRAME_REFRESH_MS: 120_000, subscribeLiveFrame: () => () => undefined }));
 
 import { CardCornerNotch, notchMetrics } from "@/components/card-corner-notch";
