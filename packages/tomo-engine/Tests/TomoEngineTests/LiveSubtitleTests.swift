@@ -124,7 +124,10 @@ final class LiveSubtitleTests: XCTestCase {
         let pending = DispatchSemaphore(value: 0)
         if missingPlaylist {
             loopback.requestObserver = { request in
-                if request.path.hasSuffix(".vtt"), request.status == 503 { pending.signal() }
+                if request.path.hasSuffix(".vtt") {
+                    XCTAssertEqual(request.status, 200)
+                    if request.doneMs >= 2900 && request.doneMs < 4000 { pending.signal() }
+                }
             }
         }
         let port = try loopback.start()
@@ -154,6 +157,110 @@ final class LiveSubtitleTests: XCTestCase {
         return (seconds, legible)
     }
 
+    /// A successfully fetched empty VTT covers the opening cut while a later file
+    /// is still downloading. Use different video and subtitle sequence numbers.
+    func testEmptyOpeningVttDoesNotTriggerAVPlayerBackoff() throws {
+        guard FileManager.default.isExecutableFile(atPath: hostFfmpeg) else { throw XCTSkip("missing ffmpeg") }
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        func write(_ name: String, _ text: String) throws {
+            try text.write(to: root.appendingPathComponent(name), atomically: true, encoding: .utf8)
+        }
+        let encoder = Process()
+        encoder.executableURL = URL(fileURLWithPath: hostFfmpeg)
+        encoder.arguments = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=160x90:rate=25", "-t", "20",
+                             "-c:v", "libx264", "-g", "125", "-sc_threshold", "0", "-output_ts_offset", "100",
+                             "-f", "hls", "-hls_time", "5", root.appendingPathComponent("video.m3u8").path]
+        try encoder.run()
+        encoder.waitUntilExit()
+        XCTAssertEqual(encoder.terminationStatus, 0)
+        try write("master.m3u8", """
+        #EXTM3U
+        #EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",LANGUAGE="en",DEFAULT=YES,AUTOSELECT=YES,URI="subs.m3u8"
+        #EXT-X-STREAM-INF:BANDWIDTH=900000,SUBTITLES="subs"
+        video.m3u8
+
+        """)
+        let header = "#EXTM3U\n#EXT-X-TARGETDURATION:5\n#EXT-X-DISCONTINUITY-SEQUENCE:4\n"
+        let date = "#EXT-X-PROGRAM-DATE-TIME:2026-12-15T17:17:40.000Z\n"
+        try write("video.m3u8", header + "#EXT-X-MEDIA-SEQUENCE:6303\n" + date
+                  + (0..<4).map { "#EXTINF:5,\nvideo\($0).ts\n" }.joined())
+        let slow = try RecordingDirectoryServer(root: root)
+        defer { slow.stop() }
+        slow.latency = 1.5
+        try write("subs.m3u8", header + "#EXT-X-MEDIA-SEQUENCE:200\n" + date
+                  + (0..<3).map { "#EXTINF:5,\nsub\($0).vtt\n" }.joined()
+                  + "#EXTINF:5,\n\(slow.base)/sub3.vtt\n")
+        try write("sub0.vtt", "WEBVTT\n\n")
+        for n in 1..<4 {
+            let ts = try Data(contentsOf: root.appendingPathComponent("video\(n).ts"))
+            let pts = try XCTUnwrap(TsTimestampShift.observe(Array(ts)).firstPts)
+            try write("sub\(n).vtt", "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:\(pts),LOCAL:00:00:00.000\n\n00:00:00.100 --> 00:00:02.000\nline \(n)\n")
+        }
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        let lock = NSLock()
+        var requests: [LocalHTTPRequestRecord] = []
+        let run = try EngineRun(inputUrl: "\(origin.base)/master.m3u8") { request in
+            lock.lock()
+            requests.append(request)
+            lock.unlock()
+        }
+        defer { run.stop() }
+        XCTAssertTrue(spinMainRunLoop(seconds: 10) { run.lastSegment >= 1 && slow.requests.contains { $0.path == "/sub3.vtt" } })
+        let start = Date()
+        let player = AVPlayer(url: try XCTUnwrap(URL(string: "\(run.session.loopbackBase!)/master.m3u8")))
+        defer { player.pause() }
+        player.play()
+        XCTAssertTrue(spinMainRunLoop(seconds: 10) { player.currentItem?.status == .readyToPlay && player.currentTime().seconds > 0.1 })
+        let elapsed = Date().timeIntervalSince(start)
+        lock.lock()
+        let statuses = requests.filter { $0.path.hasSuffix("/sub10000-0.vtt") }.map(\.status)
+        lock.unlock()
+        print("[LiveSubtitleTests] silent opening: \(statuses), playing in \(elapsed)s")
+        XCTAssertEqual(statuses, [200])
+        XCTAssertLessThan(elapsed, 3)
+        XCTAssertTrue(text(run.session.route("sub10000-1.vtt")).contains("line 1"))
+    }
+
+    /// Opt in with a live HLS master carrying an English WebVTT rendition.
+    func testLiveOriginServesCaptionsWithoutHTTPRetries() throws {
+        guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_WEBVTT_SOURCE"] else {
+            throw XCTSkip("set TOMO_LIVE_WEBVTT_SOURCE to a captioned HLS master")
+        }
+        let lock = NSLock()
+        var requests: [LocalHTTPRequestRecord] = []
+        let run = try EngineRun(inputUrl: source, livePlaylist: true) { request in
+            guard request.path.hasSuffix(".vtt") else { return }
+            lock.lock()
+            requests.append(request)
+            lock.unlock()
+        }
+        defer { run.stop() }
+        XCTAssertTrue(spinMainRunLoop(seconds: 30) { run.lastSegment >= 0 })
+        let start = Date()
+        let player = AVPlayer(url: try XCTUnwrap(URL(string: "\(run.session.loopbackBase!)/master.m3u8")))
+        defer { player.pause() }
+        player.isMuted = true
+        player.play()
+        XCTAssertTrue(spinMainRunLoop(seconds: 20) { player.currentItem?.status == .readyToPlay && player.currentTime().seconds > 0.1 })
+        let elapsed = Date().timeIntervalSince(start)
+        let item = try XCTUnwrap(player.currentItem)
+        let group = try XCTUnwrap(item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible))
+        item.select(try XCTUnwrap(group.options.first), in: group)
+        XCTAssertTrue(spinMainRunLoop(seconds: 30) {
+            lock.lock()
+            defer { lock.unlock() }
+            return requests.count >= 4 && player.currentTime().seconds > 10
+        })
+        lock.lock()
+        let results = requests
+        lock.unlock()
+        print("[LiveSubtitleTests] origin: playing in \(elapsed)s, VTT statuses \(results.map(\.status)), ms \(results.map(\.doneMs))")
+        XCTAssertTrue(results.allSatisfy { $0.status == 200 })
+    }
+
     func testAVPlayerAdvancesWhileDefaultCaptionsAreUnavailable() throws {
         let result = try playerStart(withSubtitles: true, missingPlaylist: true)
         XCTAssertGreaterThanOrEqual(result.legible, 1)
@@ -175,14 +282,17 @@ final class LiveSubtitleTests: XCTestCase {
         private var events: [String] = []
         private var failure: String?
 
-        init(inputUrl: String, windowSeconds: Double = 300) throws {
-            session = try RemuxSession(config: makeConfig(durationSeconds: 0, inputUrl: inputUrl, audioTracks: [], isLive: true,
-                                                          liveSegmentSeconds: 2, liveWindowSeconds: windowSeconds))
+        init(inputUrl: String, windowSeconds: Double = 300, livePlaylist: Bool = false, observer: ((LocalHTTPRequestRecord) -> Void)? = nil) throws {
+            var config = makeConfig(durationSeconds: 0, inputUrl: inputUrl, audioTracks: [], isLive: true,
+                                    liveSegmentSeconds: 2, liveWindowSeconds: windowSeconds)
+            config.livePlaylist = livePlaylist
+            session = try RemuxSession(config: config)
             let session = session
             loopback = LocalHTTPServer { path in
                 let parts = path.split(separator: "/").map(String.init)
                 return parts.count == 2 && parts[0] == session.token ? session.route(parts[1]) : .notFound
             }
+            loopback.requestObserver = observer
             let port = try loopback.start()
             session.loopbackBase = "http://127.0.0.1:\(port)/\(session.token)"
             session.onLive = { [weak self] payload in
@@ -375,9 +485,7 @@ final class LiveSubtitleTests: XCTestCase {
         for n in 0..<5 {
             session.liveSegmentStarts[n] = Double(2 * n)
             session.liveDurations[n] = 2
-            session.liveDates[n + 1] = .distantPast
         }
-        session.liveSubtitlePolledAt[10_000] = Date()
         session.stateLock.unlock()
         return session
     }
@@ -389,7 +497,6 @@ final class LiveSubtitleTests: XCTestCase {
         session.liveGenerationStarts[5] = 1
         session.liveSegmentStarts[5] = 10
         session.liveDurations[5] = 2
-        session.liveDates[6] = .distantPast
         session.stateLock.unlock()
     }
 

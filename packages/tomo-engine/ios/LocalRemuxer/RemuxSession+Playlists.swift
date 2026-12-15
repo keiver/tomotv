@@ -1260,11 +1260,10 @@ extension RemuxSession {
         return out
     }
 
-    /// AVPlayer retries a pending VTT at about 1 s and 3 s, then backs off and can fail the
-    /// entire item. Allow a short retry window per outage while the follower keeps polling.
+    /// Bound the original request. Returning 503 makes AVPlayer add seconds of retry backoff.
     static let liveCaptionRetrySeconds: TimeInterval = 3
 
-    func liveSubtitleBody(streamIndex: Int, segment: Int) -> String? {
+    func liveSubtitleBody(streamIndex: Int, segment: Int, expiredRequestStart: DispatchTime? = nil) -> String? {
         let index = Int32(streamIndex)
         stateLock.lock()
         guard let decoder = textSubtitles[index], let start = liveSegmentStarts[segment],
@@ -1281,23 +1280,34 @@ extension RemuxSession {
         let cues = decoder.cues(from: start, to: end).filter {
             ($0.end * 1000).rounded() > startMS && ($0.start * 1000).rounded() < endMS
         }
-        // Preserve genuine carryover, but wait for this window's own captions.
-        // Take the cue snapshot and poll status under the same lock as placement.
+        // A successful VTT covers its own interval, even if it was empty or
+        // downloaded before the video cut. A later file cannot fill an earlier hole.
         let fresh = cues.contains { ($0.start * 1000).rounded() >= startMS }
-        let confirmed = liveDates[segment + 1].map { (liveSubtitlePolledAt[index] ?? .distantPast) >= $0 } ?? false
-        if !fresh && !confirmed {
-            guard liveDates[segment + 1] != nil else {
+        var confirmed = false
+        var partial = false
+        if let date = liveSubtitleDates[segment], let spans = liveSubtitleCoverage[index] {
+            for span in spans {
+                let from = span.start.timeIntervalSince(date)
+                let to = span.end.timeIntervalSince(date)
+                if from <= 0.001 && to >= duration - 0.001 { confirmed = true; break }
+                if from < duration - 0.001 && to > 0.001 { partial = true }
+            }
+        }
+        // One video cut may need several VTT files. A fresh line in the first
+        // file cannot make a known gap in the rest of the cut safe to publish.
+        if !confirmed && (!fresh || partial) {
+            if let started = expiredRequestStart {
+                // An isolated gap in an otherwise advancing track must not
+                // cause the next request to skip its own wait.
+                if (liveSubtitleLastRead[index] ?? DispatchTime(uptimeNanoseconds: 0)) < started {
+                    liveSubtitleOutages.insert(index)
+                }
+            } else if !liveSubtitleOutages.contains(index) {
                 stateLock.unlock()
                 return nil
             }
-            let now = Date()
-            let since = liveSubtitlePendingSince[index] ?? now
-            liveSubtitlePendingSince[index] = since
-            stateLock.unlock()
-            if now.timeIntervalSince(since) < Self.liveCaptionRetrySeconds { return nil }
-        } else {
-            stateLock.unlock()
         }
+        stateLock.unlock()
         #if DEBUG
         NSLog("[LocalRemuxer] live VTT %d-%d %.3f..%.3f cues=%d fresh=%d confirmed=%d",
               streamIndex, segment, start, end, cues.count, fresh ? 1 : 0, confirmed ? 1 : 0)

@@ -4160,6 +4160,7 @@ extension RemuxSession {
             for n in liveDates.keys where n < first {
                 liveDates.removeValue(forKey: n)
                 liveProgramDates.removeValue(forKey: n)
+                liveSubtitleDates.removeValue(forKey: n)
             }
             for n in liveSegmentStarts.keys where n < first { liveSegmentStarts.removeValue(forKey: n) }
             for rendition in renditions where !rendition.liveParts.isEmpty {

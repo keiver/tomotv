@@ -28,6 +28,8 @@ final class LiveHlsFeed {
     private var keyCache: [String: Data] = [:]
     private var segmentCache: [String: [Int: Data]] = [:]
     private var segmentOrder: [String: [Int]] = [:]
+    // Actual re-stamped video PTS and provider date, bounded by the TS cache.
+    private var videoDates: [Int: (seconds: Double, date: Date)] = [:]
     private var discontinuityStarts: [Int: Int64] = [:] // video discontinuity -> output start (90 kHz)
     private var reStamp: [String: Bool] = [:] // id -> owns the chain (re-stamp) vs serve through
     private var awaitsDiscontinuity: Set<String> = [] // served through, owned from the read that shows a discontinuity
@@ -229,9 +231,19 @@ final class LiveHlsFeed {
         if id == Self.videoId, !carriedOn, discontinuityStarts[segment.discontinuitySequence] == nil {
             discontinuityStarts[segment.discontinuitySequence] = first + delta
         }
+        if id == Self.videoId {
+            videoDates[mediaSequence] = segment.programDate.map { (Double(first + delta) / 90_000, $0) }
+        }
         cacheSegment(id: id, mediaSequence: mediaSequence, data: result)
         lock.unlock()
         return result
+    }
+
+    /// Only match a measured video boundary. Sequence numbers can differ across renditions.
+    func videoDate(at seconds: Double) -> Date? {
+        lock.lock()
+        defer { lock.unlock() }
+        return videoDates.values.first { abs($0.seconds - seconds) < 0.001 }?.date
     }
 
     /// FFmpeg can prefetch across a splice. Use the same boundary as the
@@ -288,7 +300,10 @@ final class LiveHlsFeed {
         order.append(mediaSequence)
         while order.count > segmentCacheLimit {
             let evicted = order.removeFirst()
-            if !order.contains(evicted) { cache[evicted] = nil }
+            if !order.contains(evicted) {
+                cache[evicted] = nil
+                if id == Self.videoId { videoDates[evicted] = nil }
+            }
         }
         segmentCache[id] = cache
         segmentOrder[id] = order

@@ -42,7 +42,7 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         XCTAssertTrue(spinMainRunLoop(seconds: 2) {
             session.stateLock.lock()
             defer { session.stateLock.unlock() }
-            return session.liveSubtitlePolledAt[10000] != nil
+            return session.pendingLiveCues[10000]?.count == 3
         })
         func publish(_ n: Int) {
             session.stateLock.lock()
@@ -69,7 +69,7 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         XCTAssertTrue(spinMainRunLoop(seconds: 7) {
             origin.requests.filter { $0.path == "/sub.m3u8" }.count >= 3
         })
-        guard case .temporarilyUnavailable = session.route("sub10000-1.vtt") else {
+        guard case .pendingLiveSubtitle = session.route("sub10000-1.vtt") else {
             return XCTFail("An unchanged playlist confirmed a window it never listed")
         }
         try "WEBVTT\n\n00:01:45.400 --> 00:01:47.000\nThird phrase\n"
@@ -108,6 +108,46 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         XCTAssertTrue(body.contains("New words") && body.contains("More words") && body.contains("Last line"))
     }
 
+    func testPendingVideoCutWaitsForAllOfItsSubtitleFilesAndKeepsItsDeadline() throws {
+        let sub = RemuxSubtitle(index: 10000, name: "English", language: "en", vttUrl: "", localVtt: "",
+                                isDefault: true, isForced: false, isImage: false, isEngineText: true)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, subtitles: [sub], isLive: true))
+        defer { session.stop() }
+        session.textSubtitles[10000] = TextSubtitleDecoder(liveStreamIndex: 10000)
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        video.completed.formUnion([0, 1, 2])
+        session.sessionAnchorSeconds = 0
+        session.liveSegmentStarts = [0: 0, 1: 5, 2: 10, 3: 15]
+        session.liveDurations = [0: 5, 1: 5, 2: 5]
+        let date = Date()
+        session.liveSubtitleDates = [0: date, 1: date.addingTimeInterval(5), 2: date.addingTimeInterval(10)]
+        session.placeLiveCues([TextSubtitleCue(start: 0.5, end: 2, text: "First")], streamIndex: 10000)
+        session.recordLiveSubtitleCoverageLocked(10000, date: date, duration: 2)
+        let start = DispatchTime.now()
+        guard case .pendingLiveSubtitle(let deadline, let read) = session.route("sub10000-0.vtt") else {
+            return XCTFail("partial captions were published")
+        }
+        session.recordLiveSubtitleCoverageLocked(10000, date: date.addingTimeInterval(4), duration: 1)
+        XCTAssertNil(read(false), "a hole in the middle cannot be reported as complete")
+        session.placeLiveCues([TextSubtitleCue(start: 2.5, end: 4, text: "Second")], streamIndex: 10000)
+        session.recordLiveSubtitleCoverageLocked(10000, date: date.addingTimeInterval(2), duration: 2)
+        let body = String(decoding: try XCTUnwrap(read(false)), as: UTF8.self)
+        XCTAssertTrue(body.contains("First") && body.contains("Second"))
+        XCTAssertEqual(Double(deadline.uptimeNanoseconds - start.uptimeNanoseconds) / 1e9, 3, accuracy: 0.1)
+
+        guard case .pendingLiveSubtitle(_, let missing) = session.route("sub10000-1.vtt") else {
+            return XCTFail("the next window has no known coverage")
+        }
+        session.liveSubtitleLastRead[10000] = .now()
+        session.recordLiveSubtitleCoverageLocked(10000, date: date.addingTimeInterval(15), duration: 5)
+        XCTAssertNil(missing(false))
+        XCTAssertEqual(missing(true), Data(session.emptySubtitleBody().utf8))
+        guard case .pendingLiveSubtitle = session.route("sub10000-2.vtt") else {
+            return XCTFail("an isolated timeout discarded the next segment")
+        }
+    }
+
     func testFirstSubtitlePollStartsAsSoonAsTheVideoClockOpens() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -141,7 +181,7 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
-        try "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nsub.vtt\n#EXTINF:2,\nsilent.vtt\n"
+        try "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-PROGRAM-DATE-TIME:2026-12-15T17:17:40Z\n#EXTINF:2,\nsub.vtt\n#EXTINF:2,\nsilent.vtt\n"
             .write(to: root.appendingPathComponent("sub.m3u8"), atomically: true, encoding: .utf8)
         try "not a subtitle".write(to: root.appendingPathComponent("sub.vtt"), atomically: true, encoding: .utf8)
         try "WEBVTT\n\n".write(to: root.appendingPathComponent("silent.vtt"), atomically: true, encoding: .utf8)
@@ -160,28 +200,33 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         video.completed.formUnion([0, 1])
         session.liveSegmentStarts = [0: 0, 1: 2, 2: 4]
         session.liveDurations = [0: 2, 1: 2]
-        session.liveDates = [1: Date(), 2: Date()]
+        let date = try XCTUnwrap(ISO8601DateFormatter().date(from: "2026-12-15T17:17:40Z"))
+        session.liveSubtitleDates = [0: date, 1: date.addingTimeInterval(2)]
         let uri = "sub10000-0.vtt"
         func assertPending() {
             let start = Date()
             let response = session.route(uri)
             XCTAssertLessThan(Date().timeIntervalSince(start), 1)
-            guard case .temporarilyUnavailable = response else { return XCTFail("unread captions reported as silence") }
+            guard case .pendingLiveSubtitle = response else { return XCTFail("unread captions reported as silence") }
         }
         assertPending()
         // After the retry budget, every segment of the same outage can answer without
         // blocking playback. The follower can still recover the first cue.
-        session.liveSubtitlePendingSince[10000] = Date().addingTimeInterval(-RemuxSession.liveCaptionRetrySeconds - 1)
+        guard case .pendingLiveSubtitle(_, let finish) = session.route(uri) else { return XCTFail("expected pending captions") }
+        XCTAssertNil(finish(false))
+        XCTAssertEqual(finish(true), Data(session.emptySubtitleBody().utf8))
         for path in [uri, "sub10000-1.vtt"] {
             guard case .data(let data, _) = session.route(path) else { return XCTFail("outage blocked playback") }
             XCTAssertEqual(String(decoding: data, as: UTF8.self), session.emptySubtitleBody())
         }
-        session.liveSubtitlePendingSince.removeAll()
+        session.liveSubtitleOutages.removeAll()
         session.followLiveSubtitles([sub], headers: [:])
         // The first request gets a 503, the second a malformed body. Neither confirms silence.
         for attempt in 2...3 {
             XCTAssertTrue(spinMainRunLoop(seconds: 4) { origin.requests.filter { $0.path == "/sub.vtt" }.count >= attempt })
             assertPending()
+            guard case .data(let body, _) = session.route("sub10000-1.vtt") else { return XCTFail("valid silent file was blocked by another file") }
+            XCTAssertEqual(body, Data(session.emptySubtitleBody().utf8))
         }
         try "WEBVTT\n\n00:00:00.100 --> 00:00:01.500\nKNOWN-CUE\n\n"
             .write(to: root.appendingPathComponent("sub.vtt"), atomically: true, encoding: .utf8)

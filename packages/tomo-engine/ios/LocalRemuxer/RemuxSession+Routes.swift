@@ -61,7 +61,7 @@ extension RemuxSession {
             return .mediaPlaylist(playlist)
         }
         // "sub{stream}-{segment}.vtt": one window of an engine-decoded text
-        // track. Only VOD waits for the read loop.
+        // track. Pending live captions are checked asynchronously on the same request.
         if name.hasPrefix("sub"), name.hasSuffix(".vtt"), name.contains("-") {
             let parts = name.dropFirst(3).dropLast(4).split(separator: "-", omittingEmptySubsequences: false)
             guard parts.count == 2, let index = Int(parts[0]), let segment = Int(parts[1]), segment >= 0 else { return .notFound }
@@ -80,8 +80,14 @@ extension RemuxSession {
                 return .data(Data(emptySubtitleBody().utf8), contentType: "text/vtt")
             }
             if config.isLive, subtitle.isEngineText {
-                guard let body = liveSubtitleBody(streamIndex: index, segment: segment) else { return .temporarilyUnavailable }
-                return .data(Data(body.utf8), contentType: "text/vtt")
+                if let body = liveSubtitleBody(streamIndex: index, segment: segment) {
+                    return .data(Data(body.utf8), contentType: "text/vtt")
+                }
+                let started = DispatchTime.now()
+                return .pendingLiveSubtitle(deadline: started + Self.liveCaptionRetrySeconds) { [weak self] expired in
+                    guard let self, !self.isCancelled, !self.hasFailed else { return nil }
+                    return self.liveSubtitleBody(streamIndex: index, segment: segment, expiredRequestStart: expired ? started : nil).map { Data($0.utf8) }
+                }
             }
             guard subtitle.isEngineText else { return .notFound }
             if let body = subtitleSegment(streamIndex: index, segment: segment) {

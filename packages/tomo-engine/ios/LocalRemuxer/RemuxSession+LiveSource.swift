@@ -127,7 +127,7 @@ extension RemuxSession {
         for track in tracks {
             let streamIndex = Int32(track.index)
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                var read = Set<URL>()
+                var read: [Int: URL] = [:]
                 while let self, !self.isCancelled, !self.hasFailed {
                     // The follower starts before the first keyframe. Do not lose a full
                     // playlist poll interval while the video clock is still opening.
@@ -136,9 +136,6 @@ extension RemuxSession {
                         continue
                     }
                     var wait = 2.0
-                    let began = Date()
-                    var complete = false
-                    var fetched = false
                     self.stateLock.lock()
                     let uri = self.liveSubtitleURIs[track.index]
                     self.stateLock.unlock()
@@ -146,39 +143,54 @@ extension RemuxSession {
                        case .status(200..<300, let landed, let body) = EndpointProbe.request(playlistURL, headers: headers, keepBody: true, timeout: 5),
                        let playlist = body.flatMap({ String(data: $0, encoding: .utf8) }),
                        playlist.prefix(while: { !$0.isNewline }) == "#EXTM3U" {
-                        let lines = playlist.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
-                        let target = lines.first { $0.hasPrefix("#EXT-X-TARGETDURATION:") }.flatMap { Double($0.dropFirst("#EXT-X-TARGETDURATION:".count)) }
-                        wait = max(1, (target ?? 4) / 2)
-                        let paths = lines.filter { !$0.isEmpty && !$0.hasPrefix("#") }.suffix(10)
-                        let segments = paths.compactMap { URL(string: $0, relativeTo: landed ?? playlistURL)?.absoluteURL }
-                        complete = !segments.isEmpty && segments.count == paths.count
-                        for url in segments where !read.contains(url) && !self.isCancelled {
-                            guard case .status(200..<300, _, let data) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
+                        let media = LiveMediaPlaylist.parse(playlist, base: landed ?? playlistURL)
+                        wait = max(1, media.targetDuration > 0 ? media.targetDuration / 2 : 2)
+                        let segments = media.segments.suffix(10)
+                        for segment in segments where !self.isCancelled {
+                            guard let url = URL(string: segment.url), read[segment.mediaSequence] != url,
+                                  case .status(200..<300, _, let data) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
                                   let text = data.flatMap({ String(data: $0, encoding: .utf8) }),
-                                  text.drop(while: { $0 == "\u{FEFF}" }).hasPrefix("WEBVTT") else {
-                                complete = false
-                                continue
+                                  text.drop(while: { $0 == "\u{FEFF}" }).hasPrefix("WEBVTT") else { continue }
+                            let cues = self.liveSourceCues(text)
+                            // A broken cue must not turn a malformed file into confirmed silence.
+                            guard !cues.isEmpty || !text.contains("-->") else { continue }
+                            self.stateLock.lock()
+                            guard self.liveSubtitleURIs[track.index] == uri else {
+                                self.stateLock.unlock()
+                                break
                             }
-                            read.insert(url)
-                            fetched = true
-                            // Serve the opening cues without waiting for every later VTT download.
-                            self.placeLiveCues(self.liveSourceCues(text), streamIndex: streamIndex)
+                            read[segment.mediaSequence] = url
+                            self.placeLiveCuesLocked(cues, streamIndex: streamIndex)
+                            self.liveSubtitleLastRead[streamIndex] = .now()
+                            self.liveSubtitleOutages.remove(streamIndex)
+                            if let date = segment.programDate, segment.duration.isFinite, segment.duration > 0 {
+                                self.recordLiveSubtitleCoverageLocked(streamIndex, date: date, duration: segment.duration)
+                            }
+                            self.stateLock.unlock()
                         }
-                        read.formIntersection(segments)
+                        let window = Set(segments.map(\.mediaSequence))
+                        read = read.filter { window.contains($0.key) }
                     }
-                    self.stateLock.lock()
-                    // An unchanged playlist fetched after a cut says nothing about
-                    // captions for that cut. It must not reset the retry budget either.
-                    if fetched, complete, self.liveSubtitleURIs[track.index] == uri {
-                        self.liveSubtitlePolledAt[streamIndex] = began
-                        self.liveSubtitlePendingSince[streamIndex] = nil
-                    }
-                    self.stateLock.unlock()
                     let until = Date().addingTimeInterval(wait)
                     while Date() < until, !self.isCancelled, !self.hasFailed { usleep(100_000) }
                 }
             }
         }
+    }
+
+    /// Merge only successfully read, contiguous VTT windows. Keep gaps for failed files.
+    func recordLiveSubtitleCoverageLocked(_ index: Int32, date: Date, duration: Double) {
+        var spans = liveSubtitleCoverage[index] ?? []
+        spans.append(DateInterval(start: date, duration: duration))
+        var merged: [DateInterval] = []
+        for span in spans.sorted(by: { $0.start < $1.start }) {
+            if let last = merged.last, span.start.timeIntervalSince(last.end) <= 0.001 {
+                merged[merged.count - 1] = DateInterval(start: last.start, end: max(last.end, span.end))
+            } else {
+                merged.append(span)
+            }
+        }
+        liveSubtitleCoverage[index] = Array(merged.suffix(32))
     }
 
     /// The live generation's anchor, nil before the first keyframe.
@@ -211,12 +223,16 @@ extension RemuxSession {
         guard !cues.isEmpty else { return [] }
         stateLock.lock()
         defer { stateLock.unlock() }
+        placeLiveCuesLocked(cues, streamIndex: streamIndex)
+        return cues.filter { pendingLiveCues[streamIndex]?[$0] != nil }
+    }
+
+    private func placeLiveCuesLocked(_ cues: [TextSubtitleCue], streamIndex: Int32) {
         let now = Date()
         for cue in cues { pendingLiveCues[streamIndex, default: [:]][cue] = now }
         if let last = liveSegmentStarts.keys.max(), let start = liveSegmentStarts[last] {
             placePendingLiveCuesLocked(through: start + (liveDurations[last] ?? 0), now: now)
         }
-        return cues.filter { pendingLiveCues[streamIndex]?[$0] != nil }
     }
 
     /// The real cut can be several seconds beyond the configured target on a copied stream.

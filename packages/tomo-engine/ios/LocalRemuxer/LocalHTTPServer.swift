@@ -32,6 +32,8 @@ enum LocalHTTPResponse {
     /// 410: this variant is gone for good. AVPlayer does not retry it and moves to another variant
     /// of the same master (measured; WWDC17 514 says the same of permanent errors).
     case gone
+    /// Keep the original connection open without occupying a worker or asking AVPlayer to retry.
+    case pendingLiveSubtitle(deadline: DispatchTime, read: (_ expired: Bool) -> Data?)
     case temporarilyUnavailable
     case badRequest
 
@@ -381,6 +383,8 @@ final class LocalHTTPServer {
             case .gone:
                 NSLog("[LocalHTTPServer] 410 %@", path)
                 self.send(connection, status: "410 Gone", contentType: "text/plain", body: Data(), onDone: traced(410, 0))
+            case .pendingLiveSubtitle(let deadline, let read):
+                self.sendLiveSubtitle(connection, deadline: deadline, read: read, traced: traced)
             case .temporarilyUnavailable:
                 self.send(connection, status: "503 Service Unavailable", contentType: "text/plain", body: Data(), extraHeaders: "Retry-After: 1\r\n", onDone: traced(503, 0))
             case .badRequest:
@@ -494,6 +498,25 @@ final class LocalHTTPServer {
         guard end >= start else { return nil }
         let slice = data.subdata(in: start..<(end + 1))
         return (slice, "Content-Range: bytes \(start)-\(end)/\(data.count)\r\n")
+    }
+
+    private func sendLiveSubtitle(_ connection: NWConnection, deadline: DispatchTime, read: @escaping (Bool) -> Data?,
+                                  traced: @escaping (Int, Int) -> (DispatchTime?) -> Void) {
+        workQueue.asyncAfter(deadline: min(.now() + .milliseconds(50), deadline)) { [weak self] in
+            guard let self else { return }
+            switch connection.state {
+            case .cancelled, .failed: return
+            default: break
+            }
+            let expired = DispatchTime.now() >= deadline
+            if let data = read(expired) {
+                self.send(connection, status: "200 OK", contentType: "text/vtt", body: data, onDone: traced(200, data.count))
+            } else if expired {
+                self.send(connection, status: "404 Not Found", contentType: "text/plain", body: Data(), onDone: traced(404, 0))
+            } else {
+                self.sendLiveSubtitle(connection, deadline: deadline, read: read, traced: traced)
+            }
+        }
     }
 
     private func send(_ connection: NWConnection, status: String, contentType: String, body: Data, extraHeaders: String = "", onDone: ((DispatchTime?) -> Void)? = nil) {

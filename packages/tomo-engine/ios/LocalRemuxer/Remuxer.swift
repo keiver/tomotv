@@ -346,7 +346,7 @@ final class RemuxSession {
     // Live state. Written on the pipeline thread, read by the playlist under stateLock.
     /// Real length of each closed live segment; cuts land on keyframes, so EXTINF is measured.
     var liveDurations: [Int: Double] = [:]
-    /// Actual cut times used to wait for the subtitle poll after each cut.
+    /// Actual local cut times.
     var liveDates: [Int: Date] = [:]
     /// Output second each live segment starts at, where its subtitle window opens.
     var liveSegmentStarts: [Int: Double] = [:]
@@ -360,6 +360,9 @@ final class RemuxSession {
         liveProgramDates[segment] = origin.addingTimeInterval(seconds)
         liveDates[segment] = now
         liveSegmentStarts[segment] = seconds
+        if !liveSubtitleURIs.isEmpty, let anchor = sessionAnchorSeconds {
+            liveSubtitleDates[segment] = liveHlsFeed?.videoDate(at: anchor + seconds)
+        }
         // Drain before a completed segment becomes visible to the subtitle route.
         if !pendingLiveCues.isEmpty { placePendingLiveCuesLocked(through: seconds, now: now) }
     }
@@ -374,12 +377,14 @@ final class RemuxSession {
     var liveSubtitleRenditions: [String] = []
     /// Live text subtitle track -> the playlist URI of its rendition.
     var liveSubtitleURIs: [Int: String] = [:]
-    /// Live text subtitle track -> when the last complete poll with new VTT data began.
-    var liveSubtitlePolledAt: [Int32: Date] = [:]
+    /// Provider dates, separate from the locally generated HLS presentation dates.
+    var liveSubtitleDates: [Int: Date] = [:]
+    var liveSubtitleCoverage: [Int32: [DateInterval]] = [:]
     /// Provider-clock cues awaiting the video cut that establishes their output window.
     var pendingLiveCues: [Int32: [TextSubtitleCue: Date]] = [:]
-    /// First unanswered caption request since the last complete poll, shared by a track's segments.
-    var liveSubtitlePendingSince: [Int32: Date] = [:]
+    /// Do not charge the wait again for every segment during a continuous outage.
+    var liveSubtitleLastRead: [Int32: DispatchTime] = [:]
+    var liveSubtitleOutages = Set<Int32>()
     /// Segment index -> generation that opened there. Every entry after segment 0 is a splice.
     var liveGenerationStarts: [Int: Int] = [0: 0]
     /// Splices whose bookkeeping the prune dropped; DISCONTINUITY-SEQUENCE counts them still.
