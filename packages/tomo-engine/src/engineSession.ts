@@ -89,6 +89,7 @@ export interface EngineProgressReading {
   bytesRead: number;
   elapsedSeconds: number;
   readSeconds: number;
+  readWindowSeconds?: number;
   /** The engine's source state; anything but "ready" is a start still opening, probing or hunting a keyframe. */
   sourceState?: string;
 }
@@ -101,7 +102,9 @@ export interface EngineProgressReading {
 export function stillPullingInput<T extends EngineProgressReading>(progress: T | null | undefined, bytesSeen: number, readBoundShare: number): progress is T {
   if (progress == null || !progress.alive || progress.bytesRead <= 0 || progress.bytesRead <= bytesSeen || progress.elapsedSeconds <= 0) return false;
   if (progress.sourceState !== undefined && progress.sourceState !== "ready") return true;
-  return progress.readSeconds / progress.elapsedSeconds >= readBoundShare;
+  // Opening and probing accrue wall time before packet reads are timed.
+  const windowSeconds = progress.readWindowSeconds ?? progress.elapsedSeconds;
+  return windowSeconds > 0 && progress.readSeconds / windowSeconds >= readBoundShare;
 }
 
 /** The session is alive and read more since `bytesSeen`, at any pace: with the server off, the only reason to keep waiting. */

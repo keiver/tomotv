@@ -35,6 +35,14 @@ final class LiveHlsFeed {
     private var layouts: [String: TsLayout] = [:]
     private var servesAsItCame = false // set by a segment its playlist's first ids cannot carry, for every playlist
 
+    // FFmpeg's input counter only sees the loopback master during open.
+    private var downloaded: Int64 = 0
+    var segmentBytesRead: Int64 {
+        lock.lock()
+        defer { lock.unlock() }
+        return downloaded
+    }
+
     private let segmentCacheLimit = 12
 
     /// One reused session for every origin fetch, so connections stay alive across segments; its idle
@@ -174,6 +182,9 @@ final class LiveHlsFeed {
             NSLog("[LiveHlsFeed] segment %@-%d fetch FAILED after %.2fs", id, mediaSequence, Date().timeIntervalSince(segStart))
             return nil
         }
+        lock.lock()
+        downloaded += Int64(payload.count)
+        lock.unlock()
         let segTook = Date().timeIntervalSince(segStart)
         if segTook > 2 { NSLog("[LiveHlsFeed] segment %@-%d fetch slow %.2fs (%d KB)", id, mediaSequence, segTook, payload.count / 1024) }
 

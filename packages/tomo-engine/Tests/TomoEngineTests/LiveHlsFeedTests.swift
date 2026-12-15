@@ -56,6 +56,9 @@ final class LiveHlsFeedTests: XCTestCase {
 
         let first = TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 0))))
         let second = TsTimestampShift.observe([UInt8](try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 1))))
+        XCTAssertEqual(feed.segmentBytesRead, Int64(seg0.count + seg1.count))
+        _ = feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 1)
+        XCTAssertEqual(feed.segmentBytesRead, Int64(seg0.count + seg1.count), "cached data is not new progress")
         XCTAssertEqual(first.firstPts, 0) // the first segment anchors the output timeline at 0
         XCTAssertEqual(second.firstPts, 180_000) // 2 s later on the output clock, not the provider's reset to 3000
         XCTAssertGreaterThan(second.firstPts!, first.lastPts!) // the reset became a forward step

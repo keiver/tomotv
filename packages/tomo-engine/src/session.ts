@@ -505,6 +505,8 @@ export type EngineProgress = {
   bytesRead: number;
   readSeconds: number;
   elapsedSeconds: number;
+  /** Wall time since packet read accounting began. Older engines only report session time. */
+  readWindowSeconds?: number;
   sourceState?: string;
   recovering?: boolean;
   hasPlayableSupplier?: boolean;
@@ -525,6 +527,7 @@ export async function engineProgress(token: string): Promise<EngineProgress | nu
       bytesRead: progress.bytesRead,
       readSeconds: progress.readSeconds,
       elapsedSeconds: progress.elapsedSeconds,
+      ...(typeof progress.readWindowSeconds === "number" ? { readWindowSeconds: progress.readWindowSeconds } : {}),
       ...(typeof progress.sourceState === "string" ? { sourceState: progress.sourceState } : {}),
       ...(typeof progress.recovering === "boolean" ? { recovering: progress.recovering } : {}),
       ...(typeof progress.hasPlayableSupplier === "boolean" ? { hasPlayableSupplier: progress.hasPlayableSupplier } : {}),

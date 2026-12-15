@@ -165,7 +165,9 @@ final class ReadBoundPreflightTests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
         let later = session.progress()
         XCTAssertGreaterThan(later["bytesRead"] as? Int64 ?? 0, earlyBytes)
-        let elapsed = later["elapsedSeconds"] as? Double ?? 0
+        let elapsed = try XCTUnwrap(later["readWindowSeconds"] as? Double)
+        XCTAssertGreaterThan(elapsed, 0)
+        XCTAssertLessThan(elapsed, try XCTUnwrap(later["elapsedSeconds"] as? Double))
         let waited = later["readSeconds"] as? Double ?? 0
         XCTAssertGreaterThanOrEqual(waited / max(elapsed, 0.001), 0.6, "read \(waited)s of \(elapsed)s")
 

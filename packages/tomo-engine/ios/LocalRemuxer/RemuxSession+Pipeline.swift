@@ -895,11 +895,13 @@ extension RemuxSession {
         defer { stateLock.unlock() }
         // Rungs a copy-only master never listed are no supplier AVPlayer can reach.
         let serverAvailable = !copyOnlyMaster && !adoptedStarts.isEmpty && config.tiers.indices.contains { !rungsUnavailable.contains($0) }
+        let now = Date()
         return [
             "alive": !cancelled && !failed,
-            "bytesRead": pulledBytes,
+            "bytesRead": max(pulledBytes, liveHlsFeed?.segmentBytesRead ?? 0),
             "readSeconds": pulledReadSeconds,
-            "elapsedSeconds": Date().timeIntervalSince(startedAt),
+            "elapsedSeconds": now.timeIntervalSince(startedAt),
+            "readWindowSeconds": readWindowStartedAt.map { now.timeIntervalSince($0) } ?? 0,
             "sourceState": sourceState.rawValue,
             "recovering": recovering,
             "hasPlayableSupplier": !cancelled && !failed && (sourceReady || serverAvailable),
@@ -2371,6 +2373,8 @@ extension RemuxSession {
             : nil
         stateLock.lock()
         if let description { inputDescription = description }
+        readWindowStartedAt = Date()
+        pulledReadSeconds = 0
         sourceReady = true
         sourceState = .ready
         inputStreamsResolved = true

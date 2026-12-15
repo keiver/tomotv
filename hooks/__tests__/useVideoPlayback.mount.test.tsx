@@ -98,8 +98,16 @@ let mockTierDeclared = false;
 
 /** The engine's own failure report; null while the session lives. */
 let mockFailure: () => { token: string; message: string } | null = () => null;
-let mockProgress: () => { alive: boolean; bytesRead: number; readSeconds: number; elapsedSeconds: number; sourceState?: string; recovering?: boolean; hasPlayableSupplier?: boolean } | null = () =>
-  null;
+let mockProgress: () => {
+  readWindowSeconds?: number;
+  alive: boolean;
+  bytesRead: number;
+  readSeconds: number;
+  elapsedSeconds: number;
+  sourceState?: string;
+  recovering?: boolean;
+  hasPlayableSupplier?: boolean;
+} | null = () => null;
 let throughputListener: ((sample: unknown) => void) | null = null;
 /** The live session's subtitle playlist requests, as the engine reports them. */
 let mockSubtitleRequest: ((request: { token: string; streamIndex: number; requestedAt: number }) => void) | null = null;
@@ -1465,6 +1473,37 @@ describe("useVideoPlayback (mounted)", () => {
       mockCanRemux.mockResolvedValue(true);
       mockDetails.mockResolvedValue(liveChannel());
       (openChannel as jest.Mock).mockReset().mockRejectedValue(new Error("The server did not open video-1"));
+    });
+
+    it("keeps a live source that finished probing late and delivers segment zero after 40 seconds", async () => {
+      mockDetails.mockResolvedValue(originChannel());
+      mockPreflight = () => null;
+      jest.useFakeTimers();
+      let ready = false;
+      mockProgress = () =>
+        ready
+          ? { alive: true, bytesRead: 470092, elapsedSeconds: 40, readSeconds: 8.16, readWindowSeconds: 8.22, sourceState: "ready" }
+          : { alive: true, bytesRead: 22900, elapsedSeconds: 20, readSeconds: 0, sourceState: "warming" };
+      try {
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        await act(async () => {
+          jest.advanceTimersByTime(20_000);
+        });
+        ready = true;
+        await act(async () => {
+          jest.advanceTimersByTime(20_000);
+        });
+        expect(mockProbeEmit).toHaveBeenCalledWith("preflight", expect.objectContaining({ extendedSeconds: 40 }));
+        await act(async () => {
+          jest.advanceTimersByTime(1790);
+          throughputListener!({ generation: 0, segment: 0, produceSeconds: 10, segmentSeconds: 5, readSeconds: 10, cushion: 0, throttled: false, thermal: "nominal" });
+        });
+        expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
+        expect(mockProbeEmit).not.toHaveBeenCalledWith("error", expect.anything());
+        await act(async () => renderer.unmount());
+      } finally {
+        jest.useRealTimers();
+      }
     });
 
     it("plays a channel read from its origin with no server open", async () => {

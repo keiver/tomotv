@@ -284,6 +284,8 @@ final class RemuxSession {
     var announcedCopyBandwidth: Int?
     /// The pull since the pipeline started, for the app's pre-flight (progress(); under stateLock).
     var pulledBytes: Int64 = 0
+    /// Packet reads are timed only after the input has opened and the muxers are ready.
+    var readWindowStartedAt: Date?
     var pulledReadSeconds: Double = 0
     /// The input context from its open until its close, pipeline thread only: the interrupt callback
     /// reads its IO byte count for `pulledBytes` while the open, the probe and the keyframe hunt run.

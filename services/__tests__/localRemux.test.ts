@@ -210,7 +210,17 @@ describe("engine stage replay", () => {
 
 describe("engineProgress", () => {
   it("preserves native supplier recovery state", async () => {
-    const progress = { alive: true, bytesRead: 2048, readSeconds: 1, elapsedSeconds: 3, sourceState: "retry-wait", recovering: true, hasPlayableSupplier: true, sourceRetryAfterSeconds: 2 };
+    const progress = {
+      alive: true,
+      bytesRead: 2048,
+      readSeconds: 1,
+      elapsedSeconds: 3,
+      readWindowSeconds: 1.2,
+      sourceState: "retry-wait",
+      recovering: true,
+      hasPlayableSupplier: true,
+      sourceRetryAfterSeconds: 2,
+    };
     mockEngineProgress.mockResolvedValueOnce(progress);
     await expect(engineProgress("active-token")).resolves.toEqual(progress);
     expect(mockEngineProgress).toHaveBeenCalledWith("active-token");
