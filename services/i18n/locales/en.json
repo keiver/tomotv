@@ -428,7 +428,7 @@
   "appearance.edit": "Edit",
   "appearance.backgroundHeader": "BACKGROUND",
   "appearance.backgroundArtwork": "Folder artwork",
-  "appearance.backgroundArtworkHint": "The default: folders glow with their artwork",
+  "appearance.backgroundArtworkHint": "Folders glow with their artwork",
   "appearance.backgroundAccent": "Theme color",
   "appearance.backgroundAccentHint": "Tinted with the theme color",
   "appearance.backgroundClear": "Clear",

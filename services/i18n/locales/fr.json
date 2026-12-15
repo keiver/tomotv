@@ -428,7 +428,7 @@
   "appearance.edit": "Modifier",
   "appearance.backgroundHeader": "ARRIÈRE-PLAN",
   "appearance.backgroundArtwork": "Visuels des dossiers",
-  "appearance.backgroundArtworkHint": "Par défaut : les dossiers s'éclairent de leurs visuels",
+  "appearance.backgroundArtworkHint": "Les dossiers s'éclairent de leurs visuels",
   "appearance.backgroundAccent": "Couleur du thème",
   "appearance.backgroundAccentHint": "Teinté de la couleur du thème",
   "appearance.backgroundClear": "Neutre",
