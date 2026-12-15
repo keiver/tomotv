@@ -1,17 +1,15 @@
 import { AmbientBackground } from "@/components/ambient-background";
-import { ChannelGroupSection } from "@/components/live-tv/channel-group-section";
 import { PadSheet } from "@/components/pad-sheet";
 import { ListRow } from "@/components/settings/ListRow";
 import { settingsStyles, sideInsets } from "@/components/settings/styles";
 import { tick } from "@/components/settings/tick";
-import { useCardPalette } from "@/hooks/useCardPalette";
 import { useChannelFilterChoices } from "@/hooks/useChannelFilterChoices";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
 import { t } from "@/services/i18n";
-import { updateLiveTvPreferences, type ChannelFilter, type ChannelIdentity } from "@/services/liveTvPreferences";
-import { Stack, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
+import { updateLiveTvPreferences, type ChannelFilter } from "@/services/liveTvPreferences";
+import { useRouter } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -19,22 +17,13 @@ const IS_TV = Platform.isTV;
 // iPad presents the picker over the app as the info panel's fitted card.
 const IS_PAD = !IS_TV && Platform.OS === "ios" && Platform.isPad;
 
-/**
- * The channel wall's group picker: one sunken list, the picked group ticked, a press switches and returns.
- * Opened with a channel, it holds the channel's favorite and groups instead, and a ✕ closes it.
- */
+/** The channel wall's group picker: one sunken list, the picked group ticked, a press switches and returns. */
 export default function ChannelGroupsScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
-  const { accent } = useCardPalette();
   const choices = useChannelFilterChoices();
   const { filter } = useLiveTvPreferences();
-  const params = useLocalSearchParams<{ channelId?: string; channelName?: string; channelNumber?: string }>();
-  const channel = useMemo<ChannelIdentity | null>(
-    () => (params.channelName ? { Id: params.channelId, Name: params.channelName, ChannelNumber: params.channelNumber } : null),
-    [params.channelId, params.channelName, params.channelNumber],
-  );
   const [roomHeight, setRoomHeight] = useState(0);
   const [titleHeight, setTitleHeight] = useState(0);
   const pick = useCallback(
@@ -44,13 +33,6 @@ export default function ChannelGroupsScreen() {
     },
     [router],
   );
-  const screenOptions = useMemo<NativeStackNavigationOptions>(
-    () => ({
-      unstable_headerRightItems: () => [{ type: "button", label: t("common.close"), icon: { type: "sfSymbol", name: "xmark" }, tintColor: accent, onPress: () => router.back() }],
-    }),
-    [router, accent],
-  );
-
   const choiceRows = choices.map((choice, index) => {
     const picked = choice.filter === filter;
     return (
@@ -70,11 +52,11 @@ export default function ChannelGroupsScreen() {
   if (IS_PAD) {
     return (
       <PadSheet onClose={() => router.back()} fit="center">
-        <ScrollView style={styles.padScroll} contentContainerStyle={styles.padContent} keyboardShouldPersistTaps="handled">
+        <ScrollView style={styles.padScroll} contentContainerStyle={styles.padContent}>
           <View style={styles.padTitle}>
             <Text style={settingsStyles.sectionHeaderText}>{t("liveTv.groupsHeader")}</Text>
           </View>
-          {channel ? <ChannelGroupSection channel={channel} /> : <View style={[settingsStyles.section, styles.card]}>{choiceRows}</View>}
+          <View style={[settingsStyles.section, styles.card]}>{choiceRows}</View>
         </ScrollView>
       </PadSheet>
     );
@@ -92,20 +74,13 @@ export default function ChannelGroupsScreen() {
               <Text style={settingsStyles.sectionHeaderText}>{t("liveTv.groupsHeader")}</Text>
             </View>
           ) : null}
-          {channel ? (
-            <ScrollView style={{ maxHeight: Math.max(0, roomHeight - titleHeight) }} showsVerticalScrollIndicator={!IS_TV} keyboardShouldPersistTaps="handled">
-              <ChannelGroupSection channel={channel} />
+          <View style={[settingsStyles.section, styles.card]}>
+            <ScrollView style={{ maxHeight: Math.max(0, roomHeight - titleHeight) }} showsVerticalScrollIndicator={!IS_TV}>
+              {choiceRows}
             </ScrollView>
-          ) : (
-            <View style={[settingsStyles.section, styles.card]}>
-              <ScrollView style={{ maxHeight: Math.max(0, roomHeight - titleHeight) }} showsVerticalScrollIndicator={!IS_TV}>
-                {choiceRows}
-              </ScrollView>
-            </View>
-          )}
+          </View>
         </View>
       </View>
-      {channel && !IS_TV && <Stack.Screen options={screenOptions} />}
     </View>
   );
 }
