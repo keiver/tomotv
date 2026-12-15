@@ -4,6 +4,14 @@ import { NO_GUIDE_PREFIX } from "@/utils/guide";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
+
 let mockCanvasMounts = 0;
 let mockFocused = true;
 const mockPush = jest.fn();
@@ -82,7 +90,7 @@ describe("Live TV program info navigation", () => {
   async function canvas() {
     let tree!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      tree = TestRenderer.create(<LiveTvRoute />);
+      tree = create(<LiveTvRoute />);
     });
     return tree.root.findByType(GuideCanvas).props;
   }
@@ -130,7 +138,7 @@ describe("Live TV program info navigation", () => {
 describe("Live TV bar on iPhone, iPad and Mac", () => {
   const headerItems = async () => {
     await act(async () => {
-      TestRenderer.create(<LiveTvRoute />);
+      create(<LiveTvRoute />);
     });
     return mockScreenOptions.unstable_headerRightItems?.() ?? [];
   };
@@ -171,7 +179,7 @@ async function refreshThenLand(landed: Partial<typeof mockGuide>) {
   Object.assign(mockGuide, { rows: [], isLoading: false, error: null });
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
-    renderer = TestRenderer.create(<LiveTvRoute />);
+    renderer = create(<LiveTvRoute />);
   });
   const press = renderer.root.findByType(GuideCanvas).props.hudRow.props.cornerActions.props.onPress as () => void;
   mockGuide.isLoading = true;
@@ -211,7 +219,7 @@ describe("Live TV refresh", () => {
   it("stays silent on a first open that fetched no programs", async () => {
     Object.assign(mockGuide, { rows: [{ programs: [{}] }], isLoading: false, isUpdating: false, error: null });
     await act(async () => {
-      TestRenderer.create(<LiveTvRoute />);
+      create(<LiveTvRoute />);
     });
     expect(showToast).not.toHaveBeenCalled();
   });
@@ -220,7 +228,7 @@ describe("Live TV refresh", () => {
     Object.assign(mockGuide, { rows: [], isLoading: true, isUpdating: true, error: null });
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<LiveTvRoute />);
+      renderer = create(<LiveTvRoute />);
     });
     Object.assign(mockGuide, { rows: [{ programs: [{}] }], isLoading: false, isUpdating: false });
     await act(async () => renderer.update(<LiveTvRoute />));
@@ -237,7 +245,7 @@ describe("Live TV refresh", () => {
     Object.assign(mockGuide, { rows: [], isLoading: true, isUpdating: true, error: null });
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<LiveTvRoute />);
+      renderer = create(<LiveTvRoute />);
     });
     Object.assign(mockGuide, { rows: [{ programs: [{}] }], isLoading: false, isUpdating: false });
     await act(async () => renderer.update(<LiveTvRoute />));
@@ -252,7 +260,7 @@ describe("Live TV refresh", () => {
     Object.assign(mockGuide, { rows: [], isLoading: false, error: null });
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<LiveTvRoute />);
+      renderer = create(<LiveTvRoute />);
     });
     const press = renderer.root.findByType(GuideCanvas).props.hudRow.props.cornerActions.props.onPress as () => void;
     mockGuide.isLoading = true;

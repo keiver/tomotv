@@ -20,6 +20,14 @@ import {
 import { programInfoParams } from "@/utils/programInfo";
 import { formatClock } from "@/utils/guide";
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
+
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
 jest.mock("expo-router", () => ({
@@ -129,7 +137,7 @@ async function mount(item: object, params = { videoId: (item as { Id: string }).
   (fetchItemDetails as jest.Mock).mockResolvedValue(item);
   let tree: TestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    tree = TestRenderer.create(<VideoInfoScreen />);
+    tree = create(<VideoInfoScreen />);
   });
   await settle();
   return tree!;

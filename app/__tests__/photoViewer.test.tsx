@@ -114,7 +114,7 @@ test("the viewer opens in the saved whole or fill choice, and saves a change to 
   });
   expect(tree.root.findByType(PageViewer).props.restFit).toBe("whole");
   expect(getUiPreferences().photoFit).toBe("whole");
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("steps photos on TV left and right presses", async () => {
@@ -141,7 +141,7 @@ test("steps photos on TV left and right presses", async () => {
     mockTvHandler?.({ eventType: "left" });
   });
   expect(counter(tree)).toMatch(/1\| \/ \|2/);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a spinner holds the screen while the photo set loads", async () => {
@@ -151,7 +151,7 @@ test("a spinner holds the screen while the photo set loads", async () => {
     tree = TestRenderer.create(<PhotoViewerScreen />);
   });
   expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(1);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("the preview draws while the photo loads, and the spinner under it goes once it has", async () => {
@@ -171,7 +171,7 @@ test("the preview draws while the photo loads, and the spinner under it goes onc
     page.props.onLoad();
   });
   expect(tree.root.findAllByType(ActivityIndicator)).toHaveLength(0);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a GIF asks without WebP, so it keeps the request it had", async () => {
@@ -187,7 +187,7 @@ test("a GIF asks without WebP, so it keeps the request it had", async () => {
   });
   const gif = tree.root.findAllByType(Image).find((node) => node.props.source.uri === "http://server/p2");
   expect(gif?.props.source.headers).toBeUndefined();
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a recursive open paints the pressed photo while the sweep still runs, then reseats it in the set", async () => {
@@ -211,7 +211,7 @@ test("a recursive open paints the pressed photo while the sweep still runs, then
   });
   expect(counter(tree)).toContain("Two");
   expect(counter(tree)).toMatch(/2\| \/ \|3/);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a set that lands first mounts at the pressed index, and the late single result is ignored", async () => {
@@ -232,7 +232,7 @@ test("a set that lands first mounts at the pressed index, and the late single re
     resolveSingle(mockPhotos[1]);
   });
   expect(counter(tree)).toMatch(/2\| \/ \|2/);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a set that fails before the pressed photo lands still shows the photo, not the error screen", async () => {
@@ -256,7 +256,7 @@ test("a set that fails before the pressed photo lands still shows the photo, not
   });
   expect(counter(tree)).not.toContain("Unable to Load Photos");
   expect(counter(tree)).toContain("Two");
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a plain open with no cached folder paints the pressed photo first, then the sweep widens it", async () => {
@@ -279,7 +279,7 @@ test("a plain open with no cached folder paints the pressed photo first, then th
   });
   expect(counter(tree)).toContain("Two");
   expect(counter(tree)).toMatch(/2\| \/ \|2/);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 test("a set without the pressed photo leaves it shown alone", async () => {
@@ -302,7 +302,7 @@ test("a set without the pressed photo leaves it shown alone", async () => {
   });
   expect(counter(tree)).toContain("Stray");
   expect(counter(tree)).not.toMatch(/\| \/ \|/);
-  tree.unmount();
+  act(() => tree.unmount());
 });
 
 async function mountViewer() {
@@ -341,7 +341,7 @@ describe("a shuffled library", () => {
     expect(fetchFolderPhotos).not.toHaveBeenCalled();
     await act(async () => mockTvHandler?.({ eventType: "right" }));
     expect(counter(tree)).toContain("Three");
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("near the end of the held list it reads the pages after the ones the folder screen read, and steps on into them", async () => {
@@ -359,7 +359,7 @@ describe("a shuffled library", () => {
       await act(async () => mockTvHandler?.({ eventType: "right" }));
       expect(counter(tree)).toContain(name);
     }
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("the slideshow waits on the last photo held while more are loading, then goes on", async () => {
@@ -386,7 +386,7 @@ describe("a shuffled library", () => {
     expect(counter(tree)).toContain("Three");
     await act(async () => countdown?.(true));
     expect(counter(tree)).toContain("Two");
-    tree.unmount();
+    act(() => tree.unmount());
     timing.mockRestore();
   });
 
@@ -409,7 +409,7 @@ describe("a shuffled library", () => {
     expect(slotsAsked()).toEqual([1, 1]);
     await act(async () => countdown?.(true));
     expect(counter(tree)).toContain("Three");
-    tree.unmount();
+    act(() => tree.unmount());
     timing.mockRestore();
   });
 
@@ -431,7 +431,7 @@ describe("a shuffled library", () => {
     await act(async () => countdown?.(true));
     expect(counter(tree)).toContain("Two");
     expect(slotsAsked()).toEqual([1]);
-    tree.unmount();
+    act(() => tree.unmount());
     timing.mockRestore();
   });
 
@@ -445,7 +445,7 @@ describe("a shuffled library", () => {
 
     expect(counter(tree)).toContain("Two");
     expect(counter(tree)).toMatch(/1\| \/ \|3/);
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("the saved view is read under the library the push names, not the folder", async () => {
@@ -456,7 +456,7 @@ describe("a shuffled library", () => {
     const tree = await mountViewer();
 
     expect(counter(tree)).toContain("Three");
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("a slideshow pushed with no library reads the folder's own view, which has no shuffle", async () => {
@@ -467,7 +467,7 @@ describe("a shuffled library", () => {
     const tree = await mountViewer();
 
     expect(counter(tree)).toContain("One");
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("with a status filter the held list comes first and the rest of the filtered set follows", async () => {
@@ -482,7 +482,7 @@ describe("a shuffled library", () => {
     expect(counter(tree)).toMatch(/1\| \/ \|3/);
     await act(async () => mockTvHandler?.({ eventType: "right" }));
     expect(counter(tree)).toContain("Three");
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("with a status filter a held photo the filtered set leaves out is dropped", async () => {
@@ -498,7 +498,7 @@ describe("a shuffled library", () => {
       await act(async () => mockTvHandler?.({ eventType: "right" }));
       expect(counter(tree)).toContain(name);
     }
-    tree.unmount();
+    act(() => tree.unmount());
   });
 });
 
@@ -514,14 +514,14 @@ describe("a library with a changed sort", () => {
     expect(fetchFolderPhotos).toHaveBeenCalledWith("f1", expect.objectContaining({ sortBy: "DateCreated", sortOrder: "Descending" }));
     expect(fetchFilteredVideos).not.toHaveBeenCalled();
     expect(counter(tree)).toMatch(/Two.*2\| \/ \|3/);
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("the default sort asks for the folder's photos with no sort named", async () => {
     const tree = await mountViewer();
 
     expect(fetchFolderPhotos).toHaveBeenCalledWith("f1", undefined);
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("the Slideshow button's whole subtree is read in that sort", async () => {
@@ -532,7 +532,7 @@ describe("a library with a changed sort", () => {
 
     expect(fetchFilteredVideos).toHaveBeenCalledWith("album1", expect.objectContaining({ sortBy: "DateCreated" }));
     expect(fetchRecursivePhotos).not.toHaveBeenCalled();
-    tree.unmount();
+    act(() => tree.unmount());
   });
 });
 
@@ -553,7 +553,7 @@ describe("a saved view that arrives while the viewer is open", () => {
 
     expect(counter(tree)).toMatch(/One.*2\| \/ \|2/);
     expect(tree.root.findAllByType(Image).some((node) => node.props.source.uri === "http://server/p1")).toBe(true);
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("a filter that leaves out the pressed photo replaces the list and keeps the photo on screen", async () => {
@@ -570,7 +570,7 @@ describe("a saved view that arrives while the viewer is open", () => {
     });
 
     expect(counter(tree)).toMatch(/Two.*1\| \/ \|2/);
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("a changed filter reads the set again", async () => {
@@ -585,7 +585,7 @@ describe("a saved view that arrives while the viewer is open", () => {
 
     expect(fetchFilteredVideos).toHaveBeenCalledTimes(2);
     expect((fetchFilteredVideos as jest.Mock).mock.calls[1][1]).toEqual(expect.objectContaining({ favorite: true }));
-    tree.unmount();
+    act(() => tree.unmount());
   });
 
   test("the photo stepped to stays on screen with its own name and count", async () => {
@@ -603,6 +603,6 @@ describe("a saved view that arrives while the viewer is open", () => {
     });
 
     expect(counter(tree)).toMatch(/One.*2\| \/ \|2/);
-    tree.unmount();
+    act(() => tree.unmount());
   });
 });

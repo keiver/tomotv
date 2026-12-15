@@ -24,18 +24,22 @@ jest.mock("@/components/settings/RollingFieldRow", () => ({
 
 let mockCategoryIds: Record<string, string[]> = {};
 jest.mock("@/hooks/useCategoryChannelIds", () => ({ useCategoryChannelIds: () => mockCategoryIds }));
+jest.mock("@/hooks/useTunerGroups", () => ({ useTunerGroups: () => null }));
 
 const channel = { Id: "c1", Name: "One", ChannelNumber: "7" };
 const row = (tree: TestRenderer.ReactTestRenderer, title: string) => tree.root.findByProps({ testID: `row:${title}` });
 const checked = (tree: TestRenderer.ReactTestRenderer, title: string) => row(tree, title).props.accessibilityState.checked;
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
 function mount(visibleRows?: number) {
   let tree: TestRenderer.ReactTestRenderer | undefined;
   act(() => {
     tree = TestRenderer.create(<ChannelGroupSection channel={channel} visibleRows={visibleRows} />);
   });
+  mounted.push(tree!);
   return tree!;
 }
+afterEach(() => act(() => mounted.splice(0).forEach((tree) => tree.unmount())));
 const capRows = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((node) => (node.type as unknown) === "View" && typeof node.props.onLayout === "function");
 const listCap = (tree: TestRenderer.ReactTestRenderer) => tree.root.findByProps({ nestedScrollEnabled: true }).props.style.maxHeight;
 

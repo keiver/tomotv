@@ -7,6 +7,14 @@ import React from "react";
 import { StyleSheet, View, type ViewStyle } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
+
 const episode = { Id: "episode-15", Name: "Episode 15", Type: "Episode", ParentId: "season-3", SeasonId: "season-3", SeriesId: "series-1" } as unknown as JellyfinItem;
 
 jest.mock("expo-router", () => ({
@@ -74,7 +82,7 @@ async function mountPanel(): Promise<() => Row> {
   (useLocalSearchParams as jest.Mock).mockReturnValue({ videoId: "episode-15", inFolderId: "season-4" });
   let renderer!: TestRenderer.ReactTestRenderer;
   await act(async () => {
-    renderer = TestRenderer.create(<VideoInfoScreen />);
+    renderer = create(<VideoInfoScreen />);
   });
   return () => {
     const rows = renderer.root.findAllByType(View).filter((node) => {

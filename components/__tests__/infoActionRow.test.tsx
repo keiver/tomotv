@@ -7,6 +7,14 @@ jest.mock("@/components/FocusableButton", () => ({ FocusableButton: () => null, 
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
 jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
+
 const { FocusableButton } = jest.requireMock("@/components/FocusableButton") as { FocusableButton: React.ComponentType };
 type CircleProps = { accessibilityLabel: string; onFocus: () => void; onBlur: () => void; onPress?: () => void };
 const stopCircle = (renderer: TestRenderer.ReactTestRenderer) =>
@@ -17,7 +25,7 @@ describe("InfoActionRow stop circle", () => {
     const stop = jest.fn(async () => true);
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow onStopRecording={stop} />);
+      renderer = create(<InfoActionRow onStopRecording={stop} />);
     });
     await act(async () => stopCircle(renderer)!.onFocus());
     await act(async () => renderer.update(<InfoActionRow />));
@@ -31,7 +39,7 @@ describe("InfoActionRow stop circle", () => {
   it("goes at once when the recording stops without focus on it", async () => {
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow onStopRecording={jest.fn(async () => true)} />);
+      renderer = create(<InfoActionRow onStopRecording={jest.fn(async () => true)} />);
     });
     await act(async () => renderer.update(<InfoActionRow />));
     expect(stopCircle(renderer)).toBeUndefined();
@@ -49,7 +57,7 @@ describe("InfoActionRow played toggle wording", () => {
     const toggle = jest.fn(async () => true);
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow read onToggleWatched={toggle} />);
+      renderer = create(<InfoActionRow read onToggleWatched={toggle} />);
     });
     expect(labels(renderer)).toEqual(["info.markRead"]);
     expect(words(renderer)).toContain("info.markRead");
@@ -68,7 +76,7 @@ describe("InfoActionRow played toggle wording", () => {
     const props = { onToggleFavorite: jest.fn(async () => true), onToggleProgress: jest.fn(() => true) };
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow {...props} />);
+      renderer = create(<InfoActionRow {...props} />);
     });
     expect(words(renderer).slice(0, 2)).toEqual(["info.addFavorite", "info.clearProgress"]);
     expect(renderer.root.findAllByType(Text)[0].props.numberOfLines).toBe(2);
@@ -82,7 +90,7 @@ describe("InfoActionRow played toggle wording", () => {
     const { Text } = jest.requireActual("react-native");
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow isFavorite onToggleFavorite={jest.fn(async () => true)} />);
+      renderer = create(<InfoActionRow isFavorite onToggleFavorite={jest.fn(async () => true)} />);
     });
     const label = renderer.root.findAllByType(Text)[0].props;
     expect(label.adjustsFontSizeToFit).toBeUndefined();
@@ -93,7 +101,7 @@ describe("InfoActionRow played toggle wording", () => {
     const { StyleSheet, Text, View } = jest.requireActual("react-native");
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow onToggleFavorite={jest.fn(async () => true)} onToggleProgress={jest.fn(() => true)} />);
+      renderer = create(<InfoActionRow onToggleFavorite={jest.fn(async () => true)} onToggleProgress={jest.fn(() => true)} />);
     });
     await act(async () => renderer.root.findAllByType(View)[0].props.onLayout({ nativeEvent: { layout: { width: 400 } } }));
     expect(StyleSheet.flatten(renderer.root.findAllByType(FocusableButton)[0].parent!.props.style).width).toBe(84);
@@ -112,7 +120,7 @@ describe("InfoActionRow played toggle wording", () => {
     const { Text } = jest.requireActual("react-native");
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow extras={[{ key: "subtitles", icon: "text-outline", label: "Find subtitles", onPress: jest.fn() }]} />);
+      renderer = create(<InfoActionRow extras={[{ key: "subtitles", icon: "text-outline", label: "Find subtitles", onPress: jest.fn() }]} />);
     });
     expect(renderer.root.findAllByType(Text)[0].props.children).toBe("Find\nsubtitles");
     expect((renderer.root.findByType(FocusableButton).props as CircleProps).accessibilityLabel).toBe("Find subtitles");
@@ -121,7 +129,7 @@ describe("InfoActionRow played toggle wording", () => {
   it("reports a book marked as read after the write lands", async () => {
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow read onToggleWatched={jest.fn(async () => true)} />);
+      renderer = create(<InfoActionRow read onToggleWatched={jest.fn(async () => true)} />);
     });
     await act(async () => (renderer.root.findByType(FocusableButton).props as CircleProps).onPress!());
     expect(words(renderer)).toContain("info.markedRead");
@@ -133,7 +141,7 @@ describe("InfoActionRow layout", () => {
     const { StyleSheet, View } = jest.requireActual("react-native");
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow onToggleFavorite={jest.fn(async () => true)} onToggleWatched={jest.fn(async () => true)} />);
+      renderer = create(<InfoActionRow onToggleFavorite={jest.fn(async () => true)} onToggleWatched={jest.fn(async () => true)} />);
     });
     const [wrap, row] = renderer.root.findAllByType(View).map((node: TestRenderer.ReactTestInstance) => StyleSheet.flatten(node.props.style));
     expect(wrap).toMatchObject({ alignSelf: "stretch", maxWidth: "100%" });
@@ -162,7 +170,7 @@ describe("InfoActionRow toggles and actions", () => {
   const mountRow = async (props: React.ComponentProps<typeof InfoActionRow>) => {
     let renderer!: TestRenderer.ReactTestRenderer;
     await act(async () => {
-      renderer = TestRenderer.create(<InfoActionRow {...props} />);
+      renderer = create(<InfoActionRow {...props} />);
     });
     return renderer;
   };

@@ -10,6 +10,14 @@ import { useLocalSearchParams } from "expo-router";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
+
 const episode = {
   Id: "episode-15",
   Name: "Episode 15",
@@ -97,7 +105,7 @@ const mockFolderPath = fetchItemFolderPath as jest.Mock;
 async function offersShowInFolder(params: Record<string, string>): Promise<boolean> {
   mockParams.mockReturnValue(params);
   await act(async () => {
-    TestRenderer.create(<VideoInfoScreen />);
+    create(<VideoInfoScreen />);
   });
   return mockLabels.includes(t("info.showInFolder"));
 }
