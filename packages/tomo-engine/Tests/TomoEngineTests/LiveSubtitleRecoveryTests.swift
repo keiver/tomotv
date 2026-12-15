@@ -4,6 +4,56 @@ import XCTest
 @testable import TomoEngine
 
 final class LiveSubtitleRecoveryTests: XCTestCase {
+    func testLiveSubtitleRequestReturnsPromptlyAndRetriesFailedReadsBeforeReportingSilence() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        try "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXTINF:2,\nsub.vtt\n#EXTINF:2,\nsilent.vtt\n"
+            .write(to: root.appendingPathComponent("sub.m3u8"), atomically: true, encoding: .utf8)
+        try "not a subtitle".write(to: root.appendingPathComponent("sub.vtt"), atomically: true, encoding: .utf8)
+        try "WEBVTT\n\n".write(to: root.appendingPathComponent("silent.vtt"), atomically: true, encoding: .utf8)
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        origin.refusals = ["/sub.vtt": 1]
+        let sub = RemuxSubtitle(index: 10000, name: "English", language: "en", vttUrl: "", localVtt: "",
+                                isDefault: true, isForced: false, isImage: false, isEngineText: true)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, audioTracks: [], subtitles: [sub], isLive: true, liveSegmentSeconds: 2))
+        defer { session.stop() }
+        session.sessionAnchorSeconds = 0
+        session.liveSubtitleURIs[sub.index] = origin.base + "/sub.m3u8"
+        session.textSubtitles[10000] = TextSubtitleDecoder(liveStreamIndex: 10000)
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        video.completed.formUnion([0, 1])
+        session.liveSegmentStarts = [0: 0, 1: 2, 2: 4]
+        session.liveDurations = [0: 2, 1: 2]
+        session.liveDates = [1: Date(), 2: Date()]
+        let uri = "sub10000-0.vtt"
+        func assertPending() {
+            let start = Date()
+            let response = session.route(uri)
+            XCTAssertLessThan(Date().timeIntervalSince(start), 1)
+            guard case .temporarilyUnavailable = response else { return XCTFail("unread captions reported as silence") }
+        }
+        assertPending()
+        session.followLiveSubtitles([sub], headers: [:])
+        // The first request gets a 503, the second a malformed body. Neither confirms silence.
+        for attempt in 2...3 {
+            XCTAssertTrue(spinMainRunLoop(seconds: 4) { origin.requests.filter { $0.path == "/sub.vtt" }.count >= attempt })
+            assertPending()
+        }
+        try "WEBVTT\n\n00:00:00.100 --> 00:00:01.500\nKNOWN-CUE\n\n"
+            .write(to: root.appendingPathComponent("sub.vtt"), atomically: true, encoding: .utf8)
+        XCTAssertTrue(spinMainRunLoop(seconds: 4) {
+            guard case .data = session.route("sub10000-1.vtt"),
+                  case .data(let data, _) = session.route(uri) else { return false }
+            return String(decoding: data, as: UTF8.self).contains("KNOWN-CUE")
+        })
+        guard case .data(let data, _) = session.route("sub10000-1.vtt") else { return XCTFail("missing silent segment") }
+        XCTAssertTrue(String(decoding: data, as: UTF8.self).hasPrefix("WEBVTT"))
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("-->"))
+    }
+
     func testReopenedMasterRenewsTheURLsOfRunningSubtitlePollersWithoutSwappingTracks() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("live-subs-renew-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)

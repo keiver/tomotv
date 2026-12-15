@@ -1258,23 +1258,23 @@ extension RemuxSession {
         return out
     }
 
-    /// A completed live segment's cues, on the output timeline, once the rendition was read after the segment was cut.
-    func liveSubtitleBody(streamIndex: Int, segment: Int) -> String {
+    /// Never hold a loopback request open for an upstream poll. A silent window needs a
+    /// successful poll after the cut, but cues already placed on the timeline are available now.
+    func liveSubtitleBody(streamIndex: Int, segment: Int) -> String? {
         stateLock.lock()
         let decoder = textSubtitles[Int32(streamIndex)]
         let start = liveSegmentStarts[segment]
         let duration = liveDurations[segment]
-        let cutAt = liveDates[segment + 1] ?? Date()
+        let cutAt = liveDates[segment + 1]
+        let polledAt = liveSubtitlePolledAt[Int32(streamIndex)]
         stateLock.unlock()
-        guard let decoder, let start, let duration else { return emptySubtitleBody() }
-        _ = waitUntil(deadline: 4) { [weak self] in
-            guard let self else { return true }
-            self.stateLock.lock()
-            defer { self.stateLock.unlock() }
-            return self.cancelled || (self.liveSubtitlePolledAt[Int32(streamIndex)].map { $0 >= cutAt } ?? false)
+        guard let decoder, let start, let duration else { return nil }
+        let cues = decoder.cues(from: start, to: start + duration)
+        if cues.isEmpty {
+            guard let cutAt, let polledAt, polledAt >= cutAt else { return nil }
         }
         var out = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n"
-        for cue in decoder.cues(from: start, to: start + duration) {
+        for cue in cues {
             out += "\n" + webVTTTimestamp(cue.start) + " --> " + webVTTTimestamp(cue.end) + "\n"
             out += cue.text + "\n"
         }

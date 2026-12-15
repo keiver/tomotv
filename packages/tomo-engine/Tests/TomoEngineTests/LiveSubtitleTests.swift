@@ -103,7 +103,7 @@ final class LiveSubtitleTests: XCTestCase {
 
     /// Seconds from binding the host AVPlayer, once the session holds its start buffer, until its clock moves,
     /// and the legible options it lists, for a channel with or without a default WebVTT rendition.
-    private func playerStart(withSubtitles: Bool, bufferSeconds: Double = 0) throws -> (seconds: Double, legible: Int) {
+    private func playerStart(withSubtitles: Bool, bufferSeconds: Double = 0, missingPlaylist: Bool = false) throws -> (seconds: Double, legible: Int) {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("live-subs-player-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
         let channel = try startChannel(in: root, defaultSubtitle: true)
@@ -113,12 +113,19 @@ final class LiveSubtitleTests: XCTestCase {
         }
         let origin = try RecordingDirectoryServer(root: root)
         defer { origin.stop() }
+        if missingPlaylist { origin.refusals = ["/subs.m3u8": 100] }
         var config = makeConfig(durationSeconds: 0, inputUrl: "\(origin.base)/\(withSubtitles ? "master" : "live").m3u8", audioTracks: [], isLive: true, liveSegmentSeconds: 2)
         config.liveBufferSeconds = bufferSeconds
         let session = try RemuxSession(config: config)
         let loopback = LocalHTTPServer { path in
             let parts = path.split(separator: "/").map(String.init)
             return parts.count == 2 && parts[0] == session.token ? session.route(parts[1]) : .notFound
+        }
+        let pending = DispatchSemaphore(value: 0)
+        if missingPlaylist {
+            loopback.requestObserver = { request in
+                if request.path.hasSuffix(".vtt"), request.status == 503 { pending.signal() }
+            }
         }
         let port = try loopback.start()
         defer { loopback.stop() }
@@ -135,8 +142,21 @@ final class LiveSubtitleTests: XCTestCase {
                       "never played: \(String(describing: player.currentItem?.error))")
         let seconds = Date().timeIntervalSince(bound)
         let legible = player.currentItem?.asset.mediaSelectionGroup(forMediaCharacteristic: .legible)?.options.count ?? 0
+        if missingPlaylist {
+            let item = try XCTUnwrap(player.currentItem)
+            let group = try XCTUnwrap(item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible))
+            item.select(try XCTUnwrap(group.options.first), in: group)
+            XCTAssertTrue(spinMainRunLoop(seconds: 8) { pending.wait(timeout: .now()) == .success })
+            let position = player.currentTime().seconds
+            XCTAssertTrue(spinMainRunLoop(seconds: 15) { player.currentTime().seconds > position + 5 })
+        }
         player.pause()
         return (seconds, legible)
+    }
+
+    func testAVPlayerAdvancesWhileDefaultCaptionsAreUnavailable() throws {
+        let result = try playerStart(withSubtitles: true, missingPlaylist: true)
+        XCTAssertGreaterThanOrEqual(result.legible, 1)
     }
 
     func testADefaultLiveSubtitleRenditionDoesNotDelayTheFirstFrameBehindTheStartBuffer() throws {
@@ -374,7 +394,8 @@ final class LiveSubtitleTests: XCTestCase {
     }
 
     private func cueTexts(_ session: RemuxSession, segment: Int) -> [String] {
-        session.liveSubtitleBody(streamIndex: 10_000, segment: segment).components(separatedBy: "\n\n").dropFirst()
+        guard let body = session.liveSubtitleBody(streamIndex: 10_000, segment: segment) else { return [] }
+        return body.components(separatedBy: "\n\n").dropFirst()
             .compactMap { $0.split(separator: "\n").last.map(String.init) }
     }
 

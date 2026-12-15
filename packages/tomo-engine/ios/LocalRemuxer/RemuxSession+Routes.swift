@@ -61,7 +61,7 @@ extension RemuxSession {
             return .mediaPlaylist(playlist)
         }
         // "sub{stream}-{segment}.vtt": one window of an engine-decoded text
-        // track. Blocks on the read loop, like a media segment does.
+        // track. Only VOD waits for the read loop.
         if name.hasPrefix("sub"), name.hasSuffix(".vtt"), name.contains("-") {
             let parts = name.dropFirst(3).dropLast(4).split(separator: "-", omittingEmptySubsequences: false)
             guard parts.count == 2, let index = Int(parts[0]), let segment = Int(parts[1]), segment >= 0 else { return .notFound }
@@ -80,7 +80,8 @@ extension RemuxSession {
                 return .data(Data(emptySubtitleBody().utf8), contentType: "text/vtt")
             }
             if config.isLive, subtitle.isEngineText {
-                return .data(Data(liveSubtitleBody(streamIndex: index, segment: segment).utf8), contentType: "text/vtt")
+                guard let body = liveSubtitleBody(streamIndex: index, segment: segment) else { return .temporarilyUnavailable }
+                return .data(Data(body.utf8), contentType: "text/vtt")
             }
             guard subtitle.isEngineText else { return .notFound }
             if let body = subtitleSegment(streamIndex: index, segment: segment) {

@@ -127,27 +127,33 @@ extension RemuxSession {
         for track in tracks {
             let streamIndex = Int32(track.index)
             DispatchQueue.global(qos: .utility).async { [weak self] in
-                var read = Set<String>()
+                var read = Set<URL>()
                 var waiting: [(cue: TextSubtitleCue, since: Date)] = []
                 while let self, !self.isCancelled, !self.hasFailed {
                     var wait = 2.0
                     let began = Date()
+                    var complete = false
                     self.stateLock.lock()
                     let uri = self.liveSubtitleURIs[track.index]
                     self.stateLock.unlock()
                     if let uri, let playlistURL = URL(string: uri), self.liveAnchorSeconds() != nil,
                        case .status(200..<300, let landed, let body) = EndpointProbe.request(playlistURL, headers: headers, keepBody: true, timeout: 5),
-                       let playlist = body.flatMap({ String(data: $0, encoding: .utf8) }) {
+                       let playlist = body.flatMap({ String(data: $0, encoding: .utf8) }),
+                       playlist.prefix(while: { !$0.isNewline }) == "#EXTM3U" {
                         let lines = playlist.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
                         let target = lines.first { $0.hasPrefix("#EXT-X-TARGETDURATION:") }.flatMap { Double($0.dropFirst("#EXT-X-TARGETDURATION:".count)) }
                         wait = max(1, (target ?? 4) / 2)
-                        let segments = lines.filter { !$0.isEmpty && !$0.hasPrefix("#") }
-                            .compactMap { URL(string: $0, relativeTo: landed ?? playlistURL)?.absoluteString }
-                        for segment in segments.suffix(10) where !read.contains(segment) && !self.isCancelled {
-                            guard let url = URL(string: segment),
-                                  case .status(200..<300, _, let data) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
-                                  let text = data.flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
-                            read.insert(segment)
+                        let paths = lines.filter { !$0.isEmpty && !$0.hasPrefix("#") }.suffix(10)
+                        let segments = paths.compactMap { URL(string: $0, relativeTo: landed ?? playlistURL)?.absoluteURL }
+                        complete = !segments.isEmpty && segments.count == paths.count
+                        for url in segments where !read.contains(url) && !self.isCancelled {
+                            guard case .status(200..<300, _, let data) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
+                                  let text = data.flatMap({ String(data: $0, encoding: .utf8) }),
+                                  text.drop(while: { $0 == "\u{FEFF}" }).hasPrefix("WEBVTT") else {
+                                complete = false
+                                continue
+                            }
+                            read.insert(url)
                             waiting += self.liveSourceCues(text).map { ($0, Date()) }
                         }
                         read.formIntersection(segments)
@@ -155,7 +161,10 @@ extension RemuxSession {
                     let unplaced = Set(self.placeLiveCues(waiting.map(\.cue), streamIndex: streamIndex))
                     waiting = waiting.filter { unplaced.contains($0.cue) && Date().timeIntervalSince($0.since) < 60 }
                     self.stateLock.lock()
-                    self.liveSubtitlePolledAt[streamIndex] = began
+                    // Only a complete read of the current rendition can confirm a silent window.
+                    if complete, self.liveSubtitleURIs[track.index] == uri {
+                        self.liveSubtitlePolledAt[streamIndex] = began
+                    }
                     self.stateLock.unlock()
                     let until = Date().addingTimeInterval(wait)
                     while Date() < until, !self.isCancelled, !self.hasFailed { usleep(100_000) }
