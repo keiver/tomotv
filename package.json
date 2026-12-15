@@ -68,7 +68,7 @@
     "test:release": "node --test scripts/release-tests/*.test.mjs",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
-    "test:local": "tsc --noEmit && npm run test:coverage && npm run lint && npm run licenses:check && node scripts/package-versions.mjs --check && node scripts/package-versions.mjs --files && npm run test:playback:manifest && npm run test:shots && npm run test:release",
+    "test:local": "tsc --noEmit && npm run test:coverage && npm run lint && npm run licenses && git diff --exit-code constants/bundled-licenses.ts && node scripts/package-versions.mjs --check && node scripts/package-versions.mjs --files && npm run test:playback:manifest && npm run test:shots && npm run test:release && npm run test:engine",
     "prebuild:tv": "python3 scripts/native-build-lock.py env EXPO_TV=1 EXPO_MACCATALYST=0 expo prebuild --clean",
     "prebuild:dual": "bash scripts/prebuild-dual.sh",
     "prebuild": "python3 scripts/native-build-lock.py env EXPO_TV=0 EXPO_MACCATALYST=0 expo prebuild --clean",
