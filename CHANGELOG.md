@@ -25,7 +25,7 @@ All notable changes to Tomo TV are documented here.
   - Blur: Off, Light, Medium, Strong
   - The picture is kept on the device as a JPEG no larger than the screen. A library picture the system removed is fetched again, one try per launch
   - Two new native modules, `ImagePicker` and `ImageWriter`
-- A switch per card badge kind: item counts, episode and track numbers, Live TV marks
+- A switch per card badge kind: item count, episode and track number, Live TV status
 - Home draws the account's Jellyfin home sections in the account's order: My Media, Continue Watching, Continue Listening, Continue Reading, Next Up, Latest per library, Live TV and Active Recordings. Tomo's own rows are the other choice (Appearance, Home, Minimal)
 - Favorites on Home as a row per kind (movies, shows, episodes, videos, collections, albums, songs, channels), the default, as one row, or hidden
 - Home paints at launch from the last Home kept on the device, then each row reads the server

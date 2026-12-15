@@ -1,4 +1,5 @@
 import { CardSizePicker } from "@/components/settings/CardSizePicker";
+import { LabeledGlyph } from "@/components/settings/LabeledGlyph";
 import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { settingsStyles } from "@/components/settings/styles";
@@ -16,8 +17,8 @@ import { Platform, Text, View } from "react-native";
 
 const IS_TV = Platform.isTV;
 const BADGE_ROWS = {
-  count: { icon: "folder-outline", title: "appearance.badgeCount", hint: "appearance.badgeCountHint" },
-  index: { icon: "list-outline", title: "appearance.badgeIndex", hint: "appearance.badgeIndexHint" },
+  count: { icon: ({ color }: { color: string }) => <LabeledGlyph name="folder-outline" label="#" color={color} />, title: "appearance.badgeCount", hint: "appearance.badgeCountHint" },
+  index: { icon: ({ color }: { color: string }) => <LabeledGlyph name="tv-outline" label="E1" color={color} />, title: "appearance.badgeIndex", hint: "appearance.badgeIndexHint" },
   live: { icon: "radio-outline", title: "appearance.badgeLive", hint: "appearance.badgeLiveHint" },
 } as const;
 

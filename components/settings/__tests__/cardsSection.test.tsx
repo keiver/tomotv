@@ -3,6 +3,7 @@ import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { CardSizePicker } from "@/components/settings/CardSizePicker";
 import { CardsSection } from "@/components/settings/CardsSection";
+import { LabeledGlyph } from "@/components/settings/LabeledGlyph";
 import { ListRow } from "@/components/settings/ListRow";
 import { setCardZoom } from "@/services/cardZoom";
 import { t } from "@/services/i18n";
@@ -64,7 +65,7 @@ describe("CardsSection on touch and the Mac", () => {
     withPicker((_picker, tree) => {
       expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.children === "CARDS")).toHaveLength(1);
       const parts = tree.root.findAll((node) => node.type === ListRow || node.type === CardSizePicker);
-      expect(parts.map((node) => (node.type === ListRow ? node.props.title : "picker"))).toEqual(["Item counts", "Episode and track numbers", "Live TV marks", "picker"]);
+      expect(parts.map((node) => (node.type === ListRow ? node.props.title : "picker"))).toEqual(["Show item count", "Show episode number", "Show Live TV status", "picker"]);
       expect(parts.slice(0, 3).map((node) => [!!node.props.isFirst, !!node.props.isLast])).toEqual([
         [true, false],
         [false, false],
@@ -73,18 +74,27 @@ describe("CardsSection on touch and the Mac", () => {
     });
   });
 
+  it("leads the item count row with a folder marked #, the episode row with a TV marked E1 and the live TV row with the radio glyph", () => {
+    withPicker((_picker, tree) => {
+      const rows = tree.root.findAllByType(ListRow);
+      expect(rows[0].findByType(LabeledGlyph).props).toMatchObject({ name: "folder-outline", label: "#" });
+      expect(rows[1].findByType(LabeledGlyph).props).toMatchObject({ name: "tv-outline", label: "E1" });
+      expect(rows[2].props.icon).toBe("radio-outline");
+    });
+  });
+
   it("turns one kind of badge off and on from its row and leaves the other two alone", () => {
     withPicker((_picker, tree) => {
       const row = (title: string) => tree.root.findAllByType(ListRow).filter((node) => node.props.title === title)[0];
-      expect(row("Episode and track numbers").props.accessibilityState).toEqual({ checked: true });
-      act(() => row("Episode and track numbers").props.onPress());
+      expect(row("Show episode number").props.accessibilityState).toEqual({ checked: true });
+      act(() => row("Show episode number").props.onPress());
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: false, live: true });
-      expect(row("Episode and track numbers").props.accessibilityState).toEqual({ checked: false });
-      expect(row("Episode and track numbers").props.trailingIcon).toBeUndefined();
-      expect(row("Item counts").props.accessibilityState).toEqual({ checked: true });
-      act(() => row("Live TV marks").props.onPress());
+      expect(row("Show episode number").props.accessibilityState).toEqual({ checked: false });
+      expect(row("Show episode number").props.trailingIcon).toBeUndefined();
+      expect(row("Show item count").props.accessibilityState).toEqual({ checked: true });
+      act(() => row("Show Live TV status").props.onPress());
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: false, live: false });
-      act(() => row("Episode and track numbers").props.onPress());
+      act(() => row("Show episode number").props.onPress());
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: true, live: false });
     });
   });

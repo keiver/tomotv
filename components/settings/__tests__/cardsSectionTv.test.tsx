@@ -39,7 +39,7 @@ describe("CardsSection on TV", () => {
     act(() => {
       tree = TestRenderer.create(<CardsSection />);
     });
-    const titles = ["Item counts", "Episode and track numbers", "Live TV marks"];
+    const titles = ["Show item count", "Show episode number", "Show Live TV status"];
     const rows = tree.root.findAll((node) => titles.includes(node.props.title) && typeof node.props.onPress === "function" && node.props.subtitle !== undefined);
     expect([...new Set(rows.map((node) => node.props.title))]).toEqual(titles);
     act(() => tree.unmount());

@@ -82,12 +82,12 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Feature                                                                 | Apple TV | iPhone, iPad | Mac | Notes                                                     |
 | ----------------------------------------------------------------------- | -------- | ------------ | --- | --------------------------------------------------------- |
 | Home: Libraries, Continue, Favorites and New                            | Yes      | Yes          | Yes |                                                           |
-| Home with the account's Jellyfin sections, in the account's order       | Yes      | Yes          | Yes | Appearance, Home, Jellyfin Home Sections                  |
+| Home with the account's Jellyfin sections, in the account's order       | Yes      | Yes          | Yes | Appearance, Home Sections, Server defined                 |
 | Favorites on Home as one row, a row per kind, or hidden                 | Yes      | Yes          | Yes | Appearance, Favorites on Home                             |
 | Movies, shows, music videos, trailers and home videos                   | Yes      | Yes          | Yes |                                                           |
 | Collections and playlists                                               | Yes      | Yes          | Yes |                                                           |
 | Cards show progress, watched, favorite and episode numbers              | Yes      | Yes          | Yes |                                                           |
-| A switch per card badge: item counts, numbers, Live TV marks            | Yes      | Yes          | Yes | Appearance, Cards                                         |
+| A switch per card badge: item count, episode number, Live TV status     | Yes      | Yes          | Yes | Appearance, Cards                                         |
 | Pinch to make cards bigger or smaller                                   | No       | Yes          | Yes | Home, folders and search; Command-plus and minus on Mac   |
 | A folder with no picture shows a collage of what it holds               | Yes      | Yes          | Yes |                                                           |
 | Info panel: cast, ratings, plot, technical details                      | Yes      | Yes          | Yes | Hold a card to open it                                    |
