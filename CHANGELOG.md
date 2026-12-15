@@ -27,7 +27,7 @@ All notable changes to Tomo TV are documented here.
   - Two new native modules, `ImagePicker` and `ImageWriter`
 - A switch per card badge kind: item count, episode and track number, Live TV status
 - Home draws the account's Jellyfin home sections in the account's order: My Media, Continue Watching, Continue Listening, Continue Reading, Next Up, Latest per library, Live TV and Active Recordings. Tomo's own rows are the other choice (Appearance, Home, Minimal)
-- Favorites on Home as a row per kind (movies, shows, episodes, videos, collections, albums, songs, channels), the default, as one row, or hidden
+- Favorites on Home as a section per type (movies, shows, episodes, videos, collections, albums, songs, channels), the default, as one section, or hidden
 - Home paints at launch from the last Home kept on the device, then each row reads the server
 - Home mounts the rows that fit the screen. A row further down mounts and reads the server when it comes within one screen, then stays mounted. Coming back to Home reloads the rows near the screen, and the others as they are reached
 - Home rows no longer download each item's track list

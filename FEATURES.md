@@ -83,7 +83,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | ----------------------------------------------------------------------- | -------- | ------------ | --- | --------------------------------------------------------- |
 | Home: Libraries, Continue, Favorites and New                            | Yes      | Yes          | Yes |                                                           |
 | Home with the account's Jellyfin sections, in the account's order       | Yes      | Yes          | Yes | Appearance, Home Sections, Server defined                 |
-| Favorites on Home as one row, a row per kind, or hidden                 | Yes      | Yes          | Yes | Appearance, Favorites on Home                             |
+| Favorites on Home as one section, a section per type, or hidden         | Yes      | Yes          | Yes | Appearance, Favorites on Home                             |
 | Movies, shows, music videos, trailers and home videos                   | Yes      | Yes          | Yes |                                                           |
 | Collections and playlists                                               | Yes      | Yes          | Yes |                                                           |
 | Cards show progress, watched, favorite and episode numbers              | Yes      | Yes          | Yes |                                                           |

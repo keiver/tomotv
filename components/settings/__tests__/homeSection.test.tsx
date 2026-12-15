@@ -22,7 +22,7 @@ const chosen = (tree: TestRenderer.ReactTestRenderer) =>
 describe("HomeSection", () => {
   afterEach(() => updateUiPreferences({ homeLayout: DEFAULT_UI_PREFERENCES.homeLayout, homeFavorites: DEFAULT_UI_PREFERENCES.homeFavorites }));
 
-  it("lists the two layouts and the three favorites choices, Server defined and A row for each type first and chosen at first", () => {
+  it("lists the two layouts and the three favorites choices, Server defined and Grouped by type first and chosen at first", () => {
     const tree = render();
     expect(rows(tree).map((row) => row.props.title)).toEqual([
       t("appearance.homeJellyfin"),

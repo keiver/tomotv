@@ -12,9 +12,9 @@ const LAYOUT_ROWS = {
   jellyfin: { icon: "reorder-four-outline", title: "appearance.homeJellyfin", hint: "appearance.homeJellyfinHint" },
 } as const;
 const FAVORITES_ROWS = {
-  together: { icon: "heart-outline", title: "appearance.favoritesTogether", hint: undefined },
+  together: { icon: "heart-outline", title: "appearance.favoritesTogether", hint: "appearance.favoritesTogetherHint" },
   byType: { icon: "albums-outline", title: "appearance.favoritesByType", hint: "appearance.favoritesByTypeHint" },
-  hidden: { icon: "eye-off-outline", title: "appearance.favoritesHidden", hint: undefined },
+  hidden: { icon: "eye-off-outline", title: "appearance.favoritesHidden", hint: "appearance.favoritesHiddenHint" },
 } as const;
 
 /** Home on the Appearance screen: which rows it draws, then how it draws favorites. */
@@ -46,22 +46,19 @@ export function HomeSection() {
         <Text style={settingsStyles.sectionHeaderText}>{t("appearance.favoritesHeader")}</Text>
       </View>
       <View style={settingsStyles.section}>
-        {HOME_FAVORITES.map((mode, index) => {
-          const hint = FAVORITES_ROWS[mode].hint;
-          return (
-            <ListRow
-              key={mode}
-              icon={FAVORITES_ROWS[mode].icon}
-              title={t(FAVORITES_ROWS[mode].title)}
-              subtitle={hint ? t(hint) : undefined}
-              trailingIcon={homeFavorites === mode ? tick : undefined}
-              onPress={() => updateUiPreferences({ homeFavorites: mode })}
-              accessibilityState={{ selected: homeFavorites === mode }}
-              isFirst={index === 0}
-              isLast={index === HOME_FAVORITES.length - 1}
-            />
-          );
-        })}
+        {HOME_FAVORITES.map((mode, index) => (
+          <ListRow
+            key={mode}
+            icon={FAVORITES_ROWS[mode].icon}
+            title={t(FAVORITES_ROWS[mode].title)}
+            subtitle={t(FAVORITES_ROWS[mode].hint)}
+            trailingIcon={homeFavorites === mode ? tick : undefined}
+            onPress={() => updateUiPreferences({ homeFavorites: mode })}
+            accessibilityState={{ selected: homeFavorites === mode }}
+            isFirst={index === 0}
+            isLast={index === HOME_FAVORITES.length - 1}
+          />
+        ))}
       </View>
     </>
   );
