@@ -1568,6 +1568,10 @@ describe("useVideoPlayback (mounted)", () => {
       async function playToStable() {
         const mounted = await mount({ videoId: "video-1" });
         await act(async () => {
+          jest.advanceTimersByTime(1);
+        });
+        expect(mounted.ref.current!.get().state.type).toBe("INITIALIZING_PLAYER");
+        await act(async () => {
           mounted.ref.current!.get().videoCallbacks.onLoad({ duration: 0 } as never);
           jest.advanceTimersByTime(101);
         });
@@ -1577,6 +1581,7 @@ describe("useVideoPlayback (mounted)", () => {
           mounted.ref.current!.get().videoCallbacks.onProgress({ currentTime: 2, playableDuration: 60, seekableDuration: 120 } as never);
           jest.advanceTimersByTime(501);
         });
+        expect(mounted.ref.current!.get().state.type).toBe("PLAYING");
         return mounted;
       }
 
@@ -1588,12 +1593,71 @@ describe("useVideoPlayback (mounted)", () => {
         });
       };
 
-      it("steps the start buffer up once the feed under-delivers past stable playback", async () => {
+      it("counts an early stall once even when three slow segments straddle the first minute", async () => {
+        jest.useFakeTimers();
+        try {
+          const { ref, renderer } = await playToStable();
+          await act(async () => {
+            ref.current!.get().videoCallbacks.onPlaybackStateChanged({ isPlaying: true, isSeeking: false } as never);
+            jest.advanceTimersByTime(55_000);
+            throughputListener!({ ...starving, segment: 1 });
+            throughputListener!({ ...starving, segment: 2 });
+            ref.current!.get().videoCallbacks.onBuffer({ isBuffering: true });
+          });
+          expect(liveStartBufferSeconds("video-1")).toBe(6);
+          await act(async () => {
+            jest.advanceTimersByTime(6000);
+            ref.current!.get().videoCallbacks.onBuffer({ isBuffering: false });
+            throughputListener!({ ...starving, segment: 3 });
+          });
+          expect(liveStartBufferSeconds("video-1")).toBe(6);
+          expect(mockProbeEmit).not.toHaveBeenCalledWith("rebuffer", expect.anything());
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("does not escalate a first-minute stall still active after three more slow segments", async () => {
+        jest.useFakeTimers();
+        try {
+          const { ref, renderer } = await playToStable();
+          await act(async () => {
+            jest.advanceTimersByTime(55_000);
+            ref.current!.get().videoCallbacks.onBuffer({ isBuffering: true });
+            jest.advanceTimersByTime(30_000);
+          });
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(6);
+          expect(mockProbeEmit).not.toHaveBeenCalledWith("rebuffer", expect.anything());
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("does not reopen during the first minute even when only playhead progress reports playback", async () => {
+        jest.useFakeTimers();
+        try {
+          const { renderer } = await playToStable();
+          await feed();
+          expect(liveStartBufferSeconds("video-1")).toBe(2);
+          expect(mockProbeEmit).not.toHaveBeenCalledWith("rebuffer", expect.anything());
+          await act(async () => renderer.unmount());
+        } finally {
+          jest.useRealTimers();
+        }
+      });
+
+      it("steps the start buffer up once the feed under-delivers after the first minute", async () => {
         jest.useFakeTimers();
         try {
           const { ref, renderer } = await playToStable();
           expect(liveStartBufferSeconds("video-1")).toBe(2);
           mockProbeEmit.mockClear();
+          await act(async () => {
+            jest.advanceTimersByTime(60_000);
+          });
           await feed();
           expect(liveStartBufferSeconds("video-1")).toBe(6);
           // A deliberate reopen, not a failure: it reports a rebuffer and raises no error.
@@ -1619,6 +1683,9 @@ describe("useVideoPlayback (mounted)", () => {
         jest.useFakeTimers();
         try {
           const { renderer } = await playToStable();
+          await act(async () => {
+            jest.advanceTimersByTime(60_000);
+          });
           await feed();
           expect(liveStartBufferSeconds("video-1")).toBe(2);
           jest.clearAllTimers();
@@ -1634,6 +1701,9 @@ describe("useVideoPlayback (mounted)", () => {
         jest.useFakeTimers();
         try {
           const { renderer } = await playToStable();
+          await act(async () => {
+            jest.advanceTimersByTime(60_000);
+          });
           await feed();
           expect(liveStartBufferSeconds("video-1")).toBe(2);
           jest.clearAllTimers();

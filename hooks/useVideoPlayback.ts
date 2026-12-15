@@ -649,7 +649,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   // AVPlayer's buffer-empty event. Direct play is the one lane with no
   // recovery of its own, a starving session stalls WITHOUT an error, so
   // nothing fires the ladder and playback hangs forever.
-  const stallWatchRef = useRef<{ pos: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const stallWatchRef = useRef<{ pos: number; earlyLiveStall?: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
   // A live attempt's first minute of picture: a stall in it steps the channel's start buffer up (tomo-live startBuffer).
   type LiveStart = { attempt: number; at: number; stalled: boolean; clean: ReturnType<typeof setTimeout> | null };
   const liveStartRef = useRef<LiveStart | null>(null);
@@ -659,6 +659,16 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     liveStartRef.current = null;
   }, []);
   useEffect(() => endLiveStart, [endLiveStart]);
+  const noteLiveStart = useCallback(() => {
+    if (liveStartRef.current?.attempt === requestIdRef.current) return;
+    endLiveStart();
+    const start: LiveStart = { attempt: requestIdRef.current, at: Date.now(), stalled: false, clean: null };
+    start.clean = setTimeout(() => {
+      start.clean = null;
+      if (start.attempt === requestIdRef.current && !start.stalled) noteLiveCleanStart(videoId);
+    }, LIVE_POOR_START_WINDOW_MS);
+    liveStartRef.current = start;
+  }, [endLiveStart, videoId]);
 
   // Track last logged state for deduplication
   const lastLoggedAudioTracksRef = useRef<string>("");
@@ -1207,9 +1217,16 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           capFloorRef.current = offeredTierBandwidths(details, { serverVideoOnly })[0] ?? 0;
           const stopThroughput = subscribeEngineThroughput(token, (sample) => {
             if (!ownsAttempt() || localRemuxTokenRef.current !== token) return;
+            if (isLiveRef.current) {
+              if (readBound(sample)) yieldLiveRing();
+              // The first minute belongs to onBuffer. Keep its samples out of the later reopen decision.
+              const start = liveStartRef.current;
+              if (start?.attempt !== currentRequestId || Date.now() - start.at <= LIVE_POOR_START_WINDOW_MS || stallWatchRef.current?.earlyLiveStall) {
+                preflight.settle(sample);
+                return;
+              }
+            }
             throughputRef.current.samples = [...throughputRef.current.samples.slice(-7), sample];
-            // A read-bound live segment measured the link at its limit: the playing channel gets it whole.
-            if (isLiveRef.current && readBound(sample)) yieldLiveRing();
             if (preflight.settle(sample)) return;
             // On the tier lane the primary is unproducible by design; its starvation is not
             // a reason to abandon the tier for a higher-bitrate server transcode.
@@ -2127,6 +2144,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         }
       }
       const nowPlaying = !paused && (playerPlayingRef.current || stepped);
+      if (nowPlaying && isLiveRef.current) noteLiveStart();
       const wasPlaying = isPlayingRef.current;
 
       // The windows are undefined until the item's markers are known; a resume seek still
@@ -2184,7 +2202,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         }
       }
     },
-    [paused, state.type],
+    [paused, state.type, noteLiveStart],
   );
 
   const onBuffer = useCallback(
@@ -2200,13 +2218,15 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           // Learn once per stall for the next tune. Pausing here prevents AVPlayer from resuming when its buffer recovers.
           const start = liveStartRef.current;
           const now = Date.now();
-          if (start?.attempt === requestIdRef.current && now - start.at <= LIVE_POOR_START_WINDOW_MS) {
+          const earlyLiveStall = start?.attempt === requestIdRef.current && now - start.at <= LIVE_POOR_START_WINDOW_MS;
+          if (earlyLiveStall) {
             start.stalled = true;
             noteLiveStall(videoId, now - start.at);
           }
           const attempt = requestIdRef.current;
           const pos = currentTimeRef.current;
           stallWatchRef.current = {
+            earlyLiveStall,
             pos,
             timer: setTimeout(() => {
               stallWatchRef.current = null;
@@ -3379,22 +3399,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       if (event.isPlaying && isLiveRef.current) {
         liveChannel.notePlaying();
         admitUntilPlaying(null);
-        if (liveStartRef.current?.attempt !== requestIdRef.current) {
-          endLiveStart();
-          const start: LiveStart = { attempt: requestIdRef.current, at: Date.now(), stalled: false, clean: null };
-          start.clean = setTimeout(() => {
-            start.clean = null;
-            if (!start.stalled) noteLiveCleanStart(videoId);
-          }, LIVE_POOR_START_WINDOW_MS);
-          liveStartRef.current = start;
-        }
+        noteLiveStart();
       }
       // RNV's programmatic seek pauses the player itself and reports it with isSeeking.
       if (event.isPlaying) nativePausedRef.current = false;
       else if (!event.isSeeking) nativePausedRef.current = true;
       reportPauseChange(!event.isPlaying);
     },
-    [reportPauseChange, liveChannel, videoId, endLiveStart],
+    [reportPauseChange, liveChannel, noteLiveStart],
   );
 
   const onBandwidthUpdate = useCallback((event: OnBandwidthUpdateData) => {
