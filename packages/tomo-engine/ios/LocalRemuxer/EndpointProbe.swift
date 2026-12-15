@@ -85,20 +85,23 @@ enum EndpointProbe {
                 if case .refused(let why) = newestSegmentPath(text, base: base, headers: headers, timeout: timeout, cancelled: cancelled) { return "origin refused \(why)" }
                 return nil
             }
-            var paths = [Path](repeating: .unknown, count: variants.count)
-            let lock = NSLock()
-            DispatchQueue.concurrentPerform(iterations: variants.count) { index in
-                let path = variantPath(variants[index], headers: headers, timeout: timeout, cancelled: cancelled)
-                lock.lock()
-                paths[index] = path
-                lock.unlock()
-            }
-            let refusals = paths.compactMap { path -> String? in
-                if case .refused(let why) = path { return why }
-                return nil
-            }
-            return refusals.count == paths.count ? "origin refused every variant (\(refusals[0]))" : nil
+            return variantRefusal(variants, headers: headers, timeout: timeout, cancelled: cancelled)
         }
+    }
+
+    /// A playable or inconclusive path rules out a unanimous refusal. Check the selected
+    /// rendition first using the DRM read, and only visit alternatives after a refusal.
+    static func variantRefusal(_ variants: [URL], selected: URL? = nil, answer: Answer? = nil,
+                               headers: [String: String], timeout: TimeInterval, cancelled: () -> Bool) -> String? {
+        let ordered = selected.map { first in [first] + variants.filter { $0 != first } } ?? variants
+        var reason: String?
+        for url in ordered {
+            guard !cancelled() else { return nil }
+            let response = (url == selected ? answer : nil) ?? request(url, headers: headers, keepBody: true, timeout: timeout)
+            guard case .refused(let why) = variantPath(url, response: response, headers: headers, timeout: timeout, cancelled: cancelled) else { return nil }
+            if reason == nil { reason = why }
+        }
+        return reason.map { "origin refused every variant (\($0))" }
     }
 
     // MARK: - HLS paths
@@ -109,9 +112,8 @@ enum EndpointProbe {
         case unknown
     }
 
-    private static func variantPath(_ url: URL, headers: [String: String], timeout: TimeInterval, cancelled: () -> Bool) -> Path {
-        guard !cancelled() else { return .unknown }
-        switch request(url, headers: headers, keepBody: true, timeout: timeout) {
+    private static func variantPath(_ url: URL, response: Answer, headers: [String: String], timeout: TimeInterval, cancelled: () -> Bool) -> Path {
+        switch response {
         case .refused(let why):
             return .refused(why)
         case .unknown:

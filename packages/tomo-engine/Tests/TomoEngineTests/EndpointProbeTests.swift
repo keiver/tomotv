@@ -192,6 +192,18 @@ final class EndpointProbeTests: XCTestCase {
         XCTAssertEqual(EndpointProbe.hlsOriginRefusal("\(origin.base)/master.m3u8", headers: [:], timeout: 5), "origin refused every variant (playlist HTTP 404)")
     }
 
+    func testARefusedSelectedVariantStillChecksAlternativesWithoutReadingItAgain() throws {
+        let origin = try routes([
+            "/low.m3u8": Self.playlist(Self.media("low9.ts")),
+            "/low9.ts": .respond(206, body: "x"),
+        ])
+        let variants = EndpointProbe.variantURLs(Self.master, base: try XCTUnwrap(URL(string: origin.base)))
+        let selected = try XCTUnwrap(variants.last)
+        XCTAssertNil(EndpointProbe.variantRefusal(variants, selected: selected, answer: .status(403, finalURL: selected, body: nil),
+                                                  headers: [:], timeout: 5, cancelled: { false }))
+        XCTAssertEqual(origin.requests.map(\.path), ["/low.m3u8", "/low9.ts"])
+    }
+
     func testOneVariantServingKeepsTheOriginAlive() throws {
         let origin = try routes([
             "/master.m3u8": Self.playlist(Self.master),

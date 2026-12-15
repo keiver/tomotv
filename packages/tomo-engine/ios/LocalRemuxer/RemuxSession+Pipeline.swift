@@ -1528,7 +1528,8 @@ extension RemuxSession {
         // Unused reservations are no recent close; only a body the origin served can still count there.
         rangedLeases.forEach { $0.release(counted: rangedServedBody) }
         rangedLeases = []
-        let trimmedSource = trimmedLiveSource(config.inputUrl, headers: config.httpHeaders)
+        let probeOrigin = config.isLive && config.probeOrigin
+        let trimmedSource = trimmedLiveSource(config.inputUrl, headers: config.httpHeaders, probeOrigin: probeOrigin)
         if hasFailed { return }
         if trimmedSource != nil { originRead.ignoredPrefix = loopbackBase }
         while true {
@@ -1544,7 +1545,8 @@ extension RemuxSession {
             var openOpts = inputOpenOptions(headers: inputHeaders, reconnects: lease.map { !LiveConnectionBroker.shared.sharesUnknownOrigin($0) } ?? true)
             // An origin refusing its segments answers in milliseconds while the open sits on it (measured:
             // CBC held a session 49s). The check runs beside the open, so a live origin costs no startup.
-            if config.isLive && config.probeOrigin && attempt == 0 && inputUrl == config.inputUrl {
+            // A trimmed master already checks the selected path alongside its DRM read.
+            if probeOrigin && attempt == 0 && inputUrl == config.inputUrl && heldTrimmedSource() == nil {
                 let probedUrl = config.inputUrl
                 let headers = config.httpHeaders
                 DispatchQueue.global(qos: .userInitiated).async { [weak self] in

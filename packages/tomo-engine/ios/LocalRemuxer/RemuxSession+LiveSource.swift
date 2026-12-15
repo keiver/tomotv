@@ -3,11 +3,13 @@ import Foundation
 extension RemuxSession {
     /// The loopback URL of a live HLS master cut to its top variant and renditions (or of the feed's copy of a media playlist), or nil to open the input as
     /// given. The first read checks the master for DRM, and the variant beside the open; either fails the session.
-    func trimmedLiveSource(_ urlString: String, headers: [String: String]) -> String? {
+    func trimmedLiveSource(_ urlString: String, headers: [String: String], probeOrigin: Bool = false) -> String? {
         // A request to a raw stream is one more connection the provider counts beside the open.
         guard config.isLive, let base = loopbackBase, let url = URL(string: urlString), url.scheme == "http" || url.scheme == "https",
               config.livePlaylist || ["m3u8", "m3u"].contains(url.pathExtension.lowercased()) else { return nil }
-        guard case .status(let code, let finalURL, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: 5),
+        // Allow the initial redirect chain the feed's request budget. On reopen we already have a master.
+        let timeout: TimeInterval = heldTrimmedSource() == nil ? 10 : 5
+        guard case .status(let code, let finalURL, let body) = EndpointProbe.request(url, headers: headers, keepBody: true, timeout: timeout),
               (200..<300).contains(code), let text = body.flatMap({ String(data: $0, encoding: .utf8) }) else { return nil }
         stateLock.lock()
         let firstRead = sourcePlaylist == nil
@@ -45,9 +47,18 @@ extension RemuxSession {
             // The variant's DRM read must not hold up the trim; a protected channel fails the session
             // in the background.
             DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                guard case .status(let code, _, let body) = EndpointProbe.request(variant, headers: headers, keepBody: true, timeout: 5),
-                      (200..<300).contains(code), let system = body.flatMap({ String(data: $0, encoding: .utf8) }).flatMap(LiveVariantPicker.drmKeyFormat) else { return }
-                self?.fail("channel is DRM protected (\(system))")
+                let answer = EndpointProbe.request(variant, headers: headers, keepBody: true, timeout: 5)
+                if case .status(200..<300, _, let body) = answer,
+                   let system = body.flatMap({ String(data: $0, encoding: .utf8) }).flatMap(LiveVariantPicker.drmKeyFormat) {
+                    self?.fail("channel is DRM protected (\(system))")
+                    return
+                }
+                guard probeOrigin else { return }
+                let stopped = { [weak self] in self?.isCancelled ?? true }
+                let variants = EndpointProbe.variantURLs(text, base: finalURL ?? url)
+                if let refusal = EndpointProbe.variantRefusal(variants, selected: variant, answer: answer, headers: headers, timeout: 5, cancelled: stopped) {
+                    self?.fail(refusal)
+                }
             }
             // The engine's own HLS client, from the master alone (no read): it owns the chain only for a
             // playlist that carries a discontinuity, from the read that first shows one, and otherwise serves the
