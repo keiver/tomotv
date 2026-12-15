@@ -958,6 +958,10 @@ extension RemuxSession {
             return answers || self.failed || self.cancelled
         }
         _ = lowLatency ? waitForParts(deadline: liveFirstAnswerDeadline, ready) : waitUntil(deadline: liveFirstAnswerDeadline, ready)
+        return renderSubtitleWindow(sub, rendition: rendition, lowLatency: lowLatency)
+    }
+
+    func renderSubtitleWindow(_ sub: RemuxSubtitle, rendition: Rendition, lowLatency: Bool) -> String {
         let target = liveTarget(fixing: true)
         let subtitles = lowLatency ? sessionSubtitles() : []
         stateLock.lock()
@@ -973,7 +977,7 @@ extension RemuxSession {
         return Self.renderLivePlaylist(
             target: target, firstRetained: first, segments: segments, durations: durations, generationStarts: starts, discontinuitiesRemoved: removed,
             dates: dates, fallbackDuration: config.liveSegmentSeconds, startOffset: Self.publishedLiveStart(startOffset, target: target), initName: nil,
-            segmentName: { "sub\(sub.index)-\($0).vtt" }, reports: reports)
+            segmentName: { "sub\(sub.index)-\($0).vtt" }, reports: reports, blockingReload: lowLatency)
     }
 
     /// The live playlist text from a snapshot of the session's live state (pure, host-testable).
@@ -992,13 +996,14 @@ extension RemuxSession {
     static func renderLivePlaylist(
         target: Int, firstRetained: Int, segments: [Int], durations: [Int: Double], generationStarts: [Int: Int], discontinuitiesRemoved: Int = 0,
         dates: [Int: Date], fallbackDuration: Double, startOffset: Double? = nil, initName: ((Int) -> String)?, segmentName: (Int) -> String,
-        reports: [RenditionReport] = []
+        reports: [RenditionReport] = [], blockingReload: Bool = false
     ) -> String {
         func generation(of n: Int) -> Int { generationStarts.filter { $0.key <= n }.values.max() ?? 0 }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
         var out = "#EXTM3U\n#EXT-X-VERSION:7\n"
+        if blockingReload { out += "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES\n" }
         out += "#EXT-X-TARGETDURATION:\(target)\n"
         out += "#EXT-X-MEDIA-SEQUENCE:\(firstRetained)\n"
         // Splices at or before the first listed segment have left the playlist, the pruned ones included.

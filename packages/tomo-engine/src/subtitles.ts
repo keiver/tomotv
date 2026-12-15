@@ -212,6 +212,11 @@ export type ImageSubtitleEvent = {
 
 export type ImageSubtitleTrack = {
   streamIndex: number;
+  /** A replacement decoder starts its own sequence. Older manifests omit both fields. */
+  decoderId?: string;
+  revision?: number;
+  /** Absent from older persisted manifests. */
+  isTeletext?: boolean;
   canvasWidth: number;
   canvasHeight: number;
   /**
@@ -268,14 +273,14 @@ export function chapterFrameUrl(baseUrl: string | null | undefined, seconds: num
  * and is refetched rather than cached forever. Returns null when the session is
  * gone or the track carries nothing.
  */
-export async function fetchImageSubtitleTrack(masterUrl: string | null | undefined, streamIndex: number): Promise<ImageSubtitleTrack | null> {
+export async function fetchImageSubtitleTrack(masterUrl: string | null | undefined, streamIndex: number, signal?: AbortSignal): Promise<ImageSubtitleTrack | null> {
   const base = sessionBaseUrl(masterUrl);
   if (!base) return null;
   try {
     // A held file's sets were decoded at download and sit beside it; only a live session
     // serves them over loopback, and RN's fetch does not read file: URLs.
     const url = `${base}pgs${streamIndex}.json`;
-    const body = url.startsWith("file://") ? await readLocalManifest(url) : await (await fetch(url)).text();
+    const body = url.startsWith("file://") ? await readLocalManifest(url) : await (await fetch(url, { signal })).text();
     if (!body) return null;
     const track = JSON.parse(body) as ImageSubtitleTrack;
     if (!Array.isArray(track?.events)) return null;
@@ -284,6 +289,7 @@ export async function fetchImageSubtitleTrack(masterUrl: string | null | undefin
     // behaviour rather than a silent stop.
     return { ...track, demuxedUpTo: typeof track.demuxedUpTo === "number" ? track.demuxedUpTo : 0, complete: track.complete === true };
   } catch (error) {
+    if (signal?.aborted) return null;
     engineLog().debug("Image subtitle manifest fetch failed", { service: "LocalRemux", streamIndex, error: String(error) });
     return null;
   }

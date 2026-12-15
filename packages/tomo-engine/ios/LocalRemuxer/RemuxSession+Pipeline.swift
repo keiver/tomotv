@@ -1900,7 +1900,7 @@ extension RemuxSession {
             let index = Int32(sub.index)
             if sub.isImage {
                 guard let decoder = ImageSubtitleDecoder(stream: stream, fallbackWidth: fallbackWidth, fallbackHeight: fallbackHeight,
-                                                         dir: dir, reportedIndex: index, namePrefix: "pgs\(sub.index)") else {
+                                                         dir: dir, reportedIndex: index, namePrefix: "pgs\(sub.index)", changes: imageSubtitleChanges) else {
                     if discoversFileSubtitles { undecodableSubtitles.insert(sub.index) }
                     else if atStart { failStartup("image subtitle \(sub.index) has no decoder") }
                     return false
@@ -1956,7 +1956,10 @@ extension RemuxSession {
             guard decodedAtStart(sub) else { continue }
             if !openSubtitleDecoder(sub, stream: stream, atStart: true), !discoversFileSubtitles { return }
         }
-        if config.isLive { followLiveSubtitles(subtitleTracks.filter { $0.isEngineText }, headers: inputHeaders) }
+        if config.isLive {
+            for decoder in imageSubtitles.values { decoder.beginLiveGeneration() }
+            followLiveSubtitles(subtitleTracks.filter { $0.isEngineText }, headers: inputHeaders)
+        }
         stateLock.lock()
         subtitleDecodersBuilt = true
         if !undecodableSubtitles.isEmpty { inputSubtitles = inputSubtitles?.filter { !undecodableSubtitles.contains($0.index) } }
@@ -2481,14 +2484,11 @@ extension RemuxSession {
                 let flushStarted = Date()
                 defer { flushSecondsInSegment += Date().timeIntervalSince(flushStarted) }
                 if lowLatency {
-                    guard flushPart(rendition, segment: n) else { return }
+                    guard flushPart(rendition, segment: n, closing: true) else { return }
                     stateLock.lock()
-                    if n == partialOpenSegment { rendition.liveParts[n] = nil }
                     let joined = (rendition.liveParts[n] ?? []).reduce(into: Data()) { $0.append($1.data ?? Data()) }
-                    if !joined.isEmpty { rendition.writing.insert(n) }
                     stateLock.unlock()
                     if !joined.isEmpty { finished.append((rendition, joined, Self.stypBox.count + joined.count)) }
-                    signalParts()
                     continue
                 }
                 let flushed = av_write_frame(ctx, nil) // flush the open fragment
@@ -2628,9 +2628,13 @@ extension RemuxSession {
 
         /// LL-HLS: close the open part of segment `n` on `rendition`. A rendition with nothing written since its
         /// last flush records nothing, since a delay_moov flush before any packet fails. False on a fatal error.
-        func flushPart(_ rendition: Rendition, segment n: Int) -> Bool {
+        func flushPart(_ rendition: Rendition, segment n: Int, closing: Bool = false) -> Bool {
             let start = rendition.partStartSeconds
+            var fragment: Data?
             defer {
+                if fragment != nil || closing {
+                    publishLivePart(fragment, in: rendition, segment: n, start: start, closing: closing)
+                }
                 rendition.partStartSeconds = nil
                 rendition.wroteSincePartFlush = false
             }
@@ -2672,21 +2676,7 @@ extension RemuxSession {
                 if let base = rendition.baseDts[outIndex], base != 0 { offsets[UInt32(outIndex) + 1] = base }
             }
             if !offsets.isEmpty { Self.patchTfdtToAbsolute(in: &data, offsets: offsets) }
-            stateLock.lock()
-            var parts = rendition.liveParts[n] ?? []
-            if let start {
-                parts.append(LivePart(data: data, size: data.count, duration: max(0.001, rendition.partEndSeconds - start),
-                                      independent: rendition.partIndependent))
-            } else if let last = parts.popLast() {
-                // Only packets off the part clock since the last cut: they ride the part before.
-                let joined = (last.data ?? Data()) + data
-                parts.append(LivePart(data: joined, size: joined.count, duration: last.duration, independent: last.independent))
-            } else {
-                parts.append(LivePart(data: data, size: data.count, duration: 0.001, independent: false))
-            }
-            rendition.liveParts[n] = parts
-            stateLock.unlock()
-            signalParts()
+            fragment = data
             return true
         }
 
@@ -2831,7 +2821,7 @@ extension RemuxSession {
         }
 
         /// Rebuild every rendition's muxer and transcoders for a new generation. False on fatal error.
-        func rebuildRenditions() -> Bool {
+        func rebuildRenditions(liveCut: Double? = nil) -> Bool {
             for rendition in builtRenditions {
                 rendition.freeMuxer()
                 _ = rendition.takePending() // drop bytes of the abandoned fragment
@@ -2880,13 +2870,15 @@ extension RemuxSession {
             // They are also told how far the read actually got, so a display set
             // still on screen is closed there rather than being carried across
             // the region this seek skips.
-            if config.isLive {
+            // A second muxer rebuild at the opening keyframe (codec setup
+            // changed) must not flush the new generation's subtitle preroll.
+            if let liveCut {
                 let windowSeconds = liveWindowSecondsNow()
                 for decoder in imageSubtitles.values {
-                    decoder.flush(demuxedUpTo: demuxedUpToOutput)
-                    decoder.prune(before: demuxedUpToOutput - windowSeconds)
+                    decoder.beginLiveGeneration(at: liveCut)
+                    decoder.prune(before: liveCut - windowSeconds)
                 }
-            } else {
+            } else if !config.isLive {
                 for decoder in imageSubtitles.values { decoder.flush(demuxedUpTo: demuxedUpTo) }
             }
             // No "still on screen" state to close: every cue carries its own end.
@@ -2969,7 +2961,7 @@ extension RemuxSession {
             currentSegment += 1
             generation += 1
             for rendition in builtRenditions { rendition.initGeneration = generation }
-            guard rebuildRenditions() else { return false }
+            guard rebuildRenditions(liveCut: endSeconds) else { return false }
             stateLock.lock()
             producingSegment = currentSegment
             stateLock.unlock()
@@ -3488,17 +3480,9 @@ extension RemuxSession {
             // Image subtitles are harvested here, before the routing guard
             // below drops them. They never enter a rendition (AVPlayer cannot
             // decode a bitmap subtitle), so they are decoded to PNGs and a
-            // display-set manifest the app draws itself. This runs regardless of
-            // the keyframe gate: an event's time comes from its own PTS in
-            // source time, so it does not care which generation of the output
-            // timeline is being produced.
+            // display-set manifest the app draws itself. Keep decoding while
+            // waiting for the keyframe. Only publication needs the live clock.
             if let subtitleDecoder = subtitleIndex.flatMap({ imageSubtitles[$0] }) {
-                // Live: cues before the first keyframe belong to frames never output, and the
-                // rest land on the output timeline through the generation's anchor.
-                if config.isLive {
-                    if awaitingKeyframe { continue }
-                    subtitleDecoder.sourceOffsetSeconds = Double(timelineAnchorUs) / Double(SWIFT_AV_TIME_BASE)
-                }
                 let decodeStarted = Date()
                 subtitleDecoder.handle(packet: pkt)
                 subtitleSecondsInSegment += Date().timeIntervalSince(decodeStarted)
@@ -3672,6 +3656,9 @@ extension RemuxSession {
                     let openSeconds = Double(keyframeUs - anchor) / Double(SWIFT_AV_TIME_BASE)
                     recordLiveStartLocked(currentSegment, seconds: openSeconds)
                     stateLock.unlock()
+                    for decoder in imageSubtitles.values {
+                        decoder.openLiveGeneration(offset: feedZero, firstFrame: openSeconds)
+                    }
                     segmentOpenSeconds = openSeconds
                     partialOpenSegment = -1
                     lastTimingPtsUs = keyframeUs
@@ -4029,7 +4016,9 @@ extension RemuxSession {
             let audioEnd = isVideo ? nil : Double(pkt.pointee.pts + max(0, pkt.pointee.duration)) * av_q2d(outStream.pointee.time_base)
             if lowLatency {
                 let fps = av_q2d(inStream.pointee.avg_frame_rate)
-                let clock = isVideo || (!carriesVideo(rendition) && pkt.pointee.stream_index == rendition.inputStreams.first)
+                // The packet now has its output index (typically zero for split audio).
+                // inputStreams still names the original demuxer streams.
+                let clock = isVideo || (!carriesVideo(rendition) && inStream.pointee.index == rendition.inputStreams.first)
                 guard cutPart(before: pkt, in: rendition, timeBase: outStream.pointee.time_base, clock: clock,
                               independent: !isVideo || isKey, frameSeconds: fps > 0 ? 1 / fps : 0.04) else { break }
             }

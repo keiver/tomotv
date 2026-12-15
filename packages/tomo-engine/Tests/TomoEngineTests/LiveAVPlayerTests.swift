@@ -535,6 +535,47 @@ final class LiveAVPlayerTests: XCTestCase {
 
     /// What a subtitle selection is visible as: the item's `tracks` (react-native-video reports text
     /// tracks only when those change) and the subtitle playlist requests the engine serves. Recorded.
+    /// The continuous teletext fixture has two copied AC-3 tracks. Select subtitles
+    /// after playback starts, exercising the same LL-HLS loader as the app.
+    func testLowLatencyTeletextSelectionKeepsPlaybackMoving() throws {
+        guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_TELETEXT"] else {
+            throw XCTSkip("set TOMO_LIVE_SOURCE_TELETEXT to the continuous teletext sample")
+        }
+        var config = makeConfig(durationSeconds: 0, inputUrl: source, videoRange: "", codecs: "", width: 0, height: 0,
+                                frameRate: 0, bandwidth: 0, isLive: true, liveSegmentSeconds: 1)
+        config.describesInput = true
+        config.liveBufferSeconds = 2
+        config.liveCopyCutSeconds = 0.4
+        config.liveTargetNearest = true
+        config.liveLowLatency = true
+        config.liveLowLatencyTargetSeconds = 0
+        let session = try RemuxSession(config: config)
+        session.start()
+        defer { session.stop() }
+        let (server, url) = try serve(session)
+        defer { server.stop() }
+        XCTAssertTrue(spin(seconds: 20) { session.servesParts && (session.progress()["bufferedSeconds"] as? Double ?? 0) >= 1 })
+        let item = AVPlayerItem(asset: try XCTUnwrap(LowLatencyPlayerAsset.asset(for: url)))
+        let player = AVPlayer(playerItem: item)
+        player.appliesMediaSelectionCriteriaAutomatically = false
+        player.play()
+        defer { player.pause() }
+        XCTAssertTrue(spin(seconds: 25) { player.currentTime().seconds >= 0.8 })
+        let group = try XCTUnwrap(item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible))
+        let option = try XCTUnwrap(group.options.first { $0.mediaType == .subtitle })
+        let start = player.currentTime().seconds
+        item.select(option, in: group)
+        XCTAssertTrue(spin(seconds: 8) { player.currentTime().seconds >= start + 6 }, "stalled on subtitle selection")
+        XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: group), option)
+        XCTAssertFalse(item.errorLog()?.events.contains { $0.errorStatusCode == -15411 } ?? false)
+        let audio = try XCTUnwrap(session.rendition(withPrefix: "a0"))
+        session.stateLock.lock()
+        let parts = audio.completed.compactMap { audio.liveParts[$0] }
+        session.stateLock.unlock()
+        XCTAssertTrue(parts.contains { $0.count > 1 }, "copied audio never cut a part before segment close")
+        XCTAssertTrue(parts.flatMap { $0 }.allSatisfy { $0.duration > 0.001 && $0.duration <= config.livePartSeconds + 0.0005 })
+    }
+
     /// Opt in with TOMO_LIVE_SOURCE_TELETEXT (an MPEG-TS or HLS source with a teletext or DVB track).
     func testASubtitleSelectionAsSeenByTracksAndByTheEngine() throws {
         guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_TELETEXT"] else {

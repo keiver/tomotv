@@ -319,6 +319,7 @@ final class RemuxSession {
     /// open. Written on the pipeline thread, read on the HTTP queue when the app
     /// asks for a cue manifest, so every touch goes through `stateLock`.
     var imageSubtitles: [Int32: ImageSubtitleDecoder] = [:]
+    let imageSubtitleChanges = ImageSubtitleChanges()
     /// PGS tracks decoded from the server's raw stream, by source index, and how far each has read.
     var serverImageSubtitles: [Int32: ImageSubtitleDecoder] = [:]
     var serverImageReadUpTo: [Int32: Double] = [:]

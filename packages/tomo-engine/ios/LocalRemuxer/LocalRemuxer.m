@@ -28,6 +28,11 @@ RCT_EXTERN_METHOD(setLiveWindow
                   : (RCTPromiseResolveBlock)resolve rejecter
                   : (RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(watchImageSubtitles
+                  : (nonnull NSString *)token streamIndex
+                  : (nonnull NSNumber *)streamIndex observing
+                  : (BOOL)observing)
+
 RCT_EXTERN_METHOD(setSubtitleTimeOffset
                   : (nonnull NSString *)token streamIndex
                   : (nonnull NSNumber *)streamIndex offsetMs

@@ -10,6 +10,7 @@ type EngineEvents = {
   onEngineFailed: [EngineFailure];
   onEngineStage: [EngineStage];
   onEngineSubtitleRequest: [SubtitleRequest];
+  onEngineImageSubtitlesChanged: [{ token: string; streamIndex: number }];
   onEngineLive: [EngineLiveEvent];
   onLiveFrame: [{ channelId?: string; uri?: string; index?: number }];
 };

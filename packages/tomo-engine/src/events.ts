@@ -1,5 +1,5 @@
 import { engineLog, probeEmit } from "./config";
-import { engineEmitter, isLocalRemuxAvailable, nativeEmits } from "./native";
+import { engineEmitter, engineModule, isLocalRemuxAvailable, nativeEmits } from "./native";
 import type { ThroughputSample } from "./throughput";
 
 /**
@@ -303,6 +303,20 @@ export function subscribeEngineStage(token: string, listener: StageListener): ()
 
 /** A session's subtitle rendition, asked for by AVPlayer: it asks only while that rendition is selected. */
 export type SubtitleRequest = { token: string; streamIndex: number; requestedAt: number };
+
+/** An invalidation only. The manifest route picks the current local or server decoder. */
+export function subscribeImageSubtitles(token: string, streamIndex: number, refresh: () => void): () => void {
+  if (!isLocalRemuxAvailable() || !nativeEmits("onEngineImageSubtitlesChanged")) return () => {};
+  const subscription = engineEmitter().addListener("onEngineImageSubtitlesChanged", (change) => {
+    if (change.token === token && change.streamIndex === streamIndex) refresh();
+  });
+  const native = engineModule();
+  native.watchImageSubtitles(token, streamIndex, true);
+  return () => {
+    subscription.remove();
+    native.watchImageSubtitles(token, streamIndex, false);
+  };
+}
 
 type SubtitleRequestListener = (request: SubtitleRequest) => void;
 const subtitleRequestListeners = new Map<string, Set<SubtitleRequestListener>>();

@@ -744,7 +744,7 @@ final class TextSubtitleTests: XCTestCase {
         let context = try XCTUnwrap(input)
         let stream = try XCTUnwrap(context.pointee.streams[0])
         return try XCTUnwrap(ImageSubtitleDecoder(stream: stream, fallbackWidth: 1920, fallbackHeight: 1080,
-                                                 dir: session.dir, reportedIndex: 3, namePrefix: prefix))
+                                                 dir: session.dir, reportedIndex: 3, namePrefix: prefix, changes: session.imageSubtitleChanges))
     }
 
     private func events(of manifest: Data?) throws -> [[String: Any]] {
@@ -757,6 +757,11 @@ final class TextSubtitleTests: XCTestCase {
     /// display set is on screen: the read then stops with that set still showing.
     private func imageDecoderStoppedMidSet(session: RemuxSession, prefix: String) throws -> ImageSubtitleDecoder {
         let decoder = try imageDecoder(session: session, prefix: prefix)
+        try feedImageSet(decoder)
+        return decoder
+    }
+
+    private func feedImageSet(_ decoder: ImageSubtitleDecoder) throws {
         let source = matroska.deletingLastPathComponent().appendingPathComponent("pgs-track.sup")
         var input: UnsafeMutablePointer<AVFormatContext>?
         XCTAssertGreaterThanOrEqual(avformat_open_input(&input, source.path, av_find_input_format("sup"), nil), 0)
@@ -770,7 +775,182 @@ final class TextSubtitleTests: XCTestCase {
             let showing = try events(of: decoder.manifestJSON(demuxedUpTo: 0)).last
             if let images = showing?["images"] as? [Any], !images.isEmpty { break }
         }
-        return decoder
+    }
+
+    func testImageManifestVersionsFollowChangesAndDecoderReplacement() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let decoder = try imageDecoder(session: session, prefix: "versions")
+        func version(_ source: ImageSubtitleDecoder, read: Double = 10) throws -> (id: String, revision: Int) {
+            let data = try XCTUnwrap(source.manifestJSON(demuxedUpTo: read))
+            let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            return (try XCTUnwrap(manifest["decoderId"] as? String), try XCTUnwrap(manifest["revision"] as? Int))
+        }
+        let initial = try version(decoder)
+        let replacement = try imageDecoder(session: session, prefix: "replacement")
+        XCTAssertNotEqual(try version(replacement).id, initial.id)
+        decoder.beginLiveGeneration()
+        decoder.openLiveGeneration(offset: 0, firstFrame: 5)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 3, images: []))
+        let first = try version(decoder)
+        XCTAssertEqual(first.id, initial.id)
+        XCTAssertGreaterThan(first.revision, initial.revision)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 2, images: []))
+        XCTAssertEqual(try version(decoder, read: 11).revision, first.revision)
+        let page = ImageSubtitleImage(x: 0, y: 0, width: 492, height: 250, file: "v.png")
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 4, images: [page]))
+        let visible = try version(decoder)
+        XCTAssertGreaterThan(visible.revision, first.revision)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 4, images: []))
+        XCTAssertGreaterThan(try version(decoder).revision, visible.revision)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 8, images: []))
+        let beforePrune = try version(decoder)
+        decoder.prune(before: 9)
+        let pruned = try version(decoder)
+        XCTAssertGreaterThan(pruned.revision, beforePrune.revision)
+        decoder.beginLiveGeneration(at: 8)
+        let cut = try version(decoder)
+        XCTAssertGreaterThan(cut.revision, pruned.revision)
+        decoder.finish(at: 10)
+        let finished = try version(decoder)
+        XCTAssertGreaterThan(finished.revision, cut.revision)
+        decoder.flush(demuxedUpTo: 10)
+        XCTAssertGreaterThan(try version(decoder).revision, finished.revision)
+    }
+
+    func testImageSubtitleChangesCoalesceOnlyForObservedTracks() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let decoder = try imageDecoder(session: session, prefix: "observed")
+        decoder.beginLiveGeneration()
+        decoder.openLiveGeneration(offset: 0, firstFrame: 0)
+        let changes = session.imageSubtitleChanges
+        let registered = expectation(description: "registered")
+        let edited = expectation(description: "manifest changed")
+        let extra = expectation(description: "no duplicate or unselected event")
+        extra.isInverted = true
+        var count = 0
+        changes.emit = { index in
+            XCTAssertEqual(index, 3)
+            count += 1
+            if count == 1 { registered.fulfill() }
+            else if count == 2 { edited.fulfill() }
+            else { extra.fulfill() }
+        }
+        changes.watch(3, observing: true)
+        wait(for: [registered], timeout: 2)
+        changes.changed(7)
+        for n in 1...10 { decoder.recordLiveDisplay(ImageSubtitleEvent(time: Double(n), images: [])) }
+        wait(for: [edited], timeout: 2)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 11, images: []))
+        changes.watch(3, observing: false)
+        wait(for: [extra], timeout: 0.2)
+    }
+
+    func testLiveImageDecoderKeepsPacketsReceivedBeforeTheVideoAnchor() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let reference = try imageDecoderStoppedMidSet(session: session, prefix: "reference")
+        let initial = try XCTUnwrap(events(of: reference.manifestJSON(demuxedUpTo: 0)).last?["time"] as? Double)
+        let decoder = try imageDecoder(session: session, prefix: "opening")
+        decoder.beginLiveGeneration()
+        try feedImageSet(decoder)
+        XCTAssertTrue(try events(of: decoder.manifestJSON(demuxedUpTo: 0)).isEmpty)
+        decoder.openLiveGeneration(offset: initial, firstFrame: 0.001)
+        let page = try XCTUnwrap(events(of: decoder.manifestJSON(demuxedUpTo: 1)).first)
+        XCTAssertEqual(page["time"] as? Double, 0.001)
+        let file = try XCTUnwrap((page["images"] as? [[String: Any]])?.first?["file"] as? String)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: initial - 1, images: []))
+        let retained = try XCTUnwrap(events(of: decoder.manifestJSON(demuxedUpTo: 1)).first)
+        XCTAssertEqual((retained["images"] as? [[String: Any]])?.first?["file"] as? String, file)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent(file).path))
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: initial, images: []))
+        XCTAssertNotNil(session.subtitleImageURL(file), "the previous manifest can still request its PNG")
+        let removed = expectation(description: "superseded PNG removed")
+        DispatchQueue.global().asyncAfter(deadline: .now() + 6.5) {
+            XCTAssertNil(session.subtitleImageURL(file))
+            removed.fulfill()
+        }
+        wait(for: [removed], timeout: 9)
+    }
+
+    func testLiveImageOpeningUsesSourceOrderAcrossTheKeyframe() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let decoder = try imageDecoder(session: session, prefix: "order")
+        func page(_ time: Double, _ file: String, expires: Double? = nil) -> ImageSubtitleEvent {
+            let image = ImageSubtitleImage(x: 0, y: 0, width: 492, height: 250, file: file)
+            return ImageSubtitleEvent(time: time, images: [image], expires: expires)
+        }
+        func files() throws -> [String] {
+            try events(of: decoder.manifestJSON(demuxedUpTo: 20)).map {
+                let images = try XCTUnwrap($0["images"] as? [[String: Any]])
+                return images.first?["file"] as? String ?? "clear"
+            }
+        }
+        decoder.beginLiveGeneration()
+        decoder.recordLiveDisplay(page(105, "first.png"))
+        decoder.recordLiveDisplay(page(112, "future.png"))
+        decoder.openLiveGeneration(offset: 100, firstFrame: 10)
+        decoder.recordLiveDisplay(page(104, "older.png"))
+        XCTAssertEqual(try files(), ["first.png", "future.png"])
+        decoder.recordLiveDisplay(page(107, "expired.png", expires: 110))
+        decoder.recordLiveDisplay(page(106, "stale.png"))
+        XCTAssertEqual(try files(), ["clear", "future.png"])
+        decoder.recordLiveDisplay(page(109, "newer.png"))
+        decoder.recordLiveDisplay(page(109, "corrected.png"))
+        decoder.recordLiveDisplay(page(111, "between.png"))
+        XCTAssertEqual(try files(), ["corrected.png", "between.png", "future.png"])
+
+        // A clock reset must allow smaller source timestamps to win at the new cut.
+        decoder.beginLiveGeneration(at: 12)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 1, images: []))
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 3, images: []))
+        decoder.recordLiveDisplay(page(2, "between-clears.png"))
+        decoder.openLiveGeneration(offset: -8, firstFrame: 12)
+        XCTAssertEqual(try files(), ["corrected.png", "between.png", "clear"])
+        decoder.recordLiveDisplay(page(3.5, "next.png"))
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 3, images: []))
+        XCTAssertEqual(try files(), ["corrected.png", "between.png", "next.png"])
+    }
+
+    func testLiveImagePrerollPublishesOnlyThePageActiveAtTheFirstFrame() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let decoder = try imageDecoder(session: session, prefix: "preroll")
+        func snapshot() throws -> [[String: Any]] { try events(of: decoder.manifestJSON(demuxedUpTo: 20)) }
+        let image = ImageSubtitleImage(x: 0, y: 10, width: 492, height: 240, file: "page.png")
+        decoder.beginLiveGeneration()
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 100, images: [image], expires: 120))
+        XCTAssertTrue(try snapshot().isEmpty)
+        decoder.openLiveGeneration(offset: 101, firstFrame: 0.08)
+        XCTAssertEqual(try snapshot().compactMap { $0["time"] as? Double }, [0.08, 19])
+
+        decoder.beginLiveGeneration(at: 8)
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 2, images: []))
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 3, images: [image], expires: 6))
+        decoder.recordLiveDisplay(ImageSubtitleEvent(time: 5, images: [image], expires: 7))
+        XCTAssertEqual(try snapshot().compactMap { $0["time"] as? Double }, [0.08, 8])
+        decoder.openLiveGeneration(offset: -4, firstFrame: 8)
+        let visible = try snapshot()
+        XCTAssertEqual(visible.compactMap { $0["time"] as? Double }, [0.08, 8, 9, 11])
+        XCTAssertEqual((visible[1]["images"] as? [Any])?.count, 1)
+        XCTAssertEqual((visible.last?["images"] as? [Any])?.count, 0)
+    }
+
+    func testLiveImagePrerollDoesNotResurrectAnExpiredOrClearedPage() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let decoder = try imageDecoder(session: session, prefix: "clear")
+        let image = ImageSubtitleImage(x: 0, y: 10, width: 492, height: 240, file: "clear.png")
+        for explicitClear in [true, false] {
+            decoder.beginLiveGeneration(at: 4)
+            decoder.recordLiveDisplay(ImageSubtitleEvent(time: 10, images: [image], expires: explicitClear ? nil : 12))
+            if explicitClear { decoder.recordLiveDisplay(ImageSubtitleEvent(time: 11, images: [])) }
+            decoder.openLiveGeneration(offset: 8, firstFrame: 4)
+            let published = try events(of: decoder.manifestJSON(demuxedUpTo: 5))
+            XCTAssertTrue(published.allSatisfy { ($0["images"] as? [Any])?.isEmpty == true })
+        }
     }
 
     private func manifestEvents(_ session: RemuxSession, streamIndex: Int) throws -> [[String: Any]] {

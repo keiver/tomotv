@@ -125,6 +125,36 @@ extension RemuxSession {
         return true
     }
 
+    /// Subtitle renditions publish whole VTT segments, including the empty ones used
+    /// to select image tracks. Hold reloads until the requested segment is listed.
+    func lowLatencySubtitleResponse(index: Int, query: [String: String]) -> LocalHTTPResponse {
+        guard let sub = sessionSubtitles().first(where: { $0.index == index }),
+              let primary = rendition(withPrefix: "") else { return .notFound }
+        let value = Self.directiveValue(query, "_HLS_msn")
+        guard value != .some(nil), query["_HLS_part"] == nil else { return .badRequest }
+        let msn = value ?? nil
+        if let msn {
+            stateLock.lock()
+            let last = primary.completed.max() ?? (firstRetainedSegment - 1)
+            stateLock.unlock()
+            if msn > last + 2 { return .badRequest }
+        }
+        noteSubtitleRequest(index)
+        let deadline = msn == nil ? liveFirstAnswerDeadline : Double(liveTarget()) * 3
+        let ready = waitForParts(deadline: deadline) {
+            self.stateLock.lock()
+            defer { self.stateLock.unlock() }
+            if self.failed || self.cancelled { return true }
+            // Opening audio may still be landing. Use the same window the response
+            // will advertise. A request behind the window gets the current playlist.
+            guard let last = self.livePublishedSegmentsLocked(primary).last else { return false }
+            return last >= (msn ?? last)
+        }
+        if isCancelled || hasFailed { return .notFound }
+        guard ready else { return .temporarilyUnavailable }
+        return .mediaPlaylist(renderSubtitleWindow(sub, rendition: primary, lowLatency: true))
+    }
+
     func lowLatencyPlaylistResponse(prefix: String, query: [String: String]) -> LocalHTTPResponse {
         guard let rendition = rendition(withPrefix: prefix) else { return .notFound }
         let msnValue = Self.directiveValue(query, "_HLS_msn")

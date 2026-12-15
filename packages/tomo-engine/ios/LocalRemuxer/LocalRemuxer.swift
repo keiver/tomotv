@@ -84,7 +84,7 @@ class LocalRemuxer: RCTEventEmitter {
 
     // RCTEventEmitter.h carries no nullability audit, so the imported Swift
     // signature is the implicitly-unwrapped [String]!.
-    override func supportedEvents() -> [String]! { ["onEnginePlan", "onEngineThroughput", "onEngineTier", "onEngineFailed", "onEngineStage", "onEngineSubtitleRequest", "onEngineLink", "onEngineLive", "onLiveFrame"] }
+    override func supportedEvents() -> [String]! { ["onEnginePlan", "onEngineThroughput", "onEngineTier", "onEngineFailed", "onEngineStage", "onEngineSubtitleRequest", "onEngineImageSubtitlesChanged", "onEngineLink", "onEngineLive", "onLiveFrame"] }
 
     override func startObserving() {
         Self.lock.lock()
@@ -414,6 +414,12 @@ class LocalRemuxer: RCTEventEmitter {
             session.onStage = { [weak self] stage in self?.publish(stage: stage) }
             session.onLink = { [weak self] link in self?.publish(link: link) }
             session.onSubtitleRequest = { [weak self] request in self?.publish(subtitleRequest: request) }
+            session.imageSubtitleChanges.emit = { [weak self, token = session.token] index in
+                Self.lock.lock()
+                let listening = Self.hasListeners && Self.sessions[token] != nil
+                Self.lock.unlock()
+                if listening { self?.sendEvent(withName: "onEngineImageSubtitlesChanged", body: ["token": token, "streamIndex": index]) }
+            }
             session.onLive = { [weak self] live in self?.publish(live: live) }
             session.loopbackBase = "http://127.0.0.1:\(port)/\(session.token)"
             session.start()
@@ -892,6 +898,13 @@ class LocalRemuxer: RCTEventEmitter {
         Self.lock.unlock()
         session?.setLiveWindow(seconds: seconds.doubleValue)
         resolve(session != nil)
+    }
+
+    @objc func watchImageSubtitles(_ token: NSString, streamIndex: NSNumber, observing: Bool) {
+        Self.lock.lock()
+        let session = Self.sessions[token as String]
+        Self.lock.unlock()
+        session?.imageSubtitleChanges.watch(streamIndex.intValue, observing: observing)
     }
 
     /// Moves a subtitle track's cues in the running session: the next body served carries the offset.

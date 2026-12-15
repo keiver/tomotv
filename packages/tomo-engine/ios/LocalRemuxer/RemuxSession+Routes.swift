@@ -56,8 +56,11 @@ extension RemuxSession {
             return .data(Data(masterPlaylist().utf8), contentType: m3u8)
         }
         if name.hasPrefix("sub"), name.hasSuffix(".m3u8"),
-           let index = Int(name.dropFirst(3).dropLast(5)),
-           let playlist = subtitlePlaylist(streamIndex: index) {
+           let index = Int(name.dropFirst(3).dropLast(5)) {
+            if config.isLive, servesParts {
+                return lowLatencySubtitleResponse(index: index, query: query)
+            }
+            guard let playlist = subtitlePlaylist(streamIndex: index) else { return .notFound }
             return .mediaPlaylist(playlist)
         }
         // "sub{stream}-{segment}.vtt": one window of an engine-decoded text
