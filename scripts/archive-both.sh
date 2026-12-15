@@ -81,6 +81,20 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
   exit 1
 fi
 
+# Everything the run prints goes to the screen and to logs/run.log. A FIFO read by a
+# tracked tee, not `> >(tee)`: bash 3.2 cannot wait for a process substitution, so
+# its last lines could print after the script has exited.
+TS=$(date +%Y%m%d-%H%M%S)
+EXPORT_ROOT="build/release/$TS"
+LOG_DIR="$EXPORT_ROOT/logs"
+mkdir -p "$LOG_DIR"
+mkfifo "$LOG_DIR/.run.fifo"
+tee -a "$LOG_DIR/run.log" <"$LOG_DIR/.run.fifo" &
+RUN_LOG_TEE=$!
+exec >"$LOG_DIR/.run.fifo" 2>&1
+rm -f "$LOG_DIR/.run.fifo"
+trap 'exec >&- 2>&-; wait "$RUN_LOG_TEE"' EXIT
+
 # ------------------------------------------------------------- toolchain guard
 # 2.2.0 build 2 was rejected with ITMS-90111 after being archived on a macOS 27
 # beta. Xcode 26.6 and the iOS 26.5 SDK were identical to the approved 2.1.0
@@ -226,11 +240,8 @@ if [[ $UPLOAD -eq 1 ]]; then
 fi
 
 VERSION=$(node -p "require('./app.json').expo.version")
-TS=$(date +%Y%m%d-%H%M%S)
 ORGANIZER_DIR="$HOME/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)"
-EXPORT_ROOT="build/release/$TS"
-LOG_DIR="$EXPORT_ROOT/logs"
-mkdir -p "$ORGANIZER_DIR" "$LOG_DIR"
+mkdir -p "$ORGANIZER_DIR"
 
 echo "TomoTV release build"
 echo "  version:      $VERSION ($BUILD_NUMBER)"
