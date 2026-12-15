@@ -768,7 +768,9 @@ extension RemuxSession {
             if fixing { liveTargetDuration = target }
             return target
         }
-        let target = max(liveTargetDuration ?? 0, needed)
+        // One HLS input segment can yield several shorter cuts together. The next
+        // batch still depends on the source playlist's publication interval.
+        let target = max(liveTargetDuration ?? 0, needed, liveHlsFeed?.videoTargetDuration ?? 0)
         liveTargetDuration = target
         return target
     }

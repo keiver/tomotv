@@ -43,6 +43,13 @@ final class LiveHlsFeed {
         return downloaded
     }
 
+    var videoTargetDuration: Int? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let target = parsed[Self.videoId]?.targetDuration, target > 0 else { return nil }
+        return Int(exactly: target)
+    }
+
     private let segmentCacheLimit = 12
 
     /// One reused session for every origin fetch, so connections stay alive across segments; its idle

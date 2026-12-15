@@ -33,6 +33,50 @@ final class LiveAVPlayerTests: XCTestCase {
         return session
     }
 
+    func testPlainHlsReloadsAcrossThreeKeyframesPerSegment() throws {
+        try checkBatchedReloads(segmentSeconds: 6)
+    }
+
+    func testPlainHlsReloadsAcrossFiveKeyframesPerSegment() throws {
+        try checkBatchedReloads(segmentSeconds: 10)
+    }
+
+    /// Each origin segment publishes several two-second GOPs at once.
+    private func checkBatchedReloads(segmentSeconds: Int) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let feed = try startLiveFeed(in: root, segments: 3, segmentSeconds: segmentSeconds)
+        defer { feed.terminate(); feed.waitUntilExit() }
+        try "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nlive.m3u8\n"
+            .write(to: root.appendingPathComponent("master.m3u8"), atomically: true, encoding: .utf8)
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        var config = makeConfig(durationSeconds: 0, inputUrl: "\(origin.base)/master.m3u8", audioTracks: [], isLive: true, liveSegmentSeconds: 1)
+        config.liveCopyCutSeconds = 0.4
+        config.liveTargetNearest = true
+        let session = try RemuxSession(config: config)
+        let server = LocalHTTPServer { path in session.route(String(path.split(separator: "/").last ?? "")) }
+        let port = try server.start()
+        defer { server.stop() }
+        let base = "http://127.0.0.1:\(port)/\(session.token)"
+        session.loopbackBase = base
+        session.start()
+        defer { session.stop() }
+        let player = AVPlayer(url: try XCTUnwrap(URL(string: "\(base)/master.m3u8")))
+        player.play()
+        defer { player.pause() }
+        XCTAssertTrue(spin(seconds: 20) { player.timeControlStatus == .playing })
+        let position = player.currentTime().seconds
+        let playback = Double(4 * segmentSeconds)
+        XCTAssertTrue(spin(seconds: playback + 15) { player.currentTime().seconds > position + playback })
+        XCTAssertTrue(origin.requests.contains { $0.path == "/live5.ts" }, "the session never reached the third new input segment")
+        let warnings = player.currentItem?.errorLog()?.events.filter { $0.errorStatusCode == -12888 } ?? []
+        XCTAssertEqual(warnings.count, 0)
+        XCTAssertEqual(session.liveTarget(), segmentSeconds)
+        XCTAssertEqual(player.currentItem?.accessLog()?.events.reduce(0) { $0 + $1.numberOfStalls }, 0)
+        XCTAssertNil(player.currentItem?.error)
+    }
+
     /// A source whose keyframe interval grows mid-stream (2s, then 10s) makes copied segments longer
     /// than the TARGETDURATION the first playlist published. Recorded: the target served across the
     /// change, the longest EXTINF, any wait, and whether the item fails.
