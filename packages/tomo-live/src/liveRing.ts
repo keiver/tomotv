@@ -10,7 +10,7 @@ import {
   subscribeEngineThroughput,
 } from "@keiver/tomo-engine";
 import { AppState } from "react-native";
-import { isTunerChannel, noteTunerChannel, tunerChannelKnown } from "./channelOrigin";
+import { requiresSession, resolveLiveAccess, tunerChannelKnown } from "./channelOrigin";
 import { liveChannels } from "./config";
 import { noteOpenFailed, openRecentlyFailed } from "./openFailures";
 import { playlistChannelById } from "./playlistChannels";
@@ -185,9 +185,9 @@ async function heat(channelId: string): Promise<void> {
   let details: unknown = null;
   let token: string | null = null;
   try {
-    if (!tunerChannelKnown(channelId)) noteTunerChannel(channelId, (await channels.resolveOrigin(channelId)) === "tuner");
+    if (!tunerChannelKnown(channelId)) await resolveLiveAccess(channelId);
     // A hardware tuner is the household's: only the viewer playing the channel opens it.
-    if (isTunerChannel(channelId)) {
+    if (requiresSession(channelId)) {
       coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
       return;
     }
@@ -254,10 +254,9 @@ function wireMemoryWarning(): void {
   AppState.addEventListener("memoryWarning", () => coolDown("memory warning"));
 }
 
-function learnTuner(channelId: string): void {
+function learnAccess(channelId: string): void {
   void Promise.resolve()
-    .then(() => liveChannels().resolveOrigin(channelId))
-    .then((resolved) => noteTunerChannel(channelId, resolved === "tuner"))
+    .then(() => resolveLiveAccess(channelId))
     .catch((error) => engineLog().debug("Live ring: channel origin unread", { service: "LiveRing", channelId, error: String(error) }));
 }
 
@@ -272,8 +271,8 @@ export function recenterLiveRing(ring: readonly string[], centerId: string, play
   if (center !== centerId) armSurfWindow();
   center = centerId;
   // Known before the viewer leaves it, so a tuner channel is never kept hot behind them.
-  if (!tunerChannelKnown(centerId)) learnTuner(centerId);
-  wanted = new Set(ringAround(ring, centerId, HOT_RADIUS).filter((id) => !coldOnly(id) && !isTunerChannel(id)));
+  if (!tunerChannelKnown(centerId)) learnAccess(centerId);
+  wanted = new Set(ringAround(ring, centerId, HOT_RADIUS).filter((id) => !coldOnly(id) && !requiresSession(id)));
   trim();
   if (playing && surfing()) {
     for (const id of wanted) {
@@ -314,7 +313,8 @@ export function takeRingSession<Item = unknown>(channelId: string): Promise<Ring
 
 /** Keeps a channel the player left mid-surf, still cutting segments, so flipping back is instant. False: stop it. */
 export function retainLiveSession<Item = unknown>(channel: HotChannel<Item>): boolean {
-  if (!active || !surfing() || hot.has(channel.channelId) || channelOnOneConnection(channel.channelId) || isTunerChannel(channel.channelId)) return false;
+  if (!active || !surfing() || liveChannels().sessionOnly?.(channel.details) || hot.has(channel.channelId) || channelOnOneConnection(channel.channelId) || requiresSession(channel.channelId))
+    return false;
   const entry: HotEntry = { ...channel, segmentsCut: READY_SEGMENTS, ready: true, unsubscribe: () => {} };
   watch(entry);
   hot.set(channel.channelId, entry);

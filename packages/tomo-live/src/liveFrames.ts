@@ -1,4 +1,4 @@
-/** Card frames come from a direct origin or an existing player session. A grab never opens a server stream. */
+/** Card frames come from an origin, an explicit frame input or an existing player. A grab never tunes a channel. */
 import {
   canReadLiveFramesOnDisk,
   cancelLiveFrame,
@@ -12,7 +12,7 @@ import {
   subscribeOriginHolds,
 } from "@keiver/tomo-engine";
 import { AppState } from "react-native";
-import { clearTunerChannels, isTunerChannel, noteTunerChannel, tunerChannelKnown, type ChannelOrigin } from "./channelOrigin";
+import { canSampleChannel, clearTunerChannels, requiresSession, resolveLiveAccess, tunerChannelKnown, type ChannelAccess } from "./channelOrigin";
 import { clearChannelHealth, healthFor, noteChannelAlive, noteChannelEmpty, noteChannelOpenFailure } from "./channelHealth";
 import { liveChannels } from "./config";
 import { showLivePreview, stopLivePreview } from "./livePreview";
@@ -164,6 +164,7 @@ function wire(): void {
     if (state === "active") schedule(0);
     else {
       stop();
+      cancelGrabs();
       stopLivePreview();
     }
   });
@@ -381,7 +382,7 @@ function nextDue(now: number): { channelId: string; waitMs: number } | null {
   // Recordings can hold a provider even while the wall is active.
   const free = (channelId: string) => {
     const originKey = playlistChannelById(channelId)?.originKey ?? entries.get(channelId)?.originKey;
-    return !isTunerChannel(channelId) && !originHeld(originKey);
+    return canSampleChannel(channelId) && !originHeld(originKey);
   };
   const focused = focusedStale(now);
   const stale = focused && free(focused) ? focused : null;
@@ -464,7 +465,7 @@ export function setLiveFrameFocus(channelId: string | null): void {
  * has a picture, so a channel that never serves costs one connection, its grab's, not a second one beside it.
  */
 function warmPreview(channelId: string): void {
-  if (priority !== channelId || !running() || down(channelId) || isTunerChannel(channelId) || !validBurst(channelId, Date.now())) return;
+  if (priority !== channelId || !running() || down(channelId) || requiresSession(channelId) || !validBurst(channelId, Date.now())) return;
   showLivePreview(channelId);
 }
 
@@ -490,7 +491,9 @@ async function pump(): Promise<void> {
   const now = Date.now();
   const due = nextDue(now);
   if (!due || due.waitMs > 0) {
-    if (due) schedule(due.waitMs);
+    // A session-only route can become direct after a network change with the wall still visible.
+    if (due) schedule(Math.min(due.waitMs, LIVE_FRAME_REFRESH_MS));
+    else if (viewable.some(requiresSession)) schedule(LIVE_FRAME_REFRESH_MS);
     return;
   }
   grabbing.set(due.channelId, generation);
@@ -515,28 +518,39 @@ async function grab(channelId: string, playing?: string): Promise<void> {
   const cold = !shown || playing !== undefined;
   const needsClip = !!shown && !shown.clip;
   try {
-    const input: ChannelOrigin | "untuned" | "tuner" | null = playing !== undefined ? { url: playing } : await liveChannels().resolveOrigin(channelId);
+    const access: ChannelAccess = playing !== undefined ? { url: playing } : await resolveLiveAccess(channelId);
     if (gen !== generation || multiviewHeld || (playing === undefined && !running()) || stopped.has(channelId)) {
       item.lastAt = wasDueAt;
       return;
     }
-    if (playing === undefined) noteTunerChannel(channelId, input === "tuner");
-    if (input === "tuner") {
+    if (access === "session" || access === "tuner") {
       item.lastAt = wasDueAt;
+      engineLog().debug("Live frame waiting for playback", { service: "LiveFrames", channelId, access, surface: activeSurface });
       notify(channelId);
       return;
     }
-    if (!input || input === "untuned") {
+    if (!access || access === "untuned") {
       // Playback may still succeed on a viewer-initiated open. Missing metadata alone cannot judge the channel down.
       recordFailure(item, now);
-      if (input === "untuned" && item.burst) dropBurst(channelId, item);
+      if (access === "untuned" && item.burst) dropBurst(channelId, item);
       return;
     }
-    if (playing === undefined) item.originKey = input.originKey ?? hostOf(input.url);
+    const frameOnly = "frame" in access;
+    const input = frameOnly ? access.frame : access;
+    const direct = playing === undefined && !frameOnly;
+    if (playing === undefined) {
+      item.originKey = input.originKey ?? hostOf(input.url);
+      // On the first grab we may only learn the provider after resolving the card.
+      if (originHeld(item.originKey)) {
+        item.lastAt = wasDueAt;
+        return;
+      }
+    }
     const result = await liveFrame({
       channelId,
       inputUrl: input.url,
       httpHeaders: input.headers ?? {},
+      ...(frameOnly ? { viaProxy: true } : {}),
       ...(input.originKey ? { originKey: input.originKey } : {}),
       ...(input.fallbackUrl ? { fallbackUrl: input.fallbackUrl } : {}),
       deadline: LIVE_FRAME_DEADLINE_S,
@@ -563,7 +577,7 @@ async function grab(channelId: string, playing?: string): Promise<void> {
       return;
     }
     // Only the origin's own body proves it has room; fallback success or missing native evidence does not.
-    if (result?.originServed === true) admitOrigin(item.originKey);
+    if (direct && result?.originServed === true) admitOrigin(item.originKey);
     if (result?.unchanged && result.missing) {
       // The shown files are gone from disk: the burst goes and the channel is due for a fresh one.
       if (item.burst) dropBurst(channelId, item);
@@ -595,8 +609,8 @@ async function grab(channelId: string, playing?: string): Promise<void> {
       recordFailure(item, now);
       // "open" failed at the source: its own HTTP words, or its own end of an open it admitted, judge the channel;
       // "empty" opened with no streams.
-      if (playing === undefined && result?.reason === "open") noteChannelOpenFailure(channelId, result.failure ?? undefined, result.ended === true);
-      if (playing === undefined && result?.reason === "empty") noteChannelEmpty(channelId);
+      if (direct && result?.reason === "open") noteChannelOpenFailure(channelId, result.failure ?? undefined, result.ended === true);
+      if (direct && result?.reason === "empty") noteChannelEmpty(channelId);
     }
   } catch (error) {
     if (gen !== generation) return;
@@ -641,25 +655,38 @@ export function setLiveFramesActive(surface: LiveFrameSurface, active: boolean):
   cancelGrabs();
 }
 
-/** A playing tuner channel's card picture, read off the player's own engine session, never a second tuner open: now and on
+/** A playing tuner or session-only channel's card picture, read off the player's own engine session, never a second tuner open: now and on
  *  every refresh while it plays. The returned function stops it. */
-export function refreshLiveFrameWhilePlaying(channelId: string, sessionUrl: string): () => void {
+export function refreshLiveFrameWhilePlaying(channelId: string, sessionUrl: string, sessionOnly = false): () => void {
+  if (sessionOnly && !/^http:\/\/127\.0\.0\.1:\d+\/[^/]+\/master\.m3u8(?:\?|$)/.test(sessionUrl)) return () => {};
   wire();
+  const gen = generation;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ended = false;
+  let startupRetry = sessionOnly;
   const run = () => {
+    if (ended || gen !== generation) return;
     // A channel not yet known to be a tuner is asked again soon, so its card does not wait a whole refresh for its first picture.
-    timer = setTimeout(run, tunerChannelKnown(channelId) ? LIVE_FRAME_REFRESH_MS : LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
-    if (ended || multiviewHeld || activeSurface === "multiview" || !isTunerChannel(channelId) || grabbing.has(channelId) || !appActive()) return;
+    timer = setTimeout(run, sessionOnly || tunerChannelKnown(channelId) ? LIVE_FRAME_REFRESH_MS : LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    if (multiviewHeld || activeSurface === "multiview" || (!sessionOnly && !requiresSession(channelId)) || grabbing.has(channelId) || !appActive()) return;
     grabbing.set(channelId, generation);
     stopped.delete(channelId);
-    void grab(channelId, sessionUrl).finally(() => grabbing.delete(channelId));
+    const before = entries.get(channelId)?.burst?.at;
+    void grab(channelId, sessionUrl).finally(() => {
+      grabbing.delete(channelId);
+      // At startup the local playlist can still lack a decodable frame. Retry once on this same session.
+      if (!startupRetry || ended || gen !== generation || stopped.has(channelId) || !appActive() || multiviewHeld) return;
+      startupRetry = false;
+      if (entries.get(channelId)?.burst?.at !== before) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(run, LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    });
   };
   run();
   return () => {
     ended = true;
     if (timer) clearTimeout(timer);
-    if (grabbing.has(channelId)) {
+    if (gen === generation && grabbing.has(channelId)) {
       stopped.add(channelId);
       cancelLiveFrame(channelId);
     }

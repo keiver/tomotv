@@ -44,6 +44,19 @@ configureLive({
 `LiveChannels` in `src/config.ts` documents each member. `resolveOrigin` answers `"tuner"` for a
 channel only a hardware tuner carries (an HDHomeRun behind Jellyfin): the services then open it
 only to play it, never for a card picture, a preview, a warm neighbour or a multiview spot the viewer did not fill.
+
+Adapters can supply `resolveAccess(channelId)` alongside `resolveOrigin`. It accepts the same
+answers and adds `"session"` for channels that allow pictures only from an active player.
+If the adapter has a separate, safe source of video for card pictures, return
+`{ frame: { url, headers, originKey } }`. Only the frame sampler reads that input. It grants
+no permission to warm the channel or automatically fill a Multiview tile. Include the
+provider's budget key and resolve credentials afresh on each request.
+Return null from `resolveWithoutOpen` for both cases. Set `sessionOnly(item)` for active
+sessions that must close when the viewer leaves. Call
+`refreshLiveFrameWhilePlaying(id, localMasterUrl, true)` after playback stabilizes and invoke
+its cleanup on replacement or stop. Use the local engine HTTP master, never a provider URL.
+Reset network-dependent access with `resetOriginReach()` when connectivity changes.
+
 Logging goes through the engine's `configureEngine({ log })`.
 
 ## Live playback controller

@@ -5,6 +5,7 @@ import { closeRelay, engineCodecAllowlists, LiveProviderFullError, reserveRelay 
 import { activeGuideUrls, fetchExternalAiringPrograms } from "@/services/externalGuide";
 import { channelListKey, favoriteKey, getLiveTvPreferences, type ChannelFavorite, type LiveTvCategory } from "@/services/liveTvPreferences";
 import { setPlaybackStage } from "@/services/playbackStage";
+import { ensureProviderBudget } from "@/services/liveConnectionLimits";
 import { withoutRefusedRecordings } from "@/services/refusedRecordings";
 import { cachedRequest } from "@/services/requestCache";
 import { logger } from "@/utils/logger";
@@ -14,12 +15,14 @@ import * as SecureStore from "expo-secure-store";
 import { getSavedAccounts } from "./accountIndex";
 import { accountTokenKey, API_TIMEOUTS } from "./constants";
 import { fetchWithTimeout } from "./http";
-import { needsSharedRelay, originKeyOf, rawLiveInput, RELAY_PATH } from "./liveInput";
+import { serverLoopback } from "./liveAddresses";
+import { isHttpTransportStream, needsSharedRelay, originKeyOf, rawLiveInput, RELAY_PATH } from "./liveInput";
 import { recordClose, recordedOpens, recordOpen } from "./liveOpens";
 import { playlistPlayable, playlistStandIn, playlistStandInsAllowed, standInItem } from "./playlistItems";
 import { didConfigReadFail, getAuthHeader, getConfig, throwRequestError, type JellyfinConfig } from "./session";
 import { lastKnownTunerData } from "./tunerGroups";
-import { type ChannelOrigin, clearOpenFailure, manifestDrm, mergeOriginHeaders, playlistChannelById, splitPipeHeaders } from "@keiver/tomo-live";
+import { providerOrigin, providerResolved, rememberProvider } from "./providerOrigins";
+import { type ChannelAccess, type ChannelOrigin, clearOpenFailure, manifestDrm, mergeOriginHeaders, playlistChannelById, splitPipeHeaders } from "@keiver/tomo-live";
 
 export type { ChannelOrigin };
 export { dashProtection, drmKeyFormat, noteOpenFailed, openRecentlyFailed } from "@keiver/tomo-live";
@@ -268,6 +271,17 @@ export async function resolveChannelWithoutOpen(channelId: string): Promise<Jell
   return (await describeChannel(channelId, undefined, { quiet: true })).playable;
 }
 
+/** An off-network playlist has no rows on first launch. Establish the same provider identity
+ * for playback and sampling before the broker admits either of them. */
+async function prepareProvider(channelId: string, source: JellyfinMediaSource): Promise<void> {
+  if (!source.Path || !/^https?:\/\//i.test(source.Path) || playlistChannelById(channelId) || isHardwareTunerSource(source) || RELAY_PATH.test(source.Path)) return;
+  const data = lastKnownTunerData();
+  if (data?.complete || (!data && !Object.keys(getLiveTvPreferences().connectionLimits).length)) return;
+  const { originKey, source: tuner } = await rememberProvider(channelId, source.Path, data?.tunerUrls);
+  await ensureProviderBudget(originKey, tuner);
+  await providerResolved(originKey);
+}
+
 async function describeChannel(
   channelId: string,
   item: JellyfinVideoItem | undefined,
@@ -292,6 +306,7 @@ async function describeChannel(
   const [channel] = await fillAiringFromGuides<JellyfinVideoItem>([item ?? (await itemResponse!.json())]);
   const info = options.info ?? (await infoResponse!.json());
   const source: JellyfinMediaSource | undefined = info.MediaSources?.[0];
+  if (source) await prepareProvider(channelId, source);
   const described = { ...channel, MediaSources: info.MediaSources, MediaStreams: source?.MediaStreams ?? [], PlaySessionId: info.PlaySessionId };
   if (source && !isManifestSource(source)) {
     const raw = rawLiveInput(source);
@@ -300,7 +315,7 @@ async function describeChannel(
       const originKey = source.Path && isHardwareTunerSource(source) ? originKeyOf(source.Path) : rawLiveInput(source, true)?.originKey;
       return { channel, playable: null, originKey };
     }
-    if (await needsSharedRelay(source, raw)) return { channel, playable: null, originKey: raw.originKey, relayOnly: true };
+    if (await needsSharedRelay(source, raw, config)) return { channel, playable: null, originKey: raw.originKey, relayOnly: true };
     logger.info("Live channel resolved without a server open", { service: "LiveTv", channel: channel.Name });
     return {
       channel,
@@ -314,6 +329,7 @@ async function describeChannel(
   }
   if (!source) return { channel, playable: null };
 
+  if (serverLoopback(source.Path!, config.server)) return { channel, playable: null, relayOnly: true };
   if (!options.quiet) setPlaybackStage("opening");
   const origin = await manifestInput(source);
   logger.info("Live channel resolved to its origin", { service: "LiveTv", channel: channel.Name });
@@ -330,6 +346,12 @@ async function describeChannel(
  * "untuned" for one it lists that no tuner carries, "tuner" when a viewer must open the tuner first.
  */
 export async function resolveChannelOrigin(channelId: string): Promise<ChannelOrigin | "untuned" | "tuner" | null> {
+  const access = await resolveChannelAccess(channelId);
+  if (access === "session" || (access && typeof access === "object" && "frame" in access)) return null;
+  return access;
+}
+
+export async function resolveChannelAccess(channelId: string): Promise<ChannelAccess> {
   const config = await getConfig();
   if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
   const headers = { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) };
@@ -345,12 +367,23 @@ export async function resolveChannelOrigin(channelId: string): Promise<ChannelOr
   // Jellyfin's placeholder when no tuner lists the channel (LiveTvMediaSourceProvider.cs): the item's own id, no path.
   if (source && !source.Path && source.Id === channelId) return "untuned";
   if (!source) return null;
+  await prepareProvider(channelId, source);
   if (!isManifestSource(source)) {
     const raw = rawLiveInput(source);
     if (!raw) return "tuner";
-    return (await needsSharedRelay(source, raw)) ? null : raw;
+    if (!(await needsSharedRelay(source, raw, config))) return raw;
+    if (!source.Id || source.LiveStreamId || !isHttpTransportStream(raw.url)) return "session";
+    // Static pass-through spends a provider connection. Let the grabber acquire it under
+    // the same key as playback, without an open, a direct attempt or provider headers.
+    return {
+      frame: {
+        url: `${config.server}/Videos/${encodeURIComponent(channelId)}/stream?Static=true&MediaSourceId=${encodeURIComponent(source.Id)}`,
+        headers: { Authorization: headers.Authorization },
+        originKey: raw.originKey,
+      },
+    };
   }
-  return manifestOrigin(source);
+  return serverLoopback(source.Path!, config.server) ? "session" : manifestOrigin(source);
 }
 
 // A relay spends a connection before the local engine sees its URL. Keep the slot through its close.
@@ -381,7 +414,7 @@ export async function openChannel(
   // Bounded: an open the server never answers would otherwise hold every later open of the channel.
   await waitAtMost(closingByChannel.get(channelId), API_TIMEOUTS.EXTENDED);
   // A shared stream URL names Jellyfin, so account for the provider before the server opens it.
-  const originKey = options.originKey ?? playlistChannelById(channelId)?.originKey;
+  const originKey = options.originKey ?? providerOrigin(channelId);
   if (options.allowOpen && !options.allowOpen(originKey)) throw new LiveProviderFullError("Channel no longer admitted for playback");
   let reservation: RelayReservation | undefined;
   if (originKey) {
@@ -493,6 +526,8 @@ async function requestChannel(
     }
     if (source.Path && RELAY_PATH.test(source.Path)) {
       input = { url: liveStreamUrlFor(config.server, config.apiKey, source.Path), originKey, via: "relay" };
+    } else if (source.Path && serverLoopback(source.Path, config.server)) {
+      throw new Error("Jellyfin returned its own loopback instead of a shared live stream");
     } else if (isManifestSource(source)) {
       input = { ...(await manifestInput(source)), via: "manifest" };
     } else {
@@ -522,6 +557,7 @@ async function requestChannel(
     PlaySessionId: info.PlaySessionId,
     LiveStreamId: source.LiveStreamId ?? undefined,
     liveStreamUrl: input.url,
+    ...(input.via === "relay" ? { liveSessionOnly: true } : {}),
     liveHttpHeaders: input.headers && Object.keys(input.headers).length > 0 ? input.headers : undefined,
     liveOriginKey: input.originKey,
     ...(input.via === "manifest" && !isDashSource(source) ? { livePlaylist: true } : {}),

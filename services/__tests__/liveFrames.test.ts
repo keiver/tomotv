@@ -1,7 +1,7 @@
 /**
  * The live frame sampler: one grab at a time, a burst per open looped at a fixed dwell, frames streamed to the
  * card as the grab writes them, a refresh that backs off while a live edge stands still, the oldest first, a
- * direct origin or an existing player session as the only input,
+ * a direct origin, separate frame input or existing player session,
  * backoff on failure, and standing down for the screen, the app and playback.
  */
 const mockLiveFrame = jest.fn();
@@ -120,7 +120,7 @@ import {
 import { healthFor } from "@/services/channelHealth";
 import { setOriginRecording } from "@keiver/tomo-engine";
 import { MULTIVIEW_PLAYBACK_OWNER, setPlaybackHold } from "@/services/playbackHold";
-import { noteTunerChannel, setMultiviewFrameHold, stopLivePreview } from "@keiver/tomo-live";
+import { noteTunerChannel, requiresSession, setMultiviewFrameHold, stopLivePreview } from "@keiver/tomo-live";
 import { AppState } from "react-native";
 
 const flush = async () => {
@@ -832,6 +832,105 @@ describe("live frames", () => {
     await advance(LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
     expect(grabs()).toEqual(["hd7"]);
     stop();
+  });
+
+  it("skips session-only cards without blocking direct cards or starting focus previews", async () => {
+    mockResolveOrigin.mockImplementation(async (id) => (id === "relay" ? "session" : { url: "https://origin/news.ts" }));
+    setLiveFramesActive("guide", true);
+    setLiveFrameViewable("guide", ["relay"], ["news"]);
+    await advance(0);
+    await advance(LIVE_FRAME_SPACING_MS);
+    setLiveFrameFocus("relay");
+    await advance(LIVE_FRAME_FOCUS_DWELL_MS);
+    expect(grabs()).toEqual(["news"]);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
+  it("fills an idle wall from explicit frame inputs without warming or opening the channels", async () => {
+    const ids = Array.from({ length: 8 }, (_, n) => `buffered-${n}`);
+    mockResolveOrigin.mockImplementation(async (id) => {
+      if (id === "private") return "session";
+      if (id === "hardware") return "tuner";
+      return { frame: { url: `https://server/frames/${id}`, headers: { Authorization: "test" }, originKey: "buffer" } };
+    });
+    setLiveFrameViewable("wall", [...ids, "private", "hardware"]);
+    setLiveFramesActive("wall", true);
+    setLiveFrameFocus(ids[0]);
+    await advance(0);
+    for (let i = 0; i < 10; ++i) await advance(LIVE_FRAME_SPACING_MS);
+    expect(grabs()).toEqual(ids);
+    for (const [i, id] of ids.entries()) {
+      expect(mockLiveFrame.mock.calls[i][0]).toMatchObject({ inputUrl: `https://server/frames/${id}`, httpHeaders: { Authorization: "test" }, originKey: "buffer", viaProxy: true });
+      expect(liveFrameFor(id)).toBeDefined();
+      expect(liveClipFor(id)).toBeDefined();
+      expect(requiresSession(id)).toBe(true);
+    }
+    await advance(LIVE_FRAME_FOCUS_REFRESH_MS);
+    expect(grabs()).toEqual([...ids, ids[0]]);
+    expect(mockShowLivePreview).not.toHaveBeenCalledWith(ids[0]);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
+  it("does not judge a channel down from a frame service failure", async () => {
+    mockResolveOrigin.mockResolvedValue({ frame: { url: "https://server/frames/one" } });
+    mockLiveFrame.mockResolvedValue({ reason: "open", failure: "HTTP 404" });
+    setLiveFrameViewable("wall", ["one"]);
+    setLiveFramesActive("wall", true);
+    await advance(0);
+    await advance(LIVE_FRAME_SPACING_MS);
+    expect(grabs()).toEqual(["one", "one"]);
+    expect(healthFor("one")).toBe("unknown");
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
+  it("respects a recording hold discovered while resolving a frame input for the first time", async () => {
+    mockResolveOrigin.mockResolvedValue({ frame: { url: "https://server/frames/one", originKey: "buffer" } });
+    await setOriginRecording("buffer", true);
+    try {
+      setLiveFrameViewable("wall", ["one"]);
+      setLiveFramesActive("wall", true);
+      await advance(0);
+      await advance(LIVE_FRAME_SPACING_MS);
+      expect(mockResolveOrigin).toHaveBeenCalledTimes(1);
+      expect(grabs()).toEqual([]);
+    } finally {
+      await setOriginRecording("buffer", false);
+    }
+    await advance(0);
+    expect(grabs()).toEqual(["one"]);
+  });
+
+  it("retries a cold local playlist once without opening a stream", async () => {
+    setPlaybackHold("video", true);
+    mockLiveFrame.mockResolvedValue({ reason: "empty" });
+    const session = "http://127.0.0.1:51000/slow/master.m3u8";
+    const stop = refreshLiveFrameWhilePlaying("slow", session, true);
+    await advance(0);
+    await advance(LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    await advance(LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    expect(mockLiveFrame.mock.calls.map(([config]) => config.inputUrl)).toEqual([session, session]);
+    expect(mockResolveOrigin).not.toHaveBeenCalled();
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+    stop();
+    await advance(LIVE_FRAME_REFRESH_MS);
+    expect(grabs()).toHaveLength(2);
+  });
+
+  it("samples a relay from local playback even before the wall sees it, never through the provider", async () => {
+    setPlaybackHold("video", true);
+    const session = "http://127.0.0.1:51000/tok/master.m3u8";
+    const stop = refreshLiveFrameWhilePlaying("relay", session, true);
+    await advance(0);
+    expect(mockLiveFrame.mock.calls[0][0].inputUrl).toBe(session);
+    expect(liveFrameFor("relay")).toBeDefined();
+    setMultiviewFrameHold(true);
+    await advance(LIVE_FRAME_REFRESH_MS);
+    stop();
+    setMultiviewFrameHold(false);
+    await advance(LIVE_FRAME_REFRESH_MS);
+    expect(grabs()).toEqual(["relay"]);
+    expect(mockResolveOrigin).not.toHaveBeenCalled();
+    expect(mockOpenChannel).not.toHaveBeenCalled();
   });
 
   it("takes a playing hardware tuner channel's picture off the player's session while playback holds the link, never off the tuner", async () => {

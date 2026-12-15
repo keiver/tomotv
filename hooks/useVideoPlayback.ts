@@ -3628,11 +3628,11 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     };
   }, [streamUrl, onLoad, onProgress, onError, onEnd, onSeek, onBuffer, onAudioTracks, onTextTracks, onPlaybackStateChanged, onBandwidthUpdate, onReadyForDisplay]);
 
-  // A tuner channel's card takes its picture off this session, so nothing opens the tuner a second time for it.
+  // A tuner or relayed channel's card takes its picture off this session, so nothing opens the tuner a second time for it.
   useEffect(() => {
     if (!isLiveRef.current || !hasStablePlayback || !streamUrl || !localRemuxToken(streamUrl)) return;
-    return refreshLiveFrameWhilePlaying(videoId, playerSourceUrl(streamUrl));
-  }, [videoId, hasStablePlayback, streamUrl]);
+    return refreshLiveFrameWhilePlaying(videoId, playerSourceUrl(streamUrl), videoDetails?.liveSessionOnly);
+  }, [videoId, hasStablePlayback, streamUrl, videoDetails?.liveSessionOnly]);
 
   // Hand the manager a way to drive this player while a group is joined. Re-registered
   // per item so a queue advance never leaves the manager holding the previous session.

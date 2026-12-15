@@ -217,6 +217,13 @@ describe("liveRing", () => {
     expect(startLocalRemux).toHaveBeenCalledWith(expect.objectContaining({ Id: "c7" }), undefined, undefined, expect.anything());
   });
 
+  it("does not retain a session-only channel after a flip", async () => {
+    recenterLiveRing(RING, "c10", true);
+    await flush();
+    const left = { channelId: "c10", details: { Id: "c10", Name: "Ten", Type: "TvChannel", Path: "", liveSessionOnly: true }, url: "http://127.0.0.1:1/c10-s/master.m3u8", token: "c10-s" };
+    expect(retainLiveSession(left)).toBe(false);
+  });
+
   it("keeps the channel just left hot beside the new center, and releases everything with the player", async () => {
     recenterLiveRing(RING, "c10", true);
     await flush();

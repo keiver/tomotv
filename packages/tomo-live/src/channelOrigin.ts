@@ -1,3 +1,4 @@
+import { liveChannels } from "./config";
 import { canProbeOrigin, engineLog, probeOriginReach, type OriginReach } from "@keiver/tomo-engine";
 
 /** What the engine reads for a live channel: the origin's stream, with the headers it requires. */
@@ -9,11 +10,39 @@ export interface ChannelOrigin {
   fallbackUrl?: string;
 }
 
+/** A frame input is only for the sampler. It does not grant permission to start a player. */
+export type ChannelAccess = ChannelOrigin | { frame: ChannelOrigin } | "untuned" | "tuner" | "session" | null;
+
 /** Per channel, whether only a hardware tuner carries it (resolveOrigin answered "tuner"); absent until asked. */
 const tunerChannels = new Map<string, boolean>();
+const sessionOnly = new Map<string, { until: number; hasFrameInput: boolean }>();
+let accessGeneration = 0;
+
+export function requiresSession(channelId: string): boolean {
+  return isTunerChannel(channelId) || (sessionOnly.get(channelId)?.until ?? 0) > Date.now();
+}
+
+/** Unknown and expired routes get resolved by the sampler. */
+export function canSampleChannel(channelId: string): boolean {
+  return !requiresSession(channelId) || sessionOnly.get(channelId)?.hasFrameInput === true;
+}
+
+/** Older adapters answer through resolveOrigin. Never retain a resolved URL or credentials here. */
+export async function resolveLiveAccess(channelId: string) {
+  const gen = accessGeneration;
+  const channels = liveChannels();
+  const access = await (channels.resolveAccess ? channels.resolveAccess(channelId) : channels.resolveOrigin(channelId));
+  if (gen !== accessGeneration) return null;
+  noteTunerChannel(channelId, access === "tuner");
+  if (access === "session" || (access && typeof access === "object" && "frame" in access)) {
+    sessionOnly.set(channelId, { until: Date.now() + REACH_TTL_MS, hasFrameInput: access !== "session" });
+  }
+  return access;
+}
 
 /** Nothing opens a tuner channel but the viewer playing it. */
 export function noteTunerChannel(channelId: string, tuner = true): void {
+  sessionOnly.delete(channelId);
   tunerChannels.set(channelId, tuner);
 }
 
@@ -29,6 +58,8 @@ export function tunerChannelKnown(channelId: string): boolean {
 /** Channel ids repeat across servers: a switch forgets which ones were tuners. */
 export function clearTunerChannels(): void {
   tunerChannels.clear();
+  sessionOnly.clear();
+  accessGeneration++;
 }
 
 /** `url|User-Agent=x&Referer=y`, split as packages/tomo-engine/ios/LiveSources/M3uParser.swift splits it. */
@@ -180,4 +211,6 @@ async function checkReach(url: string, host: string): Promise<OriginReach> {
 /** Channel hosts repeat across networks: a network or account switch forgets every reach. */
 export function resetOriginReach(): void {
   reachByHost.clear();
+  sessionOnly.clear();
+  accessGeneration++;
 }

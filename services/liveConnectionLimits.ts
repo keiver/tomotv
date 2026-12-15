@@ -3,7 +3,8 @@
  * startup, on every change, and after a tuner sync, since the hosts a playlist reads come from the table.
  */
 import { getLiveTvPreferences, subscribeLiveTvPreferences, type ConnectionLimit } from "@/services/liveTvPreferences";
-import { setOriginConnectionBudget } from "@keiver/tomo-engine";
+import { providerBudgetSources } from "./jellyfin/providerOrigins";
+import { originConnectionLimit, setOriginConnectionBudget } from "@keiver/tomo-engine";
 import { playlistOrigins, subscribePlaylistChannels, type PlaylistOrigin } from "@keiver/tomo-live";
 
 type Limits = Readonly<Record<string, ConnectionLimit>>;
@@ -13,7 +14,7 @@ export function originBudgets(limits: Limits, origins: readonly PlaylistOrigin[]
   const budgets: Record<string, number> = {};
   for (const origin of origins) {
     const set = origin.sources.map((source) => limits[source]).filter((limit): limit is ConnectionLimit => limit !== undefined);
-    if (set.length > 0) budgets[origin.originKey] = Math.min(...set);
+    if (set.length > 0) budgets[origin.originKey] = Math.min(budgets[origin.originKey] ?? Infinity, ...set);
   }
   return budgets;
 }
@@ -31,10 +32,21 @@ let applied: Record<string, number> = {};
 
 /** Hands the current budgets to the engine; a host whose playlist went back to Auto is forgotten there. */
 export async function applyConnectionLimits(): Promise<void> {
-  const next = originBudgets(getLiveTvPreferences().connectionLimits, playlistOrigins());
+  const next = originBudgets(getLiveTvPreferences().connectionLimits, [...playlistOrigins(), ...providerBudgetSources()]);
   const changes = limitChanges(applied, next);
   applied = next;
   await Promise.all(Object.entries(changes).map(([host, limit]) => setOriginConnectionBudget(host, limit)));
+}
+
+/** A newly identified stream must have its budget before the first frame or relay reservation.
+ * Compare only this provider so a frame sweep never re-applies every playlist's limits. */
+export async function ensureProviderBudget(originKey: string, source: string | null): Promise<void> {
+  const limit = source && getLiveTvPreferences().connectionLimits[source];
+  if (!limit) return;
+  const budget = Math.min(applied[originKey] ?? Infinity, limit);
+  if (originConnectionLimit(originKey) === budget) return;
+  applied[originKey] = budget;
+  if (!(await setOriginConnectionBudget(originKey, budget))) throw new Error("Could not apply the live provider connection limit");
 }
 
 /** Keeps the engine's budgets in step with the preferences and the channel table. */

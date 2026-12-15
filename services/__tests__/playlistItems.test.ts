@@ -138,6 +138,12 @@ describe("fetchChannelsByIds", () => {
 });
 
 describe("tuning fallbacks", () => {
+  it("never hands a remote loopback playlist row to a player or frame grab", async () => {
+    await seed([row("local", { streamUrl: "http://127.0.0.1:9101/live.ts" })]);
+    expect(await playlistPlayable("local")).toBeNull();
+    await expect(resolveChannelOrigin("local")).rejects.toThrow("404");
+  });
+
   it("resolves a pending channel without a server open when the item 404s", async () => {
     await seed([row("p1")]);
     const playable = await resolveChannelWithoutOpen("p1");

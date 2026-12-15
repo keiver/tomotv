@@ -1163,6 +1163,38 @@ final class LiveConnectionBrokerTests: XCTestCase {
         XCTAssertNil(LiveConnectionBroker.shared.budget(for: key), "the server's refusal is no limit of the origin")
     }
 
+    func testProxyGrabUsesTheProviderSlotWithoutLearningFromProxyRefusals() throws {
+        let relay = try cappedRelay(mode: "refuse", port: 19932, status: "429 Too Many Requests")
+        defer { relay.stop() }
+        let broker = LiveConnectionBroker.shared
+        let key = "proxy-\(UUID().uuidString)"
+        let queue = try frameQueue()
+        let player = try XCTUnwrap(broker.reserveRelay(key: key))
+        defer { broker.closeRelay(player); broker.setBudget(0, for: key) }
+        broker.setBudget(1, for: key)
+        let blocked = expectation(description: "provider full")
+        queue.request(channelId: "held", inputUrl: relay.url, headers: [:], deadline: 1, originKey: key, viaProxy: true) {
+            if case .busy = $0 {} else { XCTFail("the proxy bypassed the provider budget") }
+            blocked.fulfill()
+        }
+        wait(for: [blocked], timeout: 5)
+        XCTAssertEqual(try relay.stats()["admitted"], 0)
+
+        broker.setBudget(0, for: key)
+        let occupier = try occupy(relay, key: "\(key)-other")
+        defer { occupier.stop() }
+        let refused = expectation(description: "proxy refused")
+        queue.request(channelId: "proxy", inputUrl: relay.url, headers: [:], deadline: 4, originKey: key, viaProxy: true,
+                      onOriginServed: { XCTFail("proxy reported as origin") }) {
+            if case .none(opened: false, failure: _, ended: _) = $0 {} else { XCTFail("expected a proxy error") }
+            refused.fulfill()
+        }
+        wait(for: [refused], timeout: 8)
+        XCTAssertEqual(try relay.stats()["refused"], 1)
+        XCTAssertNil(broker.budget(for: key))
+        XCTAssertEqual(broker.activeCount(for: key), 1)
+    }
+
     func testARefusedFallbackGrabTeachesTheOriginNothing() throws {
         let relay = try cappedRelay(mode: "refuse", port: 19592)
         defer { relay.stop() }

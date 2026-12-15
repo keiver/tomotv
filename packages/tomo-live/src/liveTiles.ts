@@ -16,7 +16,7 @@ import {
   subscribeOriginConnectionBudget,
 } from "@keiver/tomo-engine";
 import { AppState } from "react-native";
-import { isTunerChannel } from "./channelOrigin";
+import { requiresSession } from "./channelOrigin";
 import { startChannelSession } from "./channelSession";
 import { liveChannels } from "./config";
 import { setMultiviewFrameHold } from "./liveFrames";
@@ -100,7 +100,7 @@ function wanted(): string[] {
   const live = (channelId: string) => !failed.has(channelId) && !refused.has(channelId);
   const head = main()!;
   // A spot the viewer filled is theirs to spend a server open or a tuner on; the others never are.
-  const mayOpen = (channelId: string) => chosen.has(channelId) || (!unavailable.has(channelId) && !isTunerChannel(channelId));
+  const mayOpen = (channelId: string) => chosen.has(channelId) || (!unavailable.has(channelId) && !requiresSession(channelId));
   // Reserve the sound spot even while the inline player owns it or it is retrying.
   const mainKey = originKeyOf(head);
   const counts = new Map<string, number>();
@@ -479,7 +479,7 @@ export function liveTileUrl(channelId: string): string | null {
 
 /** A channel that cannot be a satellite: a hardware tuner, one the server must open, or one the engine cannot take. */
 export function liveTileUnavailable(channelId: string): boolean {
-  return unavailable.has(channelId) || isTunerChannel(channelId);
+  return unavailable.has(channelId) || requiresSession(channelId);
 }
 
 /** Changes whenever a tile goes live or ends. */

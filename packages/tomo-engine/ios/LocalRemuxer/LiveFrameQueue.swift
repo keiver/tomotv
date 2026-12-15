@@ -108,12 +108,14 @@ final class LiveFrameQueue {
     /// `shownFile` names a frame of the burst on screen, the one an unchanged answer re-verifies.
     /// `frame` announces each burst file as it is written; it and the completion run on the queue's thread.
     /// `onOriginServed` runs before completion if the original input delivers a body; never for the fallback.
+    /// `viaProxy` charges the same lease without treating proxy responses as provider capacity signals.
     /// `originKey` names the provider whose connection budget the read spends (the URL's host when nil); no free
     /// slot answers busy, so the channel stays due. `fallbackUrl` (the channel through the server) is read once
     /// when the input itself does not open, in the time the deadline has left.
     func request(channelId: String, inputUrl: String, headers: [String: String], deadline: TimeInterval = defaultDeadline,
                  span: TimeInterval = defaultSpan, interval: TimeInterval = defaultInterval, count: Int = defaultCount,
-                 clipSpan: TimeInterval = 0, originKey: String? = nil, priority: LiveConnectionBroker.Priority = .sweep, fallbackUrl: String? = nil,
+                 clipSpan: TimeInterval = 0, originKey: String? = nil, viaProxy: Bool = false,
+                 priority: LiveConnectionBroker.Priority = .sweep, fallbackUrl: String? = nil,
                  shownPts: Int64? = nil, shownFile: URL? = nil, onOriginServed: (() -> Void)? = nil,
                  frame: ((URL, Int) -> Void)? = nil, completion: @escaping (Outcome) -> Void) {
         guard let location = ChapterFramePool.location(for: channelId, in: root) else {
@@ -159,7 +161,7 @@ final class LiveFrameQueue {
             var served = false
             var askedUnrefused = false
             defer { lease.release(counted: served || askedUnrefused) }
-            let shared = LiveConnectionBroker.shared.sharesUnknownOrigin(lease)
+            let shared = !viaProxy && LiveConnectionBroker.shared.sharesUnknownOrigin(lease)
             let started = Date()
             let base = "\(Self.filePrefix)\(Int64(started.timeIntervalSince1970 * 1000))"
             var grabber: FrameGrabber!
@@ -183,9 +185,9 @@ final class LiveFrameQueue {
                 let made = FrameGrabber(inputUrl: inputUrl, directory: directory, pool: root, epoch: epoch, httpHeaders: headers, live: true)
                 made.reconnects = false
                 // Weak: the closure lives on the grabber, a strong capture would keep every grabber alive for good.
-                made.onOpened = { LiveConnectionBroker.shared.noteOpened(lease) }
+                if !viaProxy { made.onOpened = { LiveConnectionBroker.shared.noteOpened(lease) } }
                 made.onServed = { [weak made] in
-                    if !served { onOriginServed?() }
+                    if !viaProxy, !served { onOriginServed?() }
                     served = true
                     if let made { stopRead(made, in: deadline) }
                 }
@@ -207,7 +209,7 @@ final class LiveFrameQueue {
                 outcome = .cancelled
                 return
             }
-            var refused = Self.refusedOpen(grabber)
+            var refused = !viaProxy && Self.refusedOpen(grabber)
             if Self.mayBeCounted(grabber) { askedUnrefused = true }
             var retries = 0
             // The fight: a refused open is asked again every second while the provider may still count a read it admitted
@@ -231,7 +233,7 @@ final class LiveFrameQueue {
             let origin = (opened: grabber.sourceOpened, failure: grabber.openFailure, url: grabber.openedUrl ?? inputUrl, error: grabber.openError)
             var fellBack = false
             // The server reads the channel on the same account, so a refusal is never asked of it.
-            if case .none = result, !grabber.sourceOpened, !refused, let fallbackUrl, !fallbackUrl.isEmpty, fallbackUrl != inputUrl, left > 1, !isCancelled(channelId) {
+            if case .none = result, !viaProxy, !grabber.sourceOpened, !refused, let fallbackUrl, !fallbackUrl.isEmpty, fallbackUrl != inputUrl, left > 1, !isCancelled(channelId) {
                 grabber.stop()
                 let fallback = FrameGrabber(inputUrl: fallbackUrl, directory: directory, pool: root, epoch: epoch, httpHeaders: [:], live: true)
                 fallback.reconnects = false

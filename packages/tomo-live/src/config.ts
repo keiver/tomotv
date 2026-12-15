@@ -1,4 +1,4 @@
-import type { ChannelOrigin } from "./channelOrigin";
+import type { ChannelAccess, ChannelOrigin } from "./channelOrigin";
 
 /** How an app's channels reach the live services: resolution, opening, and the engine session it starts for an item. */
 export interface LiveChannels<Item = unknown> {
@@ -8,11 +8,15 @@ export interface LiveChannels<Item = unknown> {
   resolveWithoutOpen(channelId: string): Promise<Item | null>;
   /** The origin a frame grab reads; "untuned" when the source carries no tuner for it, "tuner" when only a hardware tuner the server opens does. */
   resolveOrigin(channelId: string): Promise<ChannelOrigin | "untuned" | "tuner" | null>;
+  /** "session" requires active playback. { frame } permits an independent card read only. */
+  resolveAccess?(channelId: string): Promise<ChannelAccess>;
   open(channelId: string, options: { quiet: true }): Promise<Item>;
   /** Releases whatever the source holds open for the item. */
   close(item: Item): Promise<void>;
   /** Whether the item holds an open on the source that `close` releases. */
   holdsOpen(item: Item): boolean;
+  /** An active session that may not be kept as a warm neighbour after playback. */
+  sessionOnly?(item: Item): boolean;
   streamUrl(item: Item): string | undefined;
   name(item: Item): string;
   canPlayOnDevice(item: Item): Promise<boolean>;

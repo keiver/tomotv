@@ -83,6 +83,7 @@ export {
   openRecentlyFailed,
   readRecordingStart,
   resolveChannel,
+  resolveChannelAccess,
   resolveChannelOrigin,
   resolveChannelWithoutOpen,
 } from "./jellyfin/liveTv";

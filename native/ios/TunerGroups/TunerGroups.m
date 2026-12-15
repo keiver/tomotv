@@ -9,6 +9,11 @@
 
 @interface RCT_EXTERN_MODULE (TunerGroups, NSObject)
 
+RCT_EXTERN_METHOD(matchingTuner
+                  : (NSDictionary *)config resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject)
+
 RCT_EXTERN_METHOD(loadTunerGroups
                   : (NSDictionary *)config resolver
                   : (RCTPromiseResolveBlock)resolve rejecter

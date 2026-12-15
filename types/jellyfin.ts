@@ -52,6 +52,7 @@ export interface JellyfinMediaSource {
   MediaStreams?: JellyfinMediaStream[];
   // Live TV: an opened channel stream. Path carries the server's own bind address.
   IsInfiniteStream?: boolean;
+  IsRemote?: boolean;
   LiveStreamId?: string | null;
   RequiresOpening?: boolean;
   RequiresClosing?: boolean;
@@ -155,6 +156,7 @@ export interface JellyfinVideoItem {
   // A raw TS channel read without a server open: its provider's connection budget.
   liveOriginKey?: string;
   liveRelayToken?: string;
+  liveSessionOnly?: boolean;
   // liveStreamUrl is an HLS playlist whatever its extension.
   livePlaylist?: boolean;
   // A channel built from the device's own tuner playlist parse: the server holds no item for it

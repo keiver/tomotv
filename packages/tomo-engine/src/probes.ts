@@ -144,6 +144,8 @@ export interface LiveFrameRequest {
   inputUrl: string;
   httpHeaders: Record<string, string>;
   originKey?: string;
+  /** Charge the origin's budget, but the proxy's answers cannot establish its limits. */
+  viaProxy?: boolean;
   fallbackUrl?: string;
   priority?: "playback" | "ring" | "preview";
   deadline: number;

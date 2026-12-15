@@ -731,7 +731,8 @@ class LocalRemuxer: RCTEventEmitter {
         var originServed = false
         Self.liveFrames.request(channelId: channelId, inputUrl: inputUrl, headers: headers, deadline: deadline,
                                 span: span, interval: interval, count: count, clipSpan: clipSpan,
-                                originKey: config["originKey"] as? String, priority: LiveConnectionBroker.Priority(name: config["priority"] as? String),
+                                originKey: config["originKey"] as? String, viaProxy: config["viaProxy"] as? Bool ?? false,
+                                priority: LiveConnectionBroker.Priority(name: config["priority"] as? String),
                                 fallbackUrl: config["fallbackUrl"] as? String,
                                 shownPts: shownPts, shownFile: shownFile,
                                 onOriginServed: { originServed = true },

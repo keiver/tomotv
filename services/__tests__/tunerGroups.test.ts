@@ -3,6 +3,8 @@ import type { TunerRow } from "../liveSources";
 import { allPlaylistChannelIds, PlaybackHoldError, playlistChannelById, syncPlaylistSources } from "@keiver/tomo-live";
 import { fetchTunerData, fetchTunerGroups, guideChannelRequests, lastKnownTunerData, resetTunerCache, subscribeTunerDataRefreshed, tunerDataSettled } from "../jellyfin/tunerGroups";
 import { clearRequestCache } from "../requestCache";
+import { resetLiveNetwork } from "../jellyfin/liveNetwork";
+import { reachableTunerUrl, serverLoopback } from "../jellyfin/liveAddresses";
 
 jest.mock("@/utils/logger", () => ({ logger: { info: jest.fn(), warn: jest.fn(), error: jest.fn(), debug: jest.fn() } }));
 
@@ -70,6 +72,7 @@ describe("fetchTunerGroups", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     clearRequestCache();
+    resetLiveNetwork();
     resetTunerCache();
     mockRowsByRequest.clear();
     jest.useRealTimers();
@@ -148,6 +151,79 @@ describe("fetchTunerGroups", () => {
     expect(landed.complete).toBe(true);
     expect(global.fetch).toHaveBeenCalledTimes(2);
     stop();
+  });
+
+  it("skips off-network loopback playlists and guides without dropping available groups or declaring a complete table", async () => {
+    const session = jest.requireMock("../jellyfin/session") as { getConfig: jest.Mock };
+    session.getConfig.mockResolvedValueOnce({ server: "https://remote.example", apiKey: "k", userId: "u", deviceId: "d" });
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          TunerHosts: [
+            { Type: "m3u", Url: "http://127.0.0.1:9109/live.m3u" },
+            { Type: "m3u", Url: "https://provider/list.m3u" },
+          ],
+          ListingProviders: [{ Type: "xmltv", Path: "http://localhost:9109/guide.xml" }],
+        }),
+      })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ IsInNetwork: false, IsLocal: false }) });
+    queueTuner({ rows: [row("news", { groups: ["News"] })] });
+    const data = await fetchTunerData();
+    expect(data.complete).toBe(false);
+    expect(data.groups).toEqual([{ name: "News", channelIds: ["news"] }]);
+    expect(data.tvgUrls).toEqual([]);
+    expect(mockFileCache.cachedPlaylistFile.mock.calls.map(([url]) => url)).toEqual(["https://provider/list.m3u"]);
+  });
+
+  it.each(["127.1", "[0:0:0:0:0:0:0:1]", "[0::1]", "[::01]", "[::ffff:127.0.0.1]", "localhost.", "foo.localhost"])("keeps %s off the device for streams, playlists and guides", async (host) => {
+    const base = `http://user:pass@${host}:9109`;
+    expect(serverLoopback(`${base}/news.ts|User-Agent=x`, "http://s")).toBe(true);
+    expect(reachableTunerUrl(`${base}/a?x=%20`, "https://[fd00::2]:8096")).toBe("http://user:pass@[fd00::2]:9109/a?x=%20");
+    global.fetch = jest
+      .fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ TunerHosts: [{ Type: "m3u", Url: `${base}/t.m3u` }], ListingProviders: [{ Type: "xmltv", Path: `${base}/g.xml` }] }) })
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ IsInNetwork: false }) });
+    await expect(fetchTunerData()).resolves.toMatchObject({ complete: false, tvgUrls: [] });
+    expect(mockFileCache.cachedPlaylistFile).not.toHaveBeenCalled();
+  });
+
+  it.each(["network reset", "endpoint expiry"])("resumes deferred playlists and guides after %s with unchanged tuner URLs", async (reason) => {
+    jest.useFakeTimers();
+    let outside = true;
+    const config = { TunerHosts: [{ Type: "m3u", Url: "http://localhost/t.m3u" }], ListingProviders: [{ Type: "xmltv", Path: "http://localhost/g.xml" }] };
+    global.fetch = jest.fn(async (url) => ({ ok: true, json: async () => (String(url).endsWith("/System/Endpoint") ? { IsInNetwork: !outside } : config) })) as jest.Mock;
+    const first = await fetchTunerData();
+    expect(first).toMatchObject({ complete: false, tvgUrls: [] });
+    expect(await fetchTunerData()).toBe(first);
+    expect(global.fetch).toHaveBeenCalledTimes(2);
+    outside = false;
+    if (reason === "network reset") resetLiveNetwork();
+    else jest.advanceTimersByTime(121_000);
+    queueTuner({ rows: [row("a")] });
+    await expect(fetchTunerData({ revalidate: true })).resolves.toMatchObject({ complete: true, tvgUrls: ["http://s/g.xml"] });
+    expect(global.fetch).toHaveBeenCalledTimes(4);
+    expect(mockLiveSources.loadTunerPlaylist).toHaveBeenCalledTimes(1);
+    expect(allPlaylistChannelIds()).toEqual(["a"]);
+  });
+
+  it("resumes a deferred playlist once while an unrelated failed playlist stays backed off", async () => {
+    const local = "http://localhost/t.m3u";
+    const remote = "https://provider/other.m3u";
+    let outside = true;
+    global.fetch = jest.fn(async (url) => ({
+      ok: true,
+      json: async () => (String(url).endsWith("/System/Endpoint") ? { IsInNetwork: !outside } : { TunerHosts: [local, remote].map((Url) => ({ Type: "m3u", Url })) }),
+    })) as jest.Mock;
+    queueTuner(new Error("offline"));
+    await fetchTunerData();
+    outside = false;
+    resetLiveNetwork();
+    queueTuner({ rows: [row("restored")] });
+    await Promise.all([fetchTunerData(), fetchTunerData()]);
+    expect(mockLiveSources.loadTunerPlaylist.mock.calls.map(([, url]) => url)).toEqual([remote, local]);
+    expect(allPlaylistChannelIds()).toEqual(["restored"]);
   });
 
   it("reads a tuner the server reaches on its own loopback at the server's host, hashing ids with the stored URL", async () => {

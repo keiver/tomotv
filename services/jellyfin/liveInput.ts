@@ -1,6 +1,9 @@
 /** The engine opens provider streams under the provider's connection budget. */
 import { isOriginLaneAvailable, mergeOriginHeaders, originKeyOf, originReach, splitPipeHeaders } from "@keiver/tomo-live";
 import type { JellyfinMediaSource } from "@/types/jellyfin";
+import { outsideServerNetwork, watchLiveNetwork } from "./liveNetwork";
+import type { JellyfinConfig } from "./session";
+import { serverLoopback } from "./liveAddresses";
 
 export { originKeyOf, splitPipeHeaders };
 
@@ -26,10 +29,18 @@ export function rawLiveInput(source: JellyfinMediaSource, opened = false): RawLi
 }
 
 /** Jellyfin's M3U tuner shares HTTP transport streams. It checks the MIME type for extensionless URLs. */
-export async function needsSharedRelay(source: JellyfinMediaSource, input: RawLiveInput): Promise<boolean> {
-  if (source.RequiresOpening === false || source.LiveStreamId || !/^https?:\/\//i.test(input.url) || !isOriginLaneAvailable()) return false;
-  const path = input.url.split(/[?#]/, 1)[0].replace(/^https?:\/\/[^/]+/i, "");
-  if (/\.[^/]+$/.test(path) && !/\.(?:ts|tsv|m2t)$/i.test(path)) return false;
+export function isHttpTransportStream(url: string): boolean {
+  if (!/^https?:\/\//i.test(url)) return false;
+  const path = url.split(/[?#|]/, 1)[0].replace(/^https?:\/\/[^/]+/i, "");
+  return !/\.[^/]+$/.test(path) || /\.(?:ts|tsv|m2t)$/i.test(path);
+}
+
+export async function needsSharedRelay(source: JellyfinMediaSource, input: RawLiveInput, config: JellyfinConfig): Promise<boolean> {
+  if (serverLoopback(input.url, config.server)) return true;
+  if (source.RequiresOpening === false || source.LiveStreamId || !isHttpTransportStream(input.url)) return false;
+  if (source.IsRemote === false && (await outsideServerNetwork(config))) return true;
+  if (!isOriginLaneAvailable()) return false;
+  watchLiveNetwork();
   // TCP only. Never use an HTTP or playback failure to retry against the same provider account.
   return (await originReach(input.url)) !== "reachable";
 }

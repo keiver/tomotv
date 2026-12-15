@@ -3,6 +3,9 @@
  * at a limit of 1, opens nothing on them.
  */
 import { cancelTimer, deleteItem, deleteRecording, fetchInProgressRecording, fetchTimers, readRecordingStart } from "@/services/jellyfinApi";
+import { hasResolvedProviders, providerOrigin, recordingProvider, subscribeProviderResolved } from "./jellyfin/providerOrigins";
+import { ensureProviderBudget } from "./liveConnectionLimits";
+import { getLiveTvPreferences } from "./liveTvPreferences";
 import { t } from "@/services/i18n";
 import { getRecordingStatus, recordingWindow, refreshRecordingStatus, subscribeRecordingStatus } from "@/services/recordingStatus";
 import { hideRefusedRecording } from "@/services/refusedRecordings";
@@ -23,7 +26,7 @@ const TS_SYNC = 0x47;
 const START_CHECK_MS = 30_000;
 
 export function channelOrigin(channelId: string | null | undefined): string | null {
-  return (channelId && playlistChannelById(channelId)?.originKey) || null;
+  return (channelId && providerOrigin(channelId)) || null;
 }
 
 /** Whether a recording held the channel's provider at the engine's last answer. */
@@ -100,12 +103,13 @@ const statedLimits = new Map<string, number>();
 
 /** The viewer's limit, else the engine's, else the provider's account API, whose 1 the engine then learns. */
 async function oneConnection(channelId: string): Promise<boolean> {
-  const row = playlistChannelById(channelId);
-  if (!row) return false;
-  const { originKey } = row;
+  const originKey = channelOrigin(channelId);
+  if (!originKey) return false;
   if (originConnectionLimit(originKey) === 1) return true;
   const budget = (await originConnections(originKey))?.budget ?? null;
   if (budget !== null) return budget === 1;
+  const row = playlistChannelById(channelId);
+  if (!row) return false;
   let stated = statedLimits.get(originKey);
   if (stated === undefined) {
     stated = (await providerStreamsInUse(row.streamUrl, row.headers))?.max;
@@ -119,7 +123,7 @@ async function oneConnection(channelId: string): Promise<boolean> {
 
 let pushed = new Set<string>();
 // Origins with a hold or clear in flight to the engine, so a second sync does not issue the same call twice.
-const inflight = new Set<string>();
+const inflight = new Map<string, Promise<unknown>>();
 const pending = new Map<string, number>();
 const warned = new Set<string>();
 /** One-connection providers let go at a scheduled recording's warning, with the timer that starts on them. */
@@ -219,32 +223,68 @@ function reconcilePushed(originKey: string): void {
 
 /** Pushes a hold to the engine and records it as pushed only if the engine then reports the origin held; else the next sync retries. */
 function pushHold(originKey: string, starting: JellyfinTimer | null): void {
-  inflight.add(originKey);
-  holdOrigin(originKey, starting)
+  const task = holdOrigin(originKey, starting)
     .catch((error) => logger.warn("Recording hold push failed", error, { service: "RecordingHold" }))
     .finally(() => {
       inflight.delete(originKey);
       reconcilePushed(originKey);
     });
+  inflight.set(originKey, task);
 }
 
 /** Clears a hold on the engine and drops it from pushed only if the engine then reports the origin free; else it stays and the next sync retries. */
 function pushClear(originKey: string): void {
-  inflight.add(originKey);
-  setOriginRecording(originKey, false)
+  const task = setOriginRecording(originKey, false)
     .catch((error) => logger.warn("Recording hold clear failed", error, { service: "RecordingHold" }))
     .finally(() => {
       inflight.delete(originKey);
       reconcilePushed(originKey);
     });
+  inflight.set(originKey, task);
+}
+
+/** A recording on an unseen channel can start before any card from its playlist appears. */
+async function identifyRecordings(): Promise<void> {
+  const { running } = getRecordingStatus();
+  if (!running.length || !Object.values(getLiveTvPreferences().connectionLimits).includes(1)) return;
+  const missing = new Set(running.map((timer) => timer.ChannelId).filter((id): id is string => !!id && !channelOrigin(id)));
+  await Promise.all(
+    [...missing].map(async (id) => {
+      const provider = await recordingProvider(id);
+      if (provider) await ensureProviderBudget(provider.originKey, provider.source);
+    }),
+  );
+}
+
+/** The first request can be the one that identifies a recording's provider. Wait for the native hold. */
+async function ensureRecordingHold(originKey: string): Promise<void> {
+  if (getRecordingStatus().running.length) {
+    await identifyRecordings();
+    syncRecordingHolds();
+  }
+  await inflight.get(originKey);
+  // The native bridge can resolve without taking a hold. Leave the next read free to retry it.
+  if (originConnectionLimit(originKey) === 1 && !originHeld(originKey) && recordingOrigins(getRecordingStatus().active, Date.now()).has(originKey)) {
+    throw new Error("Could not confirm the recording hold on the provider");
+  }
 }
 
 export function watchRecordingHolds(): () => void {
-  const stopStatus = subscribeRecordingStatus(() => syncRecordingHolds());
+  const update = () => {
+    syncRecordingHolds();
+    if (hasResolvedProviders() && getRecordingStatus().running.some((timer) => timer.ChannelId && !channelOrigin(timer.ChannelId))) {
+      void identifyRecordings()
+        .then(() => syncRecordingHolds())
+        .catch((error) => logger.warn("Recording provider lookup failed", error, { service: "RecordingHold" }));
+    }
+  };
+  const stopStatus = subscribeRecordingStatus(update);
+  const stopProviders = subscribeProviderResolved(ensureRecordingHold);
   const stopPlaylists = subscribePlaylistChannels(() => syncRecordingHolds());
-  syncRecordingHolds();
+  update();
   return () => {
     stopStatus();
+    stopProviders();
     stopPlaylists();
     clearEdge();
   };

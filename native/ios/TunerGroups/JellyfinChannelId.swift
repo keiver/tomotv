@@ -10,6 +10,12 @@ import CryptoKit
 import Foundation
 
 enum JellyfinChannelId {
+    /// PlaybackInfo supplies the stream even when this device cannot download the playlist.
+    static func matchingTuner(channelId: String, streamUrl: String, tunerUrls: [String]) -> String? {
+        let id = channelId.lowercased().replacingOccurrences(of: "-", with: "")
+        return tunerUrls.first { forM3u(tunerUrl: $0, streamUrl: streamUrl) == id }
+    }
+
     /// Lowercase hex, no dashes: the `Id` Jellyfin reports for the channel.
     static func forM3u(tunerUrl: String, streamUrl: String) -> String {
         forM3u(tunerHash: md5Guid(tunerUrl), streamUrl: streamUrl)

@@ -63,6 +63,17 @@ beforeEach(() => {
 });
 
 describe("table", () => {
+  it("retains rows while a source is deferred and refreshes them on return", async () => {
+    const a = source("a", [row("one")]);
+    await syncPlaylistSources([a]);
+    await syncPlaylistSources([{ ...a, deferred: true }], { force: true });
+    expect(a.loadRows).toHaveBeenCalledTimes(1);
+    expect(allPlaylistChannelIds()).toEqual(["one"]);
+    expect(playlistSourceStatuses().a.state).toBe("waiting");
+    await syncPlaylistSources([source("a", [row("two")])]);
+    expect(allPlaylistChannelIds()).toEqual(["two"]);
+  });
+
   it("merges sources in order, first id wins, groups keep playlist order", async () => {
     const a = source("t1", [row("a", { groups: ["News"] }), row("b", { groups: ["News", "Kids"] })], ["http://guide.one/xml"]);
     const b = source("t2", [row("b", { name: "shadowed" }), row("c", { groups: ["Kids"] })]);

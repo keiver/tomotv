@@ -24,6 +24,9 @@ import { cancelTunerGroups, isTunerGroupsAvailable, loadTunerPlaylist, releaseTu
 import { cachedRequest, invalidateByPrefix, invalidateRequest } from "@/services/requestCache";
 import { logger } from "@/utils/logger";
 import { API_TIMEOUTS } from "./constants";
+import { isLoopbackUrl, reachableTunerUrl } from "./liveAddresses";
+import { resetProviderOrigins } from "./providerOrigins";
+import { outsideServerNetwork } from "./liveNetwork";
 import { fetchWithTimeout } from "./http";
 import { getAuthHeader, getConfig, throwRequestError } from "./session";
 
@@ -52,14 +55,6 @@ interface TunerHost {
   UserAgent?: string;
 }
 
-const LOOPBACK_ORIGIN = /^(https?:\/\/)(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])(?=[:/?#]|$)/i;
-
-/** A tuner the server reads on its own loopback is at the server's host for this device. */
-function reachableTunerUrl(tunerUrl: string, server: string): string {
-  const host = /^https?:\/\/([^/?#:]+|\[[^\]]+\])/i.exec(server)?.[1];
-  return host ? tunerUrl.replace(LOOPBACK_ORIGIN, `$1${host}`) : tunerUrl;
-}
-
 const TUNER_GROUPS_TTL_MS = 60 * 60 * 1000;
 /** A failed read is not retried before this passes, or every screen mount re-streams the playlists. */
 const TUNER_GROUPS_FAILURE_TTL_MS = 5 * 60 * 1000;
@@ -68,6 +63,8 @@ const TUNER_GROUPS_FAILURE_TTL_MS = 5 * 60 * 1000;
 const ROW_PAGE = 1000;
 
 const NO_DATA: TunerData = { groups: [], tvgById: {}, tvgNameById: {}, tvgUrls: [], tvgUrlSources: {}, tunerUrls: [], complete: false };
+// A successful read with off-network sources can be reused only while the endpoint still says outside.
+const deferredReads = new WeakSet<TunerData>();
 const failedAt = new Map<string, number>();
 /** The last successful read per key: a failed refetch serves this instead of nothing. */
 const lastGood = new Map<string, TunerData>();
@@ -95,6 +92,7 @@ export function resetTunerCache(): void {
   lastGood.clear();
   latest = null;
   Object.assign(requestsCache, { data: null, lineup: null, requests: [], names: {} });
+  resetProviderOrigins();
   resetPlaylistChannels();
 }
 
@@ -105,7 +103,7 @@ interface ListingProvider {
 
 /** The server's Live TV config as the device reads it: http(s) M3U tuners it can stream itself,
  *  and the http(s) XMLTV listing providers it can parse itself, no setup on the device. */
-async function readLiveTvConfig(config: Awaited<ReturnType<typeof getConfig>>): Promise<{ tuners: TunerHost[]; guideUrls: string[] }> {
+async function readLiveTvConfig(config: Awaited<ReturnType<typeof getConfig>>): Promise<{ tuners: TunerHost[]; guideUrls: string[]; outside: boolean }> {
   const response = await fetchWithTimeout(
     `${config.server}/System/Configuration/livetv`,
     { headers: { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) } },
@@ -113,10 +111,14 @@ async function readLiveTvConfig(config: Awaited<ReturnType<typeof getConfig>>): 
   );
   if (!response.ok) throwRequestError(response, `Failed to read the Live TV configuration: ${response.status}`);
   const json = (await response.json()) as { TunerHosts?: TunerHost[]; ListingProviders?: ListingProvider[] };
+  const loopback = json.TunerHosts?.some((t) => isLoopbackUrl(t.Url ?? "")) || json.ListingProviders?.some((p) => isLoopbackUrl(p.Path ?? ""));
+  const outside = !!loopback && (await outsideServerNetwork(config));
   return {
+    outside,
     tuners: (json.TunerHosts ?? []).filter((tuner) => tuner.Type?.toLowerCase() === "m3u" && /^https?:\/\//i.test(tuner.Url ?? "")),
     guideUrls: (json.ListingProviders ?? [])
       .filter((provider) => provider.Type?.toLowerCase() === "xmltv" && /^https?:\/\//i.test(provider.Path ?? ""))
+      .filter((provider) => !outside || !isLoopbackUrl(provider.Path!))
       .map((provider) => reachableTunerUrl(provider.Path!, config.server)),
   };
 }
@@ -222,11 +224,17 @@ export async function fetchTunerData(options: { revalidate?: boolean } = {}): Pr
 
 async function readTunerData(options: { revalidate?: boolean }): Promise<TunerData> {
   if (!isTunerGroupsAvailable()) return NO_DATA;
+  const gen = generation;
   const config = await getConfig();
   if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
   const key = `tunerGroups:${config.server}:${config.userId}`;
   const known = lastGood.get(key);
-  if (options.revalidate && known) {
+  // Only one returning reader should invalidate the cache. Concurrent reads join its load.
+  const returning = known && deferredReads.has(known) && !(await outsideServerNetwork(config)) && deferredReads.delete(known);
+  if (returning) {
+    invalidateRequest(key);
+    failedAt.delete(key);
+  } else if (options.revalidate && known) {
     const read = await readLiveTvConfig(config).catch(() => null);
     if (read && read.tuners.map((tuner) => tuner.Url).join("\n") !== known.tunerUrls.join("\n")) {
       invalidateRequest(key);
@@ -235,18 +243,19 @@ async function readTunerData(options: { revalidate?: boolean }): Promise<TunerDa
   }
   const failed = failedAt.get(key);
   if (failed !== undefined && Date.now() - failed < TUNER_GROUPS_FAILURE_TTL_MS) return lastGood.get(key) ?? NO_DATA;
-  const gen = generation;
+  if (gen !== generation) return NO_DATA;
   try {
     const data = await cachedRequest(
       key,
       async () => {
-        const { tuners, guideUrls } = await readLiveTvConfig(config);
+        const { tuners, guideUrls, outside } = await readLiveTvConfig(config);
         // A reset during the config read: these tuners are another sign-in's and must not reach the table.
         if (gen !== generation) return { ...NO_DATA, tunerUrls: tuners.map((tuner) => tuner.Url!) };
         const failures = new Map<string, unknown>();
         const sources: PlaylistChannelSource[] = tuners.map((tuner) => ({
           key: tuner.Url!,
           url: tuner.Url!,
+          deferred: outside && isLoopbackUrl(tuner.Url!),
           fetchUrl: reachableTunerUrl(tuner.Url!, config.server),
           loadRows: async (source) => {
             try {
@@ -257,8 +266,8 @@ async function readTunerData(options: { revalidate?: boolean }): Promise<TunerDa
             }
           },
         }));
-        // This cache is the freshness gate: a read that got here re-streams every playlist.
-        await syncPlaylistSources(sources, { force: true });
+        // Deferred sources are stale. Returning to the LAN need not retry another source's failure.
+        await syncPlaylistSources(sources, { force: !returning });
         const tunerUrls = tuners.map((tuner) => tuner.Url!);
         if (gen !== generation) return deriveTunerData(tunerUrls, guideUrls);
         const data = deriveTunerData(tunerUrls, guideUrls);
@@ -269,8 +278,9 @@ async function readTunerData(options: { revalidate?: boolean }): Promise<TunerDa
         if (tuners.length > 0 && tunerUrls.every((url) => statuses[url]?.state === "error") && allPlaylistChannelIds().length === 0) {
           throw failures.values().next().value ?? new Error("Every tuner playlist failed to load.");
         }
-        // A partial read is retried after the failure window, like a failed one.
-        if (data.complete) failedAt.delete(key);
+        // Skipping a server-local source is a network decision. Only genuine failures back off.
+        if (outside) deferredReads.add(data);
+        if (sources.every((source) => source.deferred || statuses[source.key]?.state === "ready")) failedAt.delete(key);
         else failedAt.set(key, Date.now());
         lastGood.set(key, data);
         latest = data;
@@ -278,7 +288,7 @@ async function readTunerData(options: { revalidate?: boolean }): Promise<TunerDa
       },
       TUNER_GROUPS_TTL_MS,
     );
-    if (!data.complete) invalidateRequest(key);
+    if (!data.complete && failedAt.has(key)) invalidateRequest(key);
     return data;
   } catch (error) {
     if (gen !== generation) throw error;
