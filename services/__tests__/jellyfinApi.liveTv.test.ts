@@ -678,6 +678,73 @@ describe("live TV client", () => {
       }
     });
 
+    it.each(["503", "timeout", "missing path"])("defers a one-slot grab and tune on a recording lookup %s, then retries without opening the provider", async (failure) => {
+      const playlist = "http://localhost:8080/t.m3u";
+      const key = "localhost:9137";
+      const local = { ...source, Path: `http://${key}/news.ts`, IsRemote: false };
+      const timers = [{ Id: "timer", Status: "InProgress", ChannelId: "weather" }] as JellyfinTimer[];
+      jest.spyOn(recordingStatus, "subscribeRecordingStatus").mockReturnValue(() => {});
+      const stopHolds = watchRecordingHolds();
+      jest.spyOn(recordingStatus, "getRecordingStatus").mockReturnValue({ running: timers, active: timers });
+      jest.spyOn(liveSources, "matchingTuner").mockImplementation(async (id) => (id === "unrelated" ? null : playlist));
+      const previous = NativeModules.LocalRemuxer;
+      const setOriginRecording = jest.fn(async (_key, active) => active);
+      NativeModules.LocalRemuxer = {
+        startRemux: jest.fn(),
+        setOriginBudget: jest.fn(),
+        setOriginRecording,
+        originBudget: async (host: string) => ({ budget: host === key ? 1 : null, active: 0, held: false }),
+      };
+      const lookup = jest.fn(async () => {
+        if (failure === "timeout") throw new Error("metadata timed out");
+        if (failure === "503") return { ok: false, status: 503 };
+        return { ok: true, json: async () => ({ MediaSources: [{ Protocol: "Http" }] }) };
+      });
+      (global.fetch as jest.Mock).mockImplementation(async (url) => (url.includes("/weather/") ? lookup() : { ok: true, json: async () => ({ MediaSources: [local] }) }));
+      const tune = () => resolveChannel(item.Id, item, { info: { MediaSources: [local] } });
+      jest.useFakeTimers();
+      try {
+        setConnectionLimit(playlist, 1);
+        setLiveFrameViewable("wall", [item.Id]);
+        setLiveFramesActive("wall", true);
+        await jest.advanceTimersByTimeAsync(100);
+        expect(lookup).toHaveBeenCalledTimes(1);
+        expect(liveFrame).not.toHaveBeenCalled();
+        setLiveFramesActive("wall", false);
+        await expect(tune()).rejects.toThrow(/recording/i);
+        expect(reserveRelay).not.toHaveBeenCalled();
+        expect(probeOriginReach).not.toHaveBeenCalled();
+        expect(setOriginRecording).not.toHaveBeenCalled();
+        await expect(openChannel(item.Id, item, { originKey: key })).rejects.toThrow(/recording/i);
+        expect(reserveRelay).not.toHaveBeenCalled();
+        await expect(play("unrelated")).resolves.toMatchObject({ liveStreamUrl: source.Path });
+        expect(lookup).toHaveBeenCalledTimes(1);
+        // Ending a recording releases admission immediately, including during the lookup backoff.
+        const recording = timers.pop()!;
+        await expect(resolveChannelAccess(item.Id)).resolves.toMatchObject({ frame: { originKey: key } });
+        timers.push(recording);
+        lookup.mockResolvedValue({ ok: true, json: async () => ({ MediaSources: [{ ...local, Path: `http://${key}/weather.ts` }] }) });
+        await jest.advanceTimersByTimeAsync(5000);
+        jest.mocked(reserveRelay).mockResolvedValue(null);
+        await Promise.all([expect(tune()).rejects.toThrow("No connection left"), resolveChannelAccess(item.Id)]);
+        expect(channelOrigin("weather")).toBe(key);
+        expect(setOriginRecording).toHaveBeenCalledWith(key, true);
+        expect(lookup).toHaveBeenCalledTimes(2);
+        expect((global.fetch as jest.Mock).mock.calls.every(([, init]) => !init.method)).toBe(true);
+      } finally {
+        setLiveFramesActive("wall", false);
+        clearLiveFrames();
+        timers.length = 0;
+        syncRecordingHolds();
+        await jest.advanceTimersByTimeAsync(1);
+        setConnectionLimit(playlist, 0);
+        resetProviderOrigins();
+        stopHolds();
+        NativeModules.LocalRemuxer = previous;
+        jest.useRealTimers();
+      }
+    });
+
     it.each(["127.0.0.1", "localhost", "[::1]", "127.12.0.4"])("never contacts the remote server's %s, even with a local listener", async (host) => {
       const local = { MediaSources: [{ ...source, Path: `http://${host}:9101/live.ts`, IsRemote: false, RequiredHttpHeaders: { Authorization: "provider-secret", "User-Agent": "Tuner" } }] };
       (global.fetch as jest.Mock).mockImplementation(async (url, init) => (init.method === "POST" ? response : { ok: true, json: async () => (url.includes("PlaybackInfo") ? local : item) }));

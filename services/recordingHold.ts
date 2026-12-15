@@ -13,7 +13,7 @@ import { showToast } from "@/services/toast";
 import type { JellyfinItem, JellyfinTimer } from "@/types/jellyfin";
 import { activeRecordTimer, adjacentChannelId, isActiveTimer } from "@/utils/guide";
 import { logger } from "@/utils/logger";
-import { learnOriginConnectionBudget, originConnectionLimit, originConnections, originHeld, setOriginRecording, subscribeOriginHolds } from "@keiver/tomo-engine";
+import { learnOriginConnectionBudget, LiveProviderFullError, originConnectionLimit, originConnections, originHeld, setOriginRecording, subscribeOriginHolds } from "@keiver/tomo-engine";
 import { playlistChannelById, providerStreamsInUse, subscribePlaylistChannels } from "@keiver/tomo-live";
 
 const WARN_AHEAD_MS = 60_000;
@@ -243,28 +243,45 @@ function pushClear(originKey: string): void {
   inflight.set(originKey, task);
 }
 
-/** A recording on an unseen channel can start before any card from its playlist appears. */
-async function identifyRecordings(): Promise<void> {
+/** Resolve each unseen recording independently. Return IDs known to use a different
+ * protocol so a hardware recording doesn't block HTTP providers. */
+async function identifyRecordings(): Promise<Set<string>> {
   const { running } = getRecordingStatus();
-  if (!running.length || !Object.values(getLiveTvPreferences().connectionLimits).includes(1)) return;
+  const nonHttp = new Set<string>();
   const missing = new Set(running.map((timer) => timer.ChannelId).filter((id): id is string => !!id && !channelOrigin(id)));
   await Promise.all(
     [...missing].map(async (id) => {
-      const provider = await recordingProvider(id);
-      if (provider) await ensureProviderBudget(provider.originKey, provider.source);
+      try {
+        const provider = await recordingProvider(id);
+        if (provider) await ensureProviderBudget(provider.originKey, provider.source);
+        else nonHttp.add(id);
+      } catch {
+        // Other timers can still establish real holds. Never invent a hold that revokes playback.
+        logger.debug("Recording provider unresolved", { service: "RecordingHold", channelId: id });
+      }
     }),
   );
+  return nonHttp;
 }
 
 /** The first request can be the one that identifies a recording's provider. Wait for the native hold. */
 async function ensureRecordingHold(originKey: string): Promise<void> {
-  if (getRecordingStatus().running.length) {
-    await identifyRecordings();
-    syncRecordingHolds();
+  if (!getRecordingStatus().running.length) {
+    await inflight.get(originKey);
+    return;
   }
+  // Check the local broker only. An unrelated unlimited provider never waits on Jellyfin.
+  if (originConnectionLimit(originKey) !== 1 && (await originConnections(originKey))?.budget !== 1) return;
+  const nonHttp = await identifyRecordings();
+  syncRecordingHolds();
   await inflight.get(originKey);
+  // Re-read after the await: a recording may have ended or its channel may have arrived meanwhile.
+  const { running, active } = getRecordingStatus();
+  if (running.some(({ ChannelId }) => !ChannelId || (!channelOrigin(ChannelId) && !nonHttp.has(ChannelId)))) {
+    throw new LiveProviderFullError("Cannot confirm a free connection while a recording's provider is unknown");
+  }
   // The native bridge can resolve without taking a hold. Leave the next read free to retry it.
-  if (originConnectionLimit(originKey) === 1 && !originHeld(originKey) && recordingOrigins(getRecordingStatus().active, Date.now()).has(originKey)) {
+  if (!originHeld(originKey) && recordingOrigins(active, Date.now()).has(originKey)) {
     throw new Error("Could not confirm the recording hold on the provider");
   }
 }
@@ -272,7 +289,8 @@ async function ensureRecordingHold(originKey: string): Promise<void> {
 export function watchRecordingHolds(): () => void {
   const update = () => {
     syncRecordingHolds();
-    if (hasResolvedProviders() && getRecordingStatus().running.some((timer) => timer.ChannelId && !channelOrigin(timer.ChannelId))) {
+    if (!hasResolvedProviders() || !getRecordingStatus().running.some((timer) => timer.ChannelId && !channelOrigin(timer.ChannelId))) return;
+    if (Object.values(getLiveTvPreferences().connectionLimits).includes(1)) {
       void identifyRecordings()
         .then(() => syncRecordingHolds())
         .catch((error) => logger.warn("Recording provider lookup failed", error, { service: "RecordingHold" }));

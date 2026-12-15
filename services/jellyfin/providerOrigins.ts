@@ -7,6 +7,7 @@ import type { JellyfinMediaSource } from "@/types/jellyfin";
 import { originKeyOf, playlistChannelById, splitPipeHeaders, type PlaylistOrigin } from "@keiver/tomo-live";
 import { API_TIMEOUTS } from "./constants";
 import { fetchWithTimeout } from "./http";
+import { RELAY_PATH } from "./liveInput";
 import { getAuthHeader, getConfig } from "./session";
 
 interface Provider {
@@ -14,6 +15,7 @@ interface Provider {
   source: string | null;
 }
 const providers = new Map<string, Provider>();
+const retryAfter = new Map<string, number>();
 let generation = 0;
 
 /** The app's recording watcher reconciles a newly identified provider before admission. */
@@ -27,12 +29,15 @@ export function subscribeProviderResolved(listener: (originKey: string) => Promi
 }
 
 export async function providerResolved(originKey: string): Promise<void> {
+  const gen = generation;
   await Promise.all([...listeners].map((listener) => listener(originKey)));
+  if (gen !== generation) throw new Error("Live provider changed during resolution");
 }
 
 export function resetProviderOrigins(): void {
   generation++;
   providers.clear();
+  retryAfter.clear();
 }
 
 export function hasResolvedProviders(): boolean {
@@ -68,22 +73,30 @@ export async function rememberProvider(channelId: string, path: string, tunerUrl
   return provider;
 }
 
-/** A recording can occupy the only slot on another channel of the same provider. For
- * an unseen recording ask Jellyfin for metadata only, never a tune or provider probe. */
+/** Only a confirmed non-HTTP source can be ruled out. Failed metadata reads reject so
+ * the request cache never treats an unidentified recording as a free connection. */
 export async function recordingProvider(channelId: string): Promise<Provider | null> {
   const gen = generation;
   const config = await getConfig();
-  if (!config.server || !config.apiKey || !config.userId || gen !== generation) return null;
+  if (!config.server || !config.apiKey || !config.userId || gen !== generation) throw new Error("Recording provider unavailable");
+  // A wall of cards shares one lookup. Back off failed reads across successive cards too.
+  if ((retryAfter.get(channelId) ?? 0) > Date.now()) throw new Error("Recording provider lookup pending");
+  retryAfter.delete(channelId);
   return cachedRequest(
     `recordingProvider:${gen}:${config.server}:${config.userId}:${channelId}`,
     async () => {
       const headers = { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) };
       const response = await fetchWithTimeout(`${config.server}/Items/${channelId}/PlaybackInfo?UserId=${config.userId}`, { headers }, API_TIMEOUTS.SHORT);
-      if (!response.ok) return null;
+      if (!response.ok) throw new Error(`Recording provider lookup failed (${response.status})`);
       const source: JellyfinMediaSource | undefined = (await response.json()).MediaSources?.[0];
-      if (gen !== generation || !source?.Path || !/^https?$/i.test(source.Protocol ?? "") || !/^https?:\/\//i.test(source.Path)) return null;
+      if (gen !== generation || !source?.Path || !source.Protocol || RELAY_PATH.test(source.Path)) throw new Error("Recording provider missing from PlaybackInfo");
+      if (!/^https?$/i.test(source.Protocol)) return null;
+      if (!/^https?:\/\//i.test(source.Path)) throw new Error("Recording provider URL unavailable");
       return rememberProvider(channelId, source.Path);
     },
     60_000,
-  );
+  ).catch((error) => {
+    if (gen === generation) retryAfter.set(channelId, Date.now() + 2_000);
+    throw error;
+  });
 }

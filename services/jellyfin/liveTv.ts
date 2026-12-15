@@ -271,12 +271,13 @@ export async function resolveChannelWithoutOpen(channelId: string): Promise<Jell
   return (await describeChannel(channelId, undefined, { quiet: true })).playable;
 }
 
-/** An off-network playlist has no rows on first launch. Establish the same provider identity
- * for playback and sampling before the broker admits either of them. */
+/** A recording may be missing from the playlist even when this channel already has a row. */
 async function prepareProvider(channelId: string, source: JellyfinMediaSource): Promise<void> {
-  if (!source.Path || !/^https?:\/\//i.test(source.Path) || playlistChannelById(channelId) || isHardwareTunerSource(source) || RELAY_PATH.test(source.Path)) return;
+  const row = playlistChannelById(channelId);
+  if (row) return providerResolved(row.originKey);
+  if (!source.Path || !/^https?:\/\//i.test(source.Path) || isHardwareTunerSource(source) || RELAY_PATH.test(source.Path)) return;
   const data = lastKnownTunerData();
-  if (data?.complete || (!data && !Object.keys(getLiveTvPreferences().connectionLimits).length)) return;
+  if (data?.complete || (!data && !Object.keys(getLiveTvPreferences().connectionLimits).length)) return providerResolved(originKeyOf(splitPipeHeaders(source.Path).url));
   const { originKey, source: tuner } = await rememberProvider(channelId, source.Path, data?.tunerUrls);
   await ensureProviderBudget(originKey, tuner);
   await providerResolved(originKey);
@@ -418,6 +419,8 @@ export async function openChannel(
   if (options.allowOpen && !options.allowOpen(originKey)) throw new LiveProviderFullError("Channel no longer admitted for playback");
   let reservation: RelayReservation | undefined;
   if (originKey) {
+    // A recording may have started while the previous open was closing.
+    await providerResolved(originKey);
     const token = await reserveRelay(originKey);
     if (!token) throw new LiveProviderFullError("No connection left on the provider");
     if (providerOpens.has(channelId) || (options.allowOpen && !options.allowOpen(originKey))) {
