@@ -60,10 +60,6 @@ const INSTRUCTION_TEXTS: [string, string][] = [
   ["native/ios/CLAUDE.md", read("native/ios/CLAUDE.md")],
   ["memories/CLAUDE-debugging.md", read("memories/CLAUDE-debugging.md")],
   ["memories/CLAUDE-playback-engine.md Package layout", section("memories/CLAUDE-playback-engine.md", "Package layout")],
-  ...fs
-    .readdirSync(path.join(root, ".claude/rules"))
-    .filter((name) => name.endsWith(".md"))
-    .map((name): [string, string] => [`.claude/rules/${name}`, read(`.claude/rules/${name}`)]),
 ];
 
 describe.each(INSTRUCTION_TEXTS)("%s", (_name, text) => {

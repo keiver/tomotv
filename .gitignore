@@ -62,9 +62,7 @@ coverage
 
 nogit/
 
-.claude/*
-!.claude/rules/
-!.claude/settings.json
+.claude/
 CLAUDE.local.md
 
 # FFmpeg build tree: pinned sources, per-slice prefixes, packaged artifacts.
