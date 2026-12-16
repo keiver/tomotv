@@ -41,6 +41,7 @@ export function shouldAutomaticallyRetry(input: { live: boolean; heldOnDisk: boo
     case PlaybackErrorType.UNAUTHORIZED:
     case PlaybackErrorType.NOT_FOUND:
     case PlaybackErrorType.PROTECTED:
+    case PlaybackErrorType.PROVIDER_LIMIT:
     case PlaybackErrorType.RECORDING_HOLD:
     case PlaybackErrorType.EMPTY_RECORDING:
     case PlaybackErrorType.DOWNLOAD_UNPLAYABLE:
@@ -147,7 +148,13 @@ export function planErrorRecovery(input: ErrorRecoveryInput): ErrorRecoveryDecis
 }
 
 /** Failures every open of the channel repeats: the account, a channel the server no longer has, DRM, a recording holding the provider. */
-const LIVE_PERMANENT: readonly PlaybackErrorType[] = [PlaybackErrorType.UNAUTHORIZED, PlaybackErrorType.NOT_FOUND, PlaybackErrorType.PROTECTED, PlaybackErrorType.RECORDING_HOLD];
+const LIVE_PERMANENT: readonly PlaybackErrorType[] = [
+  PlaybackErrorType.UNAUTHORIZED,
+  PlaybackErrorType.NOT_FOUND,
+  PlaybackErrorType.PROTECTED,
+  PlaybackErrorType.PROVIDER_LIMIT,
+  PlaybackErrorType.RECORDING_HOLD,
+];
 
 /** A channel on a one-connection provider opens again on the provider's refusal, until it plays. */
 export function reopensUntilAdmitted(input: { reopening: boolean; errorType: PlaybackErrorType; admitting: boolean }): boolean {

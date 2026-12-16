@@ -188,14 +188,16 @@ export function isOriginLaneAvailable(): boolean {
 
 /** Share in-flight probes and cache only successful handshakes. */
 export async function originReach(url: string): Promise<OriginReach> {
+  const gen = accessGeneration;
   const host = originKeyOf(url);
-  const held = reachByHost.get(host);
-  if (held && Date.now() - held.at < REACH_TTL_MS) return held.reach;
-  // A card and playback can resolve together. Share one handshake and one routing decision.
-  const reach = checkReach(url, host);
-  reachByHost.set(host, { reach, at: Date.now() });
-  const result = await reach;
-  if (result !== "reachable" && reachByHost.get(host)?.reach === reach) reachByHost.delete(host);
+  let probe = reachByHost.get(host);
+  if (!probe || Date.now() - probe.at >= REACH_TTL_MS) {
+    probe = { reach: checkReach(url, host), at: Date.now() };
+    reachByHost.set(host, probe);
+  }
+  const result = await probe.reach;
+  if (result !== "reachable" && reachByHost.get(host) === probe) reachByHost.delete(host);
+  if (gen !== accessGeneration) throw new Error("Live network changed during resolution");
   return result;
 }
 

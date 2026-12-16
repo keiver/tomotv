@@ -118,9 +118,10 @@ export function ringAround(ring: readonly string[], centerId: string, radius: nu
   return ids;
 }
 
-/** Whether the channel's provider, read off its playlist row, is set to one connection: a read beside the playing channel can only take its slot. */
+/** A read beside the playing channel would take the provider's only slot. */
 export function channelOnOneConnection(channelId: string): boolean {
-  return originConnectionLimit(playlistChannelById(channelId)?.originKey) === 1;
+  const key = liveChannels().providerOrigin?.(channelId) ?? playlistChannelById(channelId)?.originKey;
+  return originConnectionLimit(key) === 1;
 }
 
 function coldOnly(channelId: string): boolean {
@@ -180,32 +181,35 @@ async function heat(channelId: string): Promise<void> {
   const mine = ++generation;
   starting.set(channelId, mine);
   // The center counts: a flip recenters before its player asks, and trim() keeps the center for it.
-  const current = () => active && starting.get(channelId) === mine && (claims.has(channelId) || center === channelId || (wanted.has(channelId) && surfing()));
+  // Access and playback resolution can each be the first to identify a provider.
+  const current = () => active && starting.get(channelId) === mine && (claims.has(channelId) || center === channelId || (wanted.has(channelId) && surfing())) && !channelOnOneConnection(channelId);
   const channels = liveChannels();
   let details: unknown = null;
   let token: string | null = null;
   try {
     if (!tunerChannelKnown(channelId)) await resolveLiveAccess(channelId);
+    if (!current()) return;
     // A hardware tuner is the household's: only the viewer playing the channel opens it.
     if (requiresSession(channelId)) {
       coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
       return;
     }
-    if (!current()) return;
     details = await channels.resolveWithoutOpen(channelId);
+    if (!current()) {
+      if (details) void channels.close(details);
+      return;
+    }
     if (!details) {
       coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
       return;
     }
     // A manifest resolve holds nothing open, so it keeps for a flip after the ring cooled.
-    if (channels.streamUrl(details) && !channels.holdsOpen(details)) warm.set(channelId, { details, at: Date.now() });
-    if (!current()) {
-      void channels.close(details);
-      return;
-    }
-    if (!channels.streamUrl(details) || !(await channels.canPlayOnDevice(details))) {
+    const stream = channels.streamUrl(details);
+    if (stream && !channels.holdsOpen(details)) warm.set(channelId, { details, at: Date.now() });
+    const playable = stream && (await channels.canPlayOnDevice(details));
+    if (!playable || !current()) {
       // Nothing for the engine to hold: the server is its lane, opened when it plays.
-      coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
+      if (!playable && current()) coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
       void channels.close(details);
       return;
     }
@@ -231,7 +235,7 @@ async function heat(channelId: string): Promise<void> {
     trim();
     engineLog().info("Live ring: neighbour started", { service: "LiveRing", channel: channels.name(details) });
   } catch (error) {
-    noteOpenFailed(channelId);
+    if (current()) noteOpenFailed(channelId);
     void stopLocalRemux(token);
     if (details) void channels.close(details);
     engineLog().info("Live ring: neighbour did not open, left out", { service: "LiveRing", channelId, error: String(error) });

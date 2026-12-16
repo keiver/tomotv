@@ -8,6 +8,7 @@
  */
 import { t } from "@/services/i18n";
 import type { StringKey } from "@/services/i18n/strings";
+import { LiveProviderFullError } from "@keiver/tomo-engine";
 
 /**
  * Error types for video playback classification
@@ -24,7 +25,7 @@ export enum PlaybackErrorType {
   STALLED = "STALLED",
   /** A stream behind real DRM (FairPlay, Widevine, PlayReady, SAMPLE-AES): no lane can play it. */
   PROTECTED = "PROTECTED",
-  /** A live provider refused the channel (429): its streams at once are in use elsewhere. */
+  /** The relay reservation or the provider refused another live connection. */
   PROVIDER_LIMIT = "PROVIDER_LIMIT",
   /** A recording holds the channel's provider, whose limit is one connection. */
   RECORDING_HOLD = "RECORDING_HOLD",
@@ -107,6 +108,7 @@ const ERROR_PATTERNS: { type: PlaybackErrorType; patterns: RegExp[] }[] = [
  */
 export function classifyPlaybackError(error: unknown): PlaybackErrorType {
   if (!error) return PlaybackErrorType.UNKNOWN;
+  if (error instanceof LiveProviderFullError) return PlaybackErrorType.PROVIDER_LIMIT;
 
   // Native AVPlayer: CoreMediaErrorDomain -12971 = failed to parse segment
   if (typeof error === "object" && error !== null && "code" in error && "domain" in error) {

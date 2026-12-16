@@ -11,6 +11,8 @@ import TestRenderer, { act } from "react-test-renderer";
 import { useVideoPlayback, type VideoPlaybackConfig, type VideoPlaybackResult } from "@/hooks/useVideoPlayback";
 import { DIRECT_STALL_DEADLINE_MS, ENGINE_SEGMENT_DEADLINE_MS, LIVE_STALL_DEADLINE_MS, SUBTITLE_CAPTURE_SETTLE_MS, VOD_OPEN_DEADLINE_MS } from "@/hooks/videoPlayback/constants";
 import { AUTOMATIC_RETRY_BUDGET_MS } from "@/hooks/videoPlayback/errorRecovery";
+import { LiveProviderFullError } from "@keiver/tomo-engine";
+import * as recordingHold from "@/services/recordingHold";
 import { liveStartBufferSeconds, resetLiveStartBuffersForTests } from "@keiver/tomo-live";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import {
@@ -1473,6 +1475,53 @@ describe("useVideoPlayback (mounted)", () => {
       mockCanRemux.mockResolvedValue(true);
       mockDetails.mockResolvedValue(liveChannel());
       (openChannel as jest.Mock).mockReset().mockRejectedValue(new Error("The server did not open video-1"));
+    });
+
+    it("shows a full provider on the first relay reservation without ordinary video retries", async () => {
+      jest.useFakeTimers();
+      try {
+        mockDetails.mockRejectedValue(new LiveProviderFullError("No connection left on the provider"));
+        const { ref } = await mount({ videoId: "video-1" });
+        expect(ref.current!.get().state).toMatchObject({
+          type: "ERROR",
+          error: "Your live TV provider limits how many streams can play at once, and another device is using them",
+          canRetryWithTranscode: false,
+          ref: { id: "PB-LIVE-LIMIT" },
+        });
+        await act(async () => jest.advanceTimersByTimeAsync(AUTOMATIC_RETRY_BUDGET_MS));
+        expect(mockDetails).toHaveBeenCalledTimes(1);
+        expect(mockTranscodeUrl).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it("checks for a recording that took the provider while the initial relay was opening", async () => {
+      const admit = jest.spyOn(recordingHold, "admitOnOneConnection").mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+      try {
+        mockDetails.mockRejectedValue(new LiveProviderFullError("No connection left on the provider"));
+        const { ref } = await mount({ videoId: "video-1" });
+        expect(ref.current!.get().state).toMatchObject({ type: "ERROR", canRetryWithTranscode: false, ref: { id: "PB-LIVE-RECORDING" } });
+      } finally {
+        admit.mockRestore();
+      }
+    });
+
+    it("retries an initial refusal only during the one-connection admission window", async () => {
+      jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+      try {
+        recordingHold.admitUntilPlaying("video-1", Date.now() - recordingHold.ADMIT_WAIT_MS + 500);
+        mockDetails.mockRejectedValue(new LiveProviderFullError("No connection left on the provider"));
+        const { ref } = await mount({ videoId: "video-1" });
+        expect(mockProbeEmit).toHaveBeenCalledWith("error", expect.objectContaining({ mode: "metadata", willRetry: true }));
+        await act(async () => jest.advanceTimersByTimeAsync(500));
+        expect(mockDetails).toHaveBeenCalledTimes(2);
+        expect(ref.current!.get().state).toMatchObject({ type: "ERROR", canRetryWithTranscode: false, ref: { id: "PB-LIVE-LIMIT" } });
+        expect(mockTranscodeUrl).not.toHaveBeenCalled();
+      } finally {
+        recordingHold.admitUntilPlaying(null);
+        jest.useRealTimers();
+      }
     });
 
     it("keeps a live source that finished probing late and delivers segment zero after 40 seconds", async () => {

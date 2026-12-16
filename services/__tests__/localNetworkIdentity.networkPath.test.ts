@@ -34,10 +34,11 @@ describe("subscribeNetworkPath", () => {
     const unsubscribe = load({}).subscribeNetworkPath(listener);
     DeviceEventEmitter.emit("onNetworkPath", { available: false });
     DeviceEventEmitter.emit("onNetworkPath", { available: true });
-    expect(listener.mock.calls).toEqual([[false], [true]]);
+    DeviceEventEmitter.emit("onNetworkPath", { available: true });
+    expect(listener.mock.calls).toEqual([[false], [true], [true]]);
     unsubscribe();
     DeviceEventEmitter.emit("onNetworkPath", { available: false });
-    expect(listener).toHaveBeenCalledTimes(2);
+    expect(listener).toHaveBeenCalledTimes(3);
   });
 
   it("gives a listener that joins later the path already reported", () => {

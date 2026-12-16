@@ -537,7 +537,7 @@ async function seriesInfoTags(server: string, userId: string, item: JellyfinVide
  * different server than the harness was resolving ids from, and the status that
  * would have said so was discarded here. Both callers already catch.
  */
-export async function fetchVideoDetails(itemId: string): Promise<JellyfinVideoItem | null> {
+export async function fetchVideoDetails(itemId: string, current?: () => boolean): Promise<JellyfinVideoItem | null> {
   // A held item is answered off the disk, without touching the network at all. It carries the
   // payload this endpoint returned when it was downloaded, MediaSources and MediaStreams
   // included, and its media is a local file. Asking the server first cost 48 seconds with no
@@ -552,13 +552,13 @@ export async function fetchVideoDetails(itemId: string): Promise<JellyfinVideoIt
     if (!config.server && didConfigReadFail()) config = await getConfig(true);
     if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
 
-    // Cached per item (invalidated on favorite / playback changes). The retry closure throws on
-    // failure, so the outer catch — not the cache — supplies the null fallback.
+    // Concurrent plays can share the two GETs. Each play owns its own tuner open and close.
     const cacheKey = `details:${config.userId}:${itemId}`;
-    const details = await cachedRequest(
-      cacheKey,
-      () =>
-        retryWithBackoff(
+    return await retryWithBackoff(
+      async () => {
+        if (current && !current()) return null;
+        const details = await cachedRequest(
+          cacheKey,
           async () => {
             // PlaybackInfo carries MediaSources/MediaStreams, /Items the metadata and the
             // UserData resume ticks. Independent reads, so one round trip instead of two.
@@ -593,8 +593,7 @@ export async function fetchVideoDetails(itemId: string): Promise<JellyfinVideoIt
 
               const itemData = await itemResponse.json();
 
-              // A channel resolves once per play, never from cache: its origin, or its server open.
-              if (itemData.Type === "TvChannel") return resolveChannel(itemId, itemData, { info: playbackInfoResponse });
+              if (itemData.Type === "TvChannel") return { channel: itemData, info: playbackInfoResponse };
 
               // Extract MediaSources from PlaybackInfoResponse
               const mediaSource = playbackInfoResponse.MediaSources?.[0];
@@ -642,14 +641,20 @@ export async function fetchVideoDetails(itemId: string): Promise<JellyfinVideoIt
               throw error;
             }
           },
-          { maxAttempts: 3 },
-        ),
-      CACHE.DEFAULT_TTL_MS,
+          CACHE.DEFAULT_TTL_MS,
+        );
+        if ("channel" in details) {
+          invalidateRequest(cacheKey);
+          if (current && !current()) return null;
+          return resolveChannel(itemId, details.channel, { info: details.info, allowOpen: current });
+        }
+        if (details.LiveStreamId || details.liveStreamUrl) invalidateRequest(cacheKey);
+        return details;
+      },
+      { maxAttempts: 3 },
     );
-    // An opened live stream is one play's session; the next play opens its own.
-    if (details.LiveStreamId || details.liveStreamUrl) invalidateRequest(cacheKey);
-    return details;
   } catch (error) {
+    if (current && !current()) return null;
     logger.error("Error fetching video details from Jellyfin", error, {
       service: "JellyfinAPI",
       itemId,

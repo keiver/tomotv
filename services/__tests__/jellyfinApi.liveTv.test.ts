@@ -10,6 +10,7 @@ import {
   fetchChannels,
   fetchChannelsByIds,
   fetchListedChannels,
+  fetchVideoDetails,
   openChannel,
   refreshConfig,
   resolveChannel,
@@ -26,15 +27,16 @@ import { logger } from "@/utils/logger";
 import { invalidateByPrefix } from "@/services/requestCache";
 import { startLocalRemux } from "../localRemux";
 import { clearLiveFrames, liveFrameFor, setLiveFramesActive, setLiveFrameViewable } from "../liveFrames";
-import { resetOriginReach } from "@keiver/tomo-live";
+import { LivePlayback, resetOriginReach } from "@keiver/tomo-live";
 import { probeOriginReach, reserveRelay, closeRelay, liveFrame, startSession } from "@keiver/tomo-engine";
 import { NativeModules } from "react-native";
 import * as liveSources from "../liveSources";
 import * as recordingStatus from "../recordingStatus";
-import { channelOrigin, syncRecordingHolds, watchRecordingHolds } from "../recordingHold";
-import { resetProviderOrigins } from "../jellyfin/providerOrigins";
+import { channelOrigin, recordsOnOneConnection, reserveForRecording, syncRecordingHolds, watchRecordingHolds, watchRecordingsWhilePlaying } from "../recordingHold";
+import { writeAfterReserve } from "@/hooks/useRecordActions";
+import { resetProviderOrigins, subscribeProviderResolved } from "../jellyfin/providerOrigins";
 import { setConnectionLimit } from "../liveTvPreferences";
-import type { JellyfinTimer } from "@/types/jellyfin";
+import type { JellyfinTimer, JellyfinVideoItem } from "@/types/jellyfin";
 
 jest.mock("@keiver/tomo-engine", () => ({
   ...jest.requireActual("@keiver/tomo-engine"),
@@ -80,6 +82,16 @@ jest.mock("@/services/externalGuide", () => ({
 }));
 
 const SERVER = "http://192.168.1.100:8096";
+
+let mockPath: (available: boolean) => void;
+jest.mock("@/services/localNetworkIdentity", () => ({
+  ...jest.requireActual("@/services/localNetworkIdentity"),
+  subscribeNetworkPath: (listener: (available: boolean) => void) => {
+    mockPath = listener;
+    listener(true);
+    return () => {};
+  },
+}));
 
 describe("live TV client", () => {
   const mockSecureStore = require("expo-secure-store");
@@ -506,6 +518,97 @@ describe("live TV client", () => {
     expect((global.fetch as jest.Mock).mock.calls.every(([, init]) => init.method !== "POST")).toBe(true);
   });
 
+  describe("a player returning to the same tuner channel", () => {
+    const item = { Id: "returning", Name: "News", Type: "TvChannel", Path: "" };
+    const info = { MediaSources: [{ Id: "tuner", Protocol: "Udp", Path: "http://192.168.1.50:5004" }] };
+    const opened = { MediaSources: [{ Path: "/LiveTv/LiveStreamFiles/live/stream.ts", LiveStreamId: "same-id" }] };
+
+    it("drops a scheduled metadata retry when the viewer leaves", async () => {
+      jest.useFakeTimers();
+      try {
+        (global.fetch as jest.Mock).mockRejectedValue(new Error("Network request failed"));
+        let current = true;
+        const play = fetchVideoDetails(item.Id, () => current);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        current = false;
+        await jest.advanceTimersByTimeAsync(3_000);
+        await expect(play).resolves.toBeNull();
+        expect(global.fetch).toHaveBeenCalledTimes(2);
+        expect(reserveRelay).not.toHaveBeenCalled();
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
+    it.each(["metadata", "admission", "reservation", "open"])("only hands the current play a stream when a flip interrupts %s", async (stage) => {
+      jest.useFakeTimers();
+      let resume!: () => void;
+      const gate = new Promise<void>((resolve) => (resume = resolve));
+      const events: string[] = [];
+      const stop = subscribeProviderResolved(async () => {
+        events.push("admission");
+        if (stage === "admission") await gate;
+      });
+      const player = new LivePlayback<JellyfinVideoItem>({
+        takeHot: async () => null,
+        takeWarm: () => null,
+        openChannel: fetchVideoDetails,
+        closeChannel: (details) => void closeLiveStream(details.LiveStreamId),
+      });
+      try {
+        let reservations = 0;
+        jest.mocked(reserveRelay).mockImplementation(async () => {
+          events.push("reservation");
+          const token = `slot-${++reservations}`;
+          if (stage === "reservation") await gate;
+          return token;
+        });
+        (global.fetch as jest.Mock).mockImplementation(async (url: string, init: RequestInit) => {
+          if (url.includes("/LiveStreams/Close")) {
+            events.push("close");
+            return { ok: true };
+          }
+          if (init.method === "POST") {
+            events.push("open");
+            if (stage === "open") await gate;
+            return { ok: true, json: async () => opened };
+          }
+          if (!url.includes("/PlaybackInfo")) return { ok: true, json: async () => item };
+          events.push("metadata");
+          if (stage === "metadata") await gate;
+          return { ok: true, json: async () => info };
+        });
+        let current = true;
+        const first = player.open(item.Id, () => current);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(events.at(-1)).toBe(stage);
+        current = false;
+        player.release(false);
+        const second = player.open(item.Id, () => true);
+        await jest.advanceTimersByTimeAsync(0);
+        resume();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(await first).toBeNull();
+        const latest = await second;
+        const slot = stage === "reservation" || stage === "open" ? 2 : 1;
+        expect(latest).toMatchObject({ LiveStreamId: "same-id", liveRelayToken: `slot-${slot}` });
+        expect(reserveRelay).toHaveBeenCalledTimes(slot);
+        expect(events.filter((event) => event === "open" || event === "close")).toEqual(stage === "open" ? ["open", "close", "open"] : ["open"]);
+        if (stage === "metadata") expect(events.filter((event) => event === "metadata")).toHaveLength(1);
+        if (slot === 2) expect(closeRelay).toHaveBeenCalledWith("slot-1");
+        expect(closeRelay).not.toHaveBeenCalledWith(latest?.liveRelayToken);
+        player.release(false);
+        await jest.advanceTimersByTimeAsync(0);
+        expect(closeRelay).toHaveBeenLastCalledWith(latest?.liveRelayToken);
+      } finally {
+        resume();
+        stop();
+        jest.useRealTimers();
+      }
+    });
+  });
+
   it("reserves the HDHomeRun device without a playlist and prevents duplicate tuner opens", async () => {
     const item = { Id: "hdhr", Name: "Tuner", Type: "TvChannel", Path: "" };
     const info = { MediaSources: [{ Id: "native_x_y", Protocol: "Udp", Path: "http://192.168.1.50:5004", SupportsDirectPlay: true }] };
@@ -611,6 +714,136 @@ describe("live TV client", () => {
         expect(global.fetch).not.toHaveBeenCalled();
       } finally {
         setConnectionLimit(playlist, 0);
+      }
+    });
+
+    it("waits for the last connection when recording a channel that has never been played", async () => {
+      const playlist = "http://localhost:8080/remote.m3u";
+      const previous = NativeModules.LocalRemuxer;
+      const setOriginBudget = jest.fn(async () => {});
+      const setOriginRecording = jest.fn(async (_key, active) => active);
+      let active = 1;
+      NativeModules.LocalRemuxer = { startRemux: jest.fn(), setOriginBudget, setOriginRecording, originBudget: async () => ({ budget: 1, active, held: true }) };
+      jest.spyOn(liveSources, "matchingTuner").mockResolvedValue(playlist);
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => info });
+      jest.useFakeTimers();
+      try {
+        setConnectionLimit(playlist, 1);
+        const key = "provider.example:8443";
+        const id = "record-before-tune";
+        expect(channelOrigin(id)).toBeNull();
+        let done = false;
+        const reservation = reserveForRecording(id).then((result) => {
+          done = true;
+          return result;
+        });
+        await jest.advanceTimersByTimeAsync(500);
+        expect(done).toBe(false);
+        expect(setOriginBudget).toHaveBeenCalledWith(key, 1);
+        expect(setOriginRecording).toHaveBeenCalledWith(key, true);
+        expect(await recordsOnOneConnection(id)).toBe(true);
+        expect(global.fetch).toHaveBeenCalledTimes(1);
+        expect(global.fetch).toHaveBeenCalledWith(`${SERVER}/Items/${id}/PlaybackInfo?UserId=test-user-id`, expect.not.objectContaining({ method: "POST" }));
+        expect(reserveRelay).not.toHaveBeenCalled();
+        active = 0;
+        await jest.advanceTimersByTimeAsync(250);
+        const slot = await reservation;
+        expect(slot?.free).toBe(true);
+        slot?.release();
+        await jest.advanceTimersByTimeAsync(0);
+        expect(setOriginRecording).toHaveBeenLastCalledWith(key, false);
+      } finally {
+        setConnectionLimit(playlist, 0);
+        resetProviderOrigins();
+        NativeModules.LocalRemuxer = previous;
+        jest.useRealTimers();
+      }
+    });
+
+    it("a failed provider lookup stops an immediate recording only when a one-connection limit is set", async () => {
+      const playlist = "http://localhost:8080/one.m3u";
+      const write = jest.fn(async () => {});
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: false, status: 503 });
+      await expect(writeAfterReserve("unlimited", write)).resolves.toBe(true);
+      expect(write).toHaveBeenCalledTimes(1);
+      setConnectionLimit(playlist, 1);
+      try {
+        await expect(writeAfterReserve("limited", write)).rejects.toThrow("Recording provider lookup failed");
+        expect(write).toHaveBeenCalledTimes(1);
+        (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => ({ MediaSources: [{ Protocol: "Udp", Path: "http://tuner" }] }) });
+        await expect(writeAfterReserve("hardware", write)).resolves.toBe(true);
+        expect(write).toHaveBeenCalledTimes(2);
+      } finally {
+        setConnectionLimit(playlist, 0);
+      }
+    });
+
+    it("drops a recording cancelled before or during the provider lookup, even when no slot is needed", async () => {
+      const write = jest.fn(async () => {});
+      const controller = new AbortController();
+      const options = { signal: controller.signal };
+      (global.fetch as jest.Mock).mockImplementationOnce(async () => {
+        controller.abort();
+        return { ok: true, json: async () => ({ MediaSources: [{ Protocol: "Udp", Path: "http://tuner" }] }) };
+      });
+      await expect(writeAfterReserve("cancel-during", write, undefined, options)).resolves.toBe(false);
+      await expect(writeAfterReserve("cancel-before", write, undefined, options)).resolves.toBe(false);
+      expect(global.fetch).toHaveBeenCalledTimes(1);
+      expect(write).not.toHaveBeenCalled();
+    });
+
+    it("rechecks a previously unmatched channel when a limit is saved even inside the metadata cache lifetime", async () => {
+      const previous = NativeModules.LocalRemuxer;
+      const playlist = "http://localhost:8080/added.m3u";
+      const setOriginBudget = jest.fn(async () => {});
+      const setOriginRecording = jest.fn(async (_key, held) => held);
+      const originBudget = jest.fn().mockResolvedValueOnce({ budget: null, active: 0, held: false }).mockResolvedValue({ budget: 1, active: 0, held: true });
+      NativeModules.LocalRemuxer = { startRemux: jest.fn(), originBudget, setOriginBudget, setOriginRecording };
+      const match = jest.spyOn(liveSources, "matchingTuner").mockImplementation(async (_id, _path, urls) => (urls.includes(playlist) ? playlist : null));
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => info });
+      try {
+        expect(await recordsOnOneConnection("new-limit")).toBe(false);
+        setConnectionLimit(playlist, 1);
+        const slot = await reserveForRecording("new-limit");
+        expect(match).toHaveBeenCalledWith("new-limit", source.Path, [playlist]);
+        expect(setOriginBudget).toHaveBeenCalledWith("provider.example:8443", 1);
+        expect(setOriginRecording).toHaveBeenCalledWith("provider.example:8443", true);
+        expect(slot?.free).toBe(true);
+        slot?.release();
+      } finally {
+        setConnectionLimit(playlist, 0);
+        resetProviderOrigins();
+        NativeModules.LocalRemuxer = previous;
+      }
+    });
+
+    it.each(["saved", "learned"])("polls after playback identifies a provider with a %s one-connection limit, until the viewer leaves", async (limit) => {
+      jest.useFakeTimers();
+      resetProviderOrigins();
+      const previous = NativeModules.LocalRemuxer;
+      NativeModules.LocalRemuxer = { startRemux: jest.fn(), originBudget: async () => ({ budget: 1, active: 1, held: false }) };
+      const refresh = jest.spyOn(recordingStatus, "refreshRecordingStatus").mockResolvedValue();
+      const playlist = "http://localhost:8080/remote.m3u";
+      jest.spyOn(liveSources, "matchingTuner").mockResolvedValue(playlist);
+      const stop = watchRecordingsWhilePlaying(item.Id);
+      try {
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(refresh).not.toHaveBeenCalled();
+        if (limit === "saved") setConnectionLimit(playlist, 1);
+        NativeModules.LocalRemuxer.setOriginBudget = jest.fn(async () => {});
+        await play();
+        expect(channelOrigin(item.Id)).toBe("provider.example:8443");
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(refresh).toHaveBeenCalledTimes(1);
+        stop();
+        await jest.advanceTimersByTimeAsync(60_000);
+        expect(refresh).toHaveBeenCalledTimes(1);
+      } finally {
+        stop();
+        setConnectionLimit(playlist, 0);
+        resetProviderOrigins();
+        NativeModules.LocalRemuxer = previous;
+        jest.useRealTimers();
       }
     });
 
@@ -763,6 +996,46 @@ describe("live TV client", () => {
       expect(probeOriginReach).not.toHaveBeenCalled();
       expect((global.fetch as jest.Mock).mock.calls.every(([url]) => url.startsWith(SERVER + "/Items/"))).toBe(true);
       await closeLiveStream(result.LiveStreamId);
+    });
+
+    it("rechecks both the server network and a reachable origin when switching between connected paths", async () => {
+      const local = { MediaSources: [{ ...source, IsRemote: false }] };
+      const endpoint = jest.fn(async () => ({ ok: true, json: async () => ({ IsInNetwork: true }) }));
+      (global.fetch as jest.Mock).mockImplementation(async (url) => (url.endsWith("/Endpoint") ? endpoint() : { ok: true, json: async () => local }));
+      expect(await resolveChannelAccess(item.Id)).toMatchObject({ url: source.Path });
+      expect(await resolveChannelAccess(item.Id)).toMatchObject({ url: source.Path });
+      expect(endpoint).toHaveBeenCalledTimes(1);
+      expect(probeOriginReach).toHaveBeenCalledTimes(1);
+      jest.mocked(probeOriginReach).mockResolvedValueOnce("silent");
+      mockPath(true);
+      expect(await resolveChannelAccess(item.Id)).toMatchObject({ frame: { originKey: "provider.example:8443" } });
+      expect(endpoint).toHaveBeenCalledTimes(2);
+      expect(probeOriginReach).toHaveBeenCalledTimes(2);
+    });
+
+    it("discards both readers of an old reach probe that finishes on a different connected network", async () => {
+      let complete!: () => void;
+      let started!: () => void;
+      const probing = new Promise<void>((resolve) => (started = resolve));
+      jest
+        .mocked(probeOriginReach)
+        .mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              complete = () => resolve("reachable");
+              started();
+            }),
+        )
+        .mockResolvedValue("silent");
+      (global.fetch as jest.Mock).mockResolvedValue({ ok: true, json: async () => info });
+      const first = Promise.allSettled([resolveChannelAccess("a"), resolveChannelAccess("b")]);
+      await probing;
+      expect(probeOriginReach).toHaveBeenCalledTimes(1);
+      mockPath(true);
+      const relay = { frame: { originKey: "provider.example:8443" } };
+      await expect(resolveChannelAccess("c")).resolves.toMatchObject(relay);
+      complete();
+      expect((await first).map((result) => result.status)).toEqual(["rejected", "rejected"]);
     });
 
     it("shares the endpoint lookup, then reconsiders direct LAN access on network change", async () => {

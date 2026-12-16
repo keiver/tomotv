@@ -35,6 +35,8 @@ jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));
 jest.mock("@/services/playbackProbe", () => ({ probeEmit: jest.fn() }));
 jest.mock("@/services/itemArtwork", () => ({ posterUri: () => undefined, wantsPosterFrame: () => false }));
 jest.mock("@/services/liveRing", () => ({ recenterLiveRing: jest.fn(), releaseLiveRing: jest.fn() }));
+// PlaybackInfo confirms a non-HTTP tuner for these recordings.
+jest.mock("@/services/jellyfin/providerOrigins", () => ({ ...jest.requireActual("@/services/jellyfin/providerOrigins"), recordingProvider: jest.fn(async () => null) }));
 jest.mock("@/services/localRemux", () => ({ requestPosterFrame: jest.fn(), cancelPosterFrame: jest.fn() }));
 jest.mock("@/services/syncPlayManager", () => ({ isJoined: () => false, requestNextItem: jest.fn() }));
 jest.mock("@/services/libraryManager", () => ({ libraryManager: { getState: () => ({ videos: [] }) } }));

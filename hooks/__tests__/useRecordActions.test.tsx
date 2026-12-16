@@ -1,7 +1,7 @@
 /** Record writes: a write that landed stands even when the re-read fails, and a cancel on that stand-in reads first. */
 import { useRecordActions, type RecordTarget } from "@/hooks/useRecordActions";
 import { cancelSeriesTimer, cancelTimer, createSeriesTimer, createTimer, fetchSeriesTimers, fetchTimerDefaults, fetchTimers } from "@/services/jellyfinApi";
-import { cancelRecording, checkNewRecording, recordsOnOneConnection, reserveForRecording } from "@/services/recordingHold";
+import { AnotherRecordingError, cancelRecording, checkNewRecording, recordingToReplace, recordsOnOneConnection, reserveForRecording, stopRecording } from "@/services/recordingHold";
 import { showToast } from "@/services/toast";
 import React, { forwardRef, useImperativeHandle } from "react";
 import { Alert } from "react-native";
@@ -22,10 +22,13 @@ jest.mock("@/services/liveTvPreferences", () => ({ getLiveTvPreferences: () => (
 jest.mock("@/utils/logger", () => ({ logger: { error: jest.fn(), warn: jest.fn(), info: jest.fn(), debug: jest.fn() } }));
 const mockRelease = jest.fn();
 jest.mock("@/services/recordingHold", () => ({
+  AnotherRecordingError: class extends Error {},
   reserveForRecording: jest.fn(async () => ({ free: true, release: mockRelease })),
   checkNewRecording: jest.fn(async () => undefined),
   cancelRecording: jest.fn(async () => undefined),
   recordsOnOneConnection: jest.fn(async () => false),
+  recordingToReplace: jest.fn(async () => null),
+  stopRecording: jest.fn(async () => undefined),
   stopRecordingCheck: jest.fn(),
 }));
 // The confirmation answers with the button named here; Record unless a test says otherwise.
@@ -96,6 +99,61 @@ describe("useRecordActions", () => {
     });
     expect(recordsOnOneConnection).not.toHaveBeenCalled();
     expect(alertSpy).toHaveBeenLastCalledWith("liveTv.recordConfirm", undefined, expect.any(Array), expect.any(Object));
+  });
+
+  describe("another recording on a one-connection provider", () => {
+    const other = { ...serverTimer, Id: "t2", Name: "Match", ChannelId: "ch2", ProgramId: "p2" };
+    beforeEach(() => {
+      jest.mocked(recordsOnOneConnection).mockResolvedValue(true);
+      jest.mocked(recordingToReplace).mockResolvedValue(other as never);
+    });
+    afterEach(() => {
+      jest.mocked(recordsOnOneConnection).mockResolvedValue(false);
+      jest.mocked(recordingToReplace).mockResolvedValue(null);
+      jest.mocked(stopRecording).mockReset().mockResolvedValue(undefined);
+    });
+
+    it.each(["record", "recordSeries"] as const)("%s asks once, stops it and then writes", async (action) => {
+      mockConfirmAnswer = "liveTv.stopAndRecord";
+      const ref = await mount();
+      await act(async () => void (await ref.current!.get()[action]()));
+      expect(alertSpy.mock.calls.map(([title]) => title)).toEqual(["liveTv.anotherRecording"]);
+      expect(stopRecording).toHaveBeenCalledWith(other, "ch1");
+      const write = jest.mocked(action === "record" ? createTimer : createSeriesTimer);
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(jest.mocked(stopRecording).mock.invocationCallOrder[0]).toBeLessThan(write.mock.invocationCallOrder[0]);
+      expect(ref.current!.get().busy).toBeNull();
+    });
+
+    it.each(["cancelled", "failed"])("writes nothing when the stop is %s", async (outcome) => {
+      mockConfirmAnswer = outcome === "cancelled" ? "common.cancel" : "liveTv.stopAndRecord";
+      if (outcome === "failed") jest.mocked(stopRecording).mockRejectedValue(new Error("offline"));
+      const ref = await mount();
+      for (const action of ["record", "recordSeries"] as const) await act(async () => void (await ref.current!.get()[action]()));
+      expect(stopRecording).toHaveBeenCalledTimes(outcome === "cancelled" ? 0 : 2);
+      expect(createTimer).not.toHaveBeenCalled();
+      expect(createSeriesTimer).not.toHaveBeenCalled();
+      expect(ref.current!.get().busy).toBeNull();
+    });
+
+    it("names the reason when a recording took the connection after the confirmation", async () => {
+      jest.mocked(recordingToReplace).mockResolvedValue(null);
+      jest.mocked(reserveForRecording).mockRejectedValueOnce(new AnotherRecordingError());
+      const ref = await mount();
+      await act(async () => void (await ref.current!.get().record()));
+      expect(showToast).toHaveBeenCalledWith("liveTv.anotherRecording", "error");
+      expect(createTimer).not.toHaveBeenCalled();
+    });
+
+    it.each(["InProgress", "New"])("saves the series of the program already recording (%s) with no alert, stop or wait", async (Status) => {
+      jest.mocked(fetchTimers).mockResolvedValue([{ ...serverTimer, Status }] as never);
+      const ref = await mount();
+      await act(async () => void (await ref.current!.get().recordSeries()));
+      expect(createSeriesTimer).toHaveBeenCalledTimes(1);
+      expect(alertSpy).not.toHaveBeenCalled();
+      expect(stopRecording).not.toHaveBeenCalled();
+      expect(reserveForRecording).not.toHaveBeenCalled();
+    });
   });
 
   it("a later program on a channel recording another offers Record, never the other's Stop", async () => {

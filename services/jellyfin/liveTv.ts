@@ -276,9 +276,7 @@ async function prepareProvider(channelId: string, source: JellyfinMediaSource): 
   const row = playlistChannelById(channelId);
   if (row) return providerResolved(row.originKey);
   if (!source.Path || !/^https?:\/\//i.test(source.Path) || isHardwareTunerSource(source) || RELAY_PATH.test(source.Path)) return;
-  const data = lastKnownTunerData();
-  if (data?.complete || (!data && !Object.keys(getLiveTvPreferences().connectionLimits).length)) return providerResolved(originKeyOf(splitPipeHeaders(source.Path).url));
-  const { originKey, source: tuner } = await rememberProvider(channelId, source.Path, data?.tunerUrls);
+  const { originKey, source: tuner } = await rememberProvider(channelId, source.Path, lastKnownTunerData()?.tunerUrls);
   await ensureProviderBudget(originKey, tuner);
   await providerResolved(originKey);
 }
@@ -400,27 +398,43 @@ async function releaseReservation(channelId: string, reservation: RelayReservati
   await closeRelay(reservation.token);
 }
 
+interface ChannelOpenOptions {
+  quiet?: boolean;
+  originKey?: string;
+  relayOnly?: boolean;
+  allowOpen?: (originKey?: string) => boolean;
+}
+
 /** Open a tuner once. Only its shared stream or the original provider URL can feed the engine. */
-export async function openChannel(
-  channelId: string,
-  item?: JellyfinVideoItem,
-  options: { quiet?: boolean; originKey?: string; relayOnly?: boolean; allowOpen?: (originKey?: string) => boolean } = {},
-): Promise<JellyfinVideoItem> {
+export async function openChannel(channelId: string, item?: JellyfinVideoItem, options: ChannelOpenOptions = {}): Promise<JellyfinVideoItem> {
   const config = await getConfig();
   if (!config.server || !config.apiKey || !config.userId) throw new Error("Jellyfin server not configured.");
-  // A chosen multiview tile must not change the main player's status.
-  if (!options.quiet) setPlaybackStage("opening");
+  // A flip back can overtake an old reservation or POST. Let that attempt register its close first.
+  const previous = openingByChannel.get(channelId);
+  if (previous && options.allowOpen) await previous.catch(() => undefined);
   // Every open of a channel gets the same LiveStreamId, and the server keeps one stream per id: an open landing before
   // the last one's close would leave the older stream, and its tuner, past any close.
   // Bounded: an open the server never answers would otherwise hold every later open of the channel.
   await waitAtMost(closingByChannel.get(channelId), API_TIMEOUTS.EXTENDED);
+  const pending = reserveAndOpen(config, channelId, item, options);
+  openingByChannel.set(channelId, pending);
+  try {
+    return await pending;
+  } finally {
+    if (openingByChannel.get(channelId) === pending) openingByChannel.delete(channelId);
+  }
+}
+
+async function reserveAndOpen(config: JellyfinConfig, channelId: string, item: JellyfinVideoItem | undefined, options: ChannelOpenOptions): Promise<JellyfinVideoItem> {
   // A shared stream URL names Jellyfin, so account for the provider before the server opens it.
   const originKey = options.originKey ?? providerOrigin(channelId);
   if (options.allowOpen && !options.allowOpen(originKey)) throw new LiveProviderFullError("Channel no longer admitted for playback");
+  if (!options.quiet) setPlaybackStage("opening");
   let reservation: RelayReservation | undefined;
   if (originKey) {
     // A recording may have started while the previous open was closing.
     await providerResolved(originKey);
+    if (options.allowOpen && !options.allowOpen(originKey)) throw new LiveProviderFullError("Channel no longer admitted for playback");
     const token = await reserveRelay(originKey);
     if (!token) throw new LiveProviderFullError("No connection left on the provider");
     if (providerOpens.has(channelId) || (options.allowOpen && !options.allowOpen(originKey))) {
@@ -430,14 +444,15 @@ export async function openChannel(
     reservation = { token };
     providerOpens.set(channelId, reservation);
   }
-  const pending = requestChannel(config, channelId, item, originKey, options.relayOnly, reservation);
-  openingByChannel.set(channelId, pending);
   try {
-    const opened = await pending;
+    const opened = await requestChannel(config, channelId, item, originKey, options.relayOnly, reservation);
+    if (options.allowOpen && !options.allowOpen(originKey)) {
+      void closeLiveStream(opened.LiveStreamId);
+      throw new LiveProviderFullError("Channel no longer admitted for playback");
+    }
     if (reservation?.streamId) opened.liveRelayToken = reservation.token;
     return opened;
   } finally {
-    if (openingByChannel.get(channelId) === pending) openingByChannel.delete(channelId);
     if (reservation && !reservation.streamId) {
       const closing = closingByChannel.get(channelId);
       if (closing) {

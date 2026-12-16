@@ -1,8 +1,8 @@
 /** Provider identity for server channels whose tuner playlist is unavailable on this network.
  * Keep only the broker key and matched source, never a stream URL, headers or a stand-in row. */
 import { matchingTuner } from "@/services/liveSources";
-import { getLiveTvPreferences } from "@/services/liveTvPreferences";
-import { cachedRequest } from "@/services/requestCache";
+import { getLiveTvPreferences, type LiveTvPreferences } from "@/services/liveTvPreferences";
+import { cachedRequest, invalidateByPrefix } from "@/services/requestCache";
 import type { JellyfinMediaSource } from "@/types/jellyfin";
 import { originKeyOf, playlistChannelById, splitPipeHeaders, type PlaylistOrigin } from "@keiver/tomo-live";
 import { API_TIMEOUTS } from "./constants";
@@ -16,6 +16,7 @@ interface Provider {
 }
 const providers = new Map<string, Provider>();
 const retryAfter = new Map<string, number>();
+let recordingLimits: LiveTvPreferences["connectionLimits"] | undefined;
 let generation = 0;
 
 /** The app's recording watcher reconciles a newly identified provider before admission. */
@@ -38,6 +39,7 @@ export function resetProviderOrigins(): void {
   generation++;
   providers.clear();
   retryAfter.clear();
+  recordingLimits = undefined;
 }
 
 export function hasResolvedProviders(): boolean {
@@ -64,7 +66,7 @@ export async function rememberProvider(channelId: string, path: string, tunerUrl
   if (known?.originKey === originKey && known.source) return known;
   const gen = generation;
   const limits = getLiveTvPreferences().connectionLimits;
-  const candidates = tunerUrls ?? Object.keys(limits);
+  const candidates = [...new Set([...(tunerUrls ?? []), ...Object.keys(limits)])];
   const source = candidates.length ? await matchingTuner(channelId, path, candidates) : null;
   if (gen !== generation) throw new Error("Live provider changed during resolution");
   if (source === undefined && candidates.some((url) => limits[url])) throw new Error("Resolving saved playlist limits requires an updated native tuner module");
@@ -76,6 +78,14 @@ export async function rememberProvider(channelId: string, path: string, tunerUrl
 /** Only a confirmed non-HTTP source can be ruled out. Failed metadata reads reject so
  * the request cache never treats an unidentified recording as a free connection. */
 export async function recordingProvider(channelId: string): Promise<Provider | null> {
+  const known = providers.get(channelId);
+  const limits = getLiveTvPreferences().connectionLimits;
+  if (known?.source || (known && !Object.keys(limits).length)) return known;
+  // An unmatched result only rules out the playlists checked at the time of the lookup.
+  if (recordingLimits !== limits) {
+    invalidateByPrefix("recordingProvider:");
+    recordingLimits = limits;
+  }
   const gen = generation;
   const config = await getConfig();
   if (!config.server || !config.apiKey || !config.userId || gen !== generation) throw new Error("Recording provider unavailable");

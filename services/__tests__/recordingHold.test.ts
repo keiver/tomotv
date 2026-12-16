@@ -54,6 +54,7 @@ jest.mock("@keiver/tomo-live", () => ({
 import { cancelTimer, createTimer, deleteItem, deleteRecording, fetchInProgressRecording, fetchTimers, readRecordingStart } from "@/services/jellyfinApi";
 import {
   ADMIT_WAIT_MS,
+  AnotherRecordingError,
   adjacentPlayableChannelId,
   admitOnOneConnection,
   admitUntilPlaying,
@@ -65,12 +66,15 @@ import {
   recordingChecking,
   recordingOrigins,
   recordingWhenReady,
+  recordingToReplace,
   reserveForRecording,
   resetRecordingHoldsForTests,
+  stopRecording,
   stopRecordingAndPlay,
   stopRecordingCheck,
   syncRecordingHolds,
 } from "@/services/recordingHold";
+import { refreshRecordingStatus } from "@/services/recordingStatus";
 import { hideRefusedRecording } from "@/services/refusedRecordings";
 import { showToast } from "@/services/toast";
 import { learnOriginConnectionBudget, originConnectionLimit, originConnections, setOriginRecording } from "@keiver/tomo-engine";
@@ -101,7 +105,10 @@ function serveRecording(live: JellyfinTimer, reads: Uint8Array[]): void {
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
-  (originConnections as jest.Mock).mockReset().mockResolvedValue({ budget: 1, active: 0, held: false });
+  jest
+    .mocked(originConnections)
+    .mockReset()
+    .mockImplementation(async (key) => ({ budget: 1, active: 0, held: mockHeld.has(key) }));
   (originConnectionLimit as jest.Mock).mockReset().mockReturnValue(1);
   (fetchInProgressRecording as jest.Mock).mockReset().mockResolvedValue(null);
   (fetchTimers as jest.Mock).mockReset().mockResolvedValue([]);
@@ -362,7 +369,7 @@ describe("waiting for the provider to free its stream", () => {
 
   it("keeps waiting through a failed account read once the provider has answered", async () => {
     (originConnectionLimit as jest.Mock).mockReturnValue(null);
-    (originConnections as jest.Mock).mockResolvedValue({ budget: null, active: 0, held: false });
+    jest.mocked(originConnections).mockImplementation(async (key) => ({ budget: null, active: 0, held: mockHeld.has(key) }));
     (providerStreamsInUse as jest.Mock).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValueOnce(null).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValue({ active: 0, max: 1 });
     let reservation: Awaited<ReturnType<typeof reserveForRecording>> | undefined;
     void reserveForRecording("ch-a").then((result) => (reservation = result));
@@ -405,7 +412,7 @@ describe("waiting for the provider to free its stream", () => {
 describe("a provider's own limit", () => {
   beforeEach(() => {
     (originConnectionLimit as jest.Mock).mockReturnValue(null);
-    (originConnections as jest.Mock).mockResolvedValue({ budget: null, active: 0, held: false });
+    jest.mocked(originConnections).mockImplementation(async (key) => ({ budget: null, active: 0, held: mockHeld.has(key) }));
   });
 
   it("is read from its account once, and a limit of 1 is handed to the engine as learned", async () => {
@@ -466,6 +473,53 @@ describe("a scheduled recording on a one-connection provider this device reads",
 });
 
 describe("reserveForRecording", () => {
+  it.each(["hold", "count"])("requires the engine to confirm the %s before allowing the timer write and permits a retry", async (failure) => {
+    if (failure === "hold") jest.mocked(setOriginRecording).mockResolvedValueOnce(false);
+    else jest.mocked(originConnections).mockResolvedValueOnce(null);
+    await expect(reserveForRecording("ch-a")).rejects.toThrow("Could not confirm the recording hold");
+    expect(providerStreamsInUse).not.toHaveBeenCalled();
+    expect(mockHeld.has("a.example")).toBe(false);
+    const retry = await reserveForRecording("ch-a");
+    expect(retry?.free).toBe(true);
+    retry?.release();
+  });
+
+  it("refuses at once when another recording holds the provider, and when one starts during the wait", async () => {
+    const other = timer("other", "ch-a2", -1_000, 3_600_000, "InProgress");
+    Object.assign(mockStatus, { running: [other], active: [other] });
+    await expect(reserveForRecording("ch-a")).rejects.toBeInstanceOf(AnotherRecordingError);
+    expect(setOriginRecording).not.toHaveBeenCalled();
+    Object.assign(mockStatus, { running: [], active: [] });
+    jest.mocked(providerStreamsInUse).mockResolvedValue({ active: 1, max: 1 });
+    const refused = expect(reserveForRecording("ch-a")).rejects.toBeInstanceOf(AnotherRecordingError);
+    await jest.advanceTimersByTimeAsync(500);
+    Object.assign(mockStatus, { running: [other], active: [other] });
+    await jest.advanceTimersByTimeAsync(250);
+    await refused;
+    Object.assign(mockStatus, { running: [], active: [] });
+    jest.mocked(providerStreamsInUse).mockReset().mockResolvedValue(null);
+  });
+
+  it("takes the provider at once after the recording on it is stopped, while the engine is still clearing the old hold", async () => {
+    const old = timer("old", "ch-a2", -1_000, 3_600_000, "InProgress");
+    Object.assign(mockStatus, { running: [old], active: [old] });
+    syncRecordingHolds();
+    await jest.advanceTimersByTimeAsync(0);
+    expect((await recordingToReplace("ch-a"))?.Id).toBe("old");
+    jest.mocked(setOriginRecording).mockImplementationOnce(async (key) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      mockHeld.delete(key);
+      return false;
+    });
+    jest.mocked(refreshRecordingStatus).mockImplementationOnce(async () => void Object.assign(mockStatus, { running: [], active: [] }));
+    const reserved = stopRecording(old, "ch-a").then(() => reserveForRecording("ch-a"));
+    await jest.advanceTimersByTimeAsync(100);
+    const slot = await reserved;
+    expect(cancelTimer).toHaveBeenCalledWith("old", undefined, true);
+    expect(slot?.free).toBe(true);
+    slot?.release();
+  });
+
   it("marks the provider recording and resolves once this device's reads close, with no further wait", async () => {
     (originConnections as jest.Mock).mockResolvedValueOnce({ budget: 1, active: 1, held: true }).mockResolvedValueOnce({ budget: 1, active: 1, held: true });
     let done = false;

@@ -22,6 +22,8 @@ export interface LiveChannels<Item = unknown> {
   canPlayOnDevice(item: Item): Promise<boolean>;
   /** The provider whose connection budget the item's reads spend; the stream URL's host when absent. */
   originKey?(item: Item): string | undefined;
+  /** The known provider for a channel, including channels missing from the local playlist. */
+  providerOrigin?(channelId: string): string | undefined;
   /** Starts an engine session for the item; resolves to its master playlist URL. */
   startSession(item: Item, options: { prewarm: true; liveWindowSeconds: number; livePriority?: "preview" | "ring" | "playback" }): Promise<string>;
   /** Fires when the channel list on screen changes, so grabs for the old list stop. */

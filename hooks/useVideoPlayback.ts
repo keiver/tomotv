@@ -638,8 +638,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         stopSession: stopLocalRemux,
         openChannel: fetchVideoDetails,
         isChannel: isChannelItem,
-        // A full provider ends the play with no reopen, as the failures no open fixes do.
-        isPermanent: (error) => error instanceof LiveProviderFullError || isPermanentLiveError(classifyPlaybackError(error), error instanceof Error ? error.message : String(error)),
+        isPermanent: (error) => isPermanentLiveError(classifyPlaybackError(error), error instanceof Error ? error.message : String(error)),
       }),
   );
   // This player's playlist shim (EXT-X-START resume on the server lane) ,
@@ -862,10 +861,11 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
       // An attempt the viewer already left: its failure belongs to no channel on screen.
       if (!isMountedRef.current || requestIdRef.current !== currentRequestId) return;
-      // A channel whose lane check failed ends here; its retry goes to the controller.
-      if (isLiveRef.current) {
-        probeEmit("error", { mode: "metadata", message: String(err), willRetry: false });
-        dispatch({ type: "PLAYER_ERROR", error: { message: errorMessage, ref: { id: errorIdOf(err, PLAYBACK_ERROR_IDS.META) } }, mode: "localRemux", hasTriedTranscode: true });
+      // A relay can refuse before details establish isLiveRef. Only the live admission window allows another attempt.
+      if (isLiveRef.current || errorType === PlaybackErrorType.PROVIDER_LIMIT || errorType === PlaybackErrorType.RECORDING_HOLD) {
+        const admitting = reopensUntilAdmitted({ reopening: false, errorType, admitting: isAdmitting(videoId) });
+        probeEmit("error", { mode: "metadata", message: String(err), willRetry: admitting });
+        dispatch({ type: "PLAYER_ERROR", error: { message: errorMessage, ref: { id: errorIdOf(err, PLAYBACK_ERROR_IDS.META) } }, mode: "localRemux", hasTriedTranscode: !admitting });
         return;
       }
       // No lane takes the item, so no stage stopped and no retry can change the answer.
@@ -886,7 +886,12 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     } catch (err) {
       // A recording that took the one-connection provider between the hold check and the open rejects here
       // generically; re-check so the viewer gets the Watch Recording screen, not the plain error.
-      if (isLiveRef.current && classifyPlaybackError(err) !== PlaybackErrorType.RECORDING_HOLD && (await isChannelHeld(videoId))) {
+      // The failed open itself may have identified the provider for the first time.
+      const held =
+        err instanceof LiveProviderFullError && requestIdRef.current === currentRequestId
+          ? await admitOnOneConnection(videoId)
+          : isLiveRef.current && classifyPlaybackError(err) !== PlaybackErrorType.RECORDING_HOLD && (await isChannelHeld(videoId));
+      if (held) {
         failed(new IdentifiedError(PLAYBACK_ERROR_IDS.LIVE_RECORDING, "live origin is held by a recording"));
       } else {
         failed(err);
@@ -1705,7 +1710,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           if (!isMountedRef.current) return;
           // The player's own error, or a session the engine ended, is named as the player names it.
           const player = cause instanceof LivePlayerError ? cause.error : cause === undefined ? { errorString: message } : null;
-          const errorType = cause instanceof LiveProviderFullError ? PlaybackErrorType.PROVIDER_LIMIT : classifyPlaybackError(player ?? cause);
+          const errorType = classifyPlaybackError(player ?? cause);
           if (retry) setPlaybackStage("reopening");
           logger.error("Live channel dropped", cause ?? message, { service: "useVideoPlayback", videoId, next: retry ? "reopen" : "error" });
           probeEmit("error", { mode: "localRemux", message, willRetry: retry });

@@ -1,5 +1,5 @@
 import { AppState } from "react-native";
-import { resetOriginReach } from "@keiver/tomo-live";
+import { releaseLiveRing, resetOriginReach } from "@keiver/tomo-live";
 import { subscribeNetworkPath } from "@/services/localNetworkIdentity";
 import { invalidateByPrefix } from "@/services/requestCache";
 import { fetchWithTimeout } from "./http";
@@ -14,15 +14,17 @@ export function resetLiveNetwork(): void {
   if (endpoint) invalidateByPrefix("tunerGroups:");
   endpoint = undefined;
   resetOriginReach();
+  void releaseLiveRing();
 }
 
 export function watchLiveNetwork(): void {
   if (watching) return;
   watching = true;
-  let available: boolean | undefined;
-  subscribeNetworkPath((next) => {
-    if (available !== undefined && next !== available) resetLiveNetwork();
-    available = next;
+  // The first report describes the current path. Every later path can change reachability, even when still online.
+  let initial = true;
+  subscribeNetworkPath(() => {
+    if (!initial) resetLiveNetwork();
+    initial = false;
   });
   AppState.addEventListener("change", (state) => {
     if (state === "active") resetLiveNetwork();

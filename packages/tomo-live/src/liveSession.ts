@@ -93,8 +93,8 @@ export interface LivePlaybackDeps<Item> {
   retain?: (channel: HotChannel<Item>) => boolean;
   stopSession?: (token: string) => void | Promise<void>;
   now?: () => number;
-  /** Opens the channel when no ring session or resolve has it; `open` and `play` need it. */
-  openChannel?: (channelId: string) => Promise<Item | null>;
+  /** Check `current` before reserving a connection and before opening the tuner. */
+  openChannel?: (channelId: string, current: () => boolean) => Promise<Item | null>;
   /** Starts the engine session for an opened channel and resolves its URL; `play` needs it. */
   startSession?: (item: Item) => Promise<string>;
   /** Whether an item holds a channel to close; every item does when absent. */
@@ -164,12 +164,13 @@ export class LivePlayback<Item> {
    * `openChannel`. Null when the viewer left (`current` false), with nothing left open.
    */
   async open(channelId: string, current: () => boolean): Promise<Item | null> {
+    if (!current()) return null;
     const { item: taken, token } = await this.take(channelId, current);
     if (!current()) {
       this.abandonTaken(taken, token);
       return null;
     }
-    const item = taken ?? (await this.required("openChannel")(channelId));
+    const item = taken ?? (await this.required("openChannel")(channelId, current));
     if (!current()) {
       this.abandonTaken(item, token);
       return null;

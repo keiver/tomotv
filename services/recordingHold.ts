@@ -93,17 +93,28 @@ export function nextHoldEdge(timers: JellyfinTimer[], nowMs: number): number | n
   return next;
 }
 
+/** A timer can be the first use of a channel. Resolve it without opening it, including its saved limit. */
+async function resolveRecordingOrigin(channelId: string): Promise<string | null> {
+  const row = playlistChannelById(channelId);
+  if (row) return row.originKey;
+  const provider = await recordingProvider(channelId);
+  if (!provider) return null;
+  await ensureProviderBudget(provider.originKey, provider.source);
+  if (channelOrigin(channelId) !== provider.originKey) throw new Error("Recording provider changed during resolution");
+  return provider.originKey;
+}
+
 /** Whether a recording on the channel takes its provider's only connection. */
-export function recordsOnOneConnection(channelId: string): Promise<boolean> {
-  return oneConnection(channelId);
+export async function recordsOnOneConnection(channelId: string): Promise<boolean> {
+  const originKey = await resolveRecordingOrigin(channelId);
+  return !!originKey && (await oneConnection(channelId, originKey));
 }
 
 /** Each provider's limit as its account API stated it this session. */
 const statedLimits = new Map<string, number>();
 
 /** The viewer's limit, else the engine's, else the provider's account API, whose 1 the engine then learns. */
-async function oneConnection(channelId: string): Promise<boolean> {
-  const originKey = channelOrigin(channelId);
+async function oneConnection(channelId: string, originKey = channelOrigin(channelId)): Promise<boolean> {
   if (!originKey) return false;
   if (originConnectionLimit(originKey) === 1) return true;
   const budget = (await originConnections(originKey))?.budget ?? null;
@@ -252,9 +263,7 @@ async function identifyRecordings(): Promise<Set<string>> {
   await Promise.all(
     [...missing].map(async (id) => {
       try {
-        const provider = await recordingProvider(id);
-        if (provider) await ensureProviderBudget(provider.originKey, provider.source);
-        else nonHttp.add(id);
+        if (!(await resolveRecordingOrigin(id))) nonHttp.add(id);
       } catch {
         // Other timers can still establish real holds. Never invent a hold that revokes playback.
         logger.debug("Recording provider unresolved", { service: "RecordingHold", channelId: id });
@@ -310,8 +319,7 @@ export function watchRecordingHolds(): () => void {
 
 /** While a channel on a one-connection provider plays, timers made on another device are read every minute. */
 export function watchRecordingsWhilePlaying(channelId: string): () => void {
-  const originKey = channelOrigin(channelId);
-  if (!originKey) return () => {};
+  // Playback may identify the provider after the screen mounts. Check the current key on each tick.
   const timer = setInterval(() => {
     void oneConnection(channelId).then((one) => (one ? refreshRecordingStatus() : undefined));
   }, PLAYING_REFRESH_MS);
@@ -347,6 +355,9 @@ export function subscribeRecordingChecks(listener: () => void): () => void {
   return () => checkListeners.delete(listener);
 }
 
+/** A recording already reads the provider's only connection. */
+export class AnotherRecordingError extends Error {}
+
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 export interface Reservation {
@@ -357,23 +368,42 @@ export interface Reservation {
 }
 
 /**
- * Before a recording that starts now on a one-connection provider: every read here ends, then it waits, with no
- * deadline, for the provider to count the slot free. Null when the provider is not at one connection.
+ * Ends this device's reads on a one-connection provider, then waits for it to count the slot free; null for any other
+ * provider. Throws AnotherRecordingError rather than wait out a recording.
  */
 export async function reserveForRecording(channelId: string, options: { signal?: AbortSignal; endMs?: number } = {}): Promise<Reservation | null> {
-  const originKey = channelOrigin(channelId);
-  if (!originKey || !(await oneConnection(channelId))) return null;
+  const endMs = options.endMs ?? Number.POSITIVE_INFINITY;
+  const stillWanted = () => !options.signal?.aborted && Date.now() < endMs;
+  const cancelled = { free: false, release: () => {} };
+  if (!stillWanted()) return cancelled;
+  let originKey: string | null;
+  try {
+    originKey = await resolveRecordingOrigin(channelId);
+  } catch (error) {
+    if (Object.values(getLiveTvPreferences().connectionLimits).includes(1)) throw error;
+    logger.warn("Recording provider unresolved, no one-connection limit is set", error, { service: "RecordingHold", channelId });
+    originKey = null;
+  }
+  const needsSlot = !!originKey && (await oneConnection(channelId, originKey));
+  const current = needsSlot ? await recordingToReplace(channelId) : null;
+  if (!stillWanted()) return cancelled;
+  if (!originKey || !needsSlot) return null;
+  if (current) throw new AnotherRecordingError();
   // The mark holds the provider for as long as the wait runs; its TTL starts once the timer is written.
   pending.set(originKey, Number.POSITIVE_INFINITY);
   syncRecordingHolds();
-  const endMs = options.endMs ?? Number.POSITIVE_INFINITY;
-  const stillWanted = () => !options.signal?.aborted && Date.now() < endMs;
-  await waitForSlot(channelId, originKey, stillWanted);
-  const free = stillWanted();
   const release = () => {
     pending.delete(originKey);
     syncRecordingHolds();
   };
+  try {
+    await inflight.get(originKey);
+    await waitForSlot(channelId, originKey, stillWanted);
+  } catch (error) {
+    release();
+    throw error;
+  }
+  const free = stillWanted();
   if (free) pending.set(originKey, Date.now());
   else release();
   return { free, release };
@@ -381,8 +411,15 @@ export async function reserveForRecording(channelId: string, options: { signal?:
 
 /** Until this device's reads on the provider have closed, then until the provider counts a stream free. */
 async function waitForSlot(channelId: string, originKey: string, stillWanted: () => boolean): Promise<void> {
-  while (stillWanted() && ((await originConnections(originKey))?.active ?? 0) > 0) await wait(POLL_MS);
-  await waitForProviderFree(channelId, stillWanted);
+  const waiting = () => stillWanted() && !heldRecording(channelId);
+  while (waiting()) {
+    const connections = await originConnections(originKey);
+    if (!connections?.held) throw new Error("Could not confirm the recording hold on the provider");
+    if (connections.active === 0) break;
+    await wait(POLL_MS);
+  }
+  await waitForProviderFree(channelId, waiting);
+  if (stillWanted() && heldRecording(channelId)) throw new AnotherRecordingError();
 }
 
 /**
@@ -544,8 +581,14 @@ async function clearIfRefused(itemId: string, timerId: string): Promise<void> {
   }
 }
 
-/** Stops the recording; resolves once its provider is free for the channel asked for. */
-export async function stopRecordingAndPlay(timer: JellyfinTimer, channelId: string): Promise<void> {
+/** The recording a new one on the channel's one-connection provider would have to replace; null when there is none. */
+export async function recordingToReplace(channelId: string): Promise<JellyfinTimer | null> {
+  if (getRecordingStatus().running.length) await identifyRecordings();
+  return heldRecording(channelId);
+}
+
+/** Stops the recording and lets its provider's hold go, so a new recording can take its own. */
+export async function stopRecording(timer: JellyfinTimer, channelId: string): Promise<void> {
   stopRecordingCheck(channelId);
   await cancelRecording(timer.Id);
   try {
@@ -554,6 +597,12 @@ export async function stopRecordingAndPlay(timer: JellyfinTimer, channelId: stri
     logger.warn("Recording status read failed", error, { service: "RecordingHold" });
   }
   syncRecordingHolds();
+  await inflight.get(channelOrigin(channelId) ?? "");
+}
+
+/** Stops the recording; resolves once its provider is free for the channel asked for. */
+export async function stopRecordingAndPlay(timer: JellyfinTimer, channelId: string): Promise<void> {
+  await stopRecording(timer, channelId);
   const deadline = Date.now() + DRAIN_TIMEOUT_MS;
   while (Date.now() < deadline && (await isChannelHeld(channelId))) await wait(POLL_MS);
   admitUntilPlaying(null);

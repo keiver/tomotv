@@ -40,7 +40,7 @@ import { JellyfinItem, JellyfinTimer, JellyfinVideoItem } from "@/types/jellyfin
 import { libraryManager } from "@/services/libraryManager";
 import { logger } from "@/utils/logger";
 import { formatErrorRef } from "@/utils/errorIds";
-import { adjacentPlayableChannelId, cancelRecording, stopRecordingCheck, watchRecordingsWhilePlaying } from "@/services/recordingHold";
+import { adjacentPlayableChannelId, AnotherRecordingError, cancelRecording, stopRecordingCheck, watchRecordingsWhilePlaying } from "@/services/recordingHold";
 import { confirmRecord, writeAfterReserve } from "@/hooks/useRecordActions";
 import { useRecordingHoldChoices } from "@/hooks/useRecordingHoldChoices";
 import { useChannelHeld } from "@/hooks/useRecordingStatus";
@@ -703,7 +703,7 @@ function VideoPlayerBody({ sessionKey, videoId }: { sessionKey: string; videoId:
             .catch((err) => {
               setTimerResult({ key, timer: previousTimer ?? null });
               logger.warn("Recording action failed", err, { service: "VideoPlayer" });
-              Alert.alert(t("liveTv.record"), t("info.couldNotReachServer"));
+              Alert.alert(t("liveTv.record"), t(err instanceof AnotherRecordingError ? "liveTv.anotherRecording" : "info.couldNotReachServer"));
             })
             .finally(() => {
               recordBusyRef.current = false;
