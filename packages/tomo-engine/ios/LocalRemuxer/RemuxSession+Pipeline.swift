@@ -400,6 +400,9 @@ extension RemuxSession {
         return UInt16(data[2] & 0xFD) << 8 | UInt16(data[3] & 0xC0)
     }
 
+    /// How far apart the renditions' segments may start and still end one hole.
+    static let liveHoleSlackUs: Int64 = 500_000
+
     /// The live timing step that splices: past the longest segment cut, never under one segment.
     static func liveGapLimitUs(longestCut: Double, segmentSeconds: Double) -> Int64 {
         Int64(max(longestCut, segmentSeconds) * Double(SWIFT_AV_TIME_BASE))
@@ -2443,6 +2446,8 @@ extension RemuxSession {
         var lastKeyframeUs: Int64? = nil
         // Highest feed discontinuity boundary (output microseconds) already rolled, so each is rolled once.
         var liveFeedRolledThroughUs: Int64 = 0
+        // The same for the feed's holes. One ends on a keyframe, give or take the renditions' segment starts.
+        var liveHolesRolledThroughUs: Int64 = 0
         // A generation rolled at a feed discontinuity opens on other content: its setup is read off the keyframe that opens it.
         var adoptsSetupAtOpen = false
         let hlsFeed = liveFeed()
@@ -3535,18 +3540,22 @@ extension RemuxSession {
                 let ptsUs = av_rescale_q(pkt.pointee.pts, inStream.pointee.time_base, microTb)
                 let restamping = hlsFeed?.isRestamping() ?? false
                 // When the feed re-stamps, every discontinuity is continuous and the roll is driven by its
-                // recorded boundary. Otherwise (served through, or a single muxed TS such as TOMO_LIVE_SOURCE)
-                // a backward step or a jump past the gap limit still rolls.
+                // recorded boundary, or by the end of a hole it served past. Otherwise (served through, or a
+                // single muxed TS such as TOMO_LIVE_SOURCE) a backward step or a jump past the gap limit still rolls.
                 let feedCrossing = restamping ? hlsFeed?.discontinuityStartsMicros().last { $0 > liveFeedRolledThroughUs && $0 <= ptsUs } : nil
+                let holeCrossing = restamping && isKey
+                    ? hlsFeed?.holeEndsMicros().last { $0 > liveHolesRolledThroughUs && $0 <= ptsUs + Self.liveHoleSlackUs } : nil
                 if let last = lastTimingPtsUs {
                     let delta = ptsUs - last
                     let gapLimit = Self.liveGapLimitUs(longestCut: longestLiveCut, segmentSeconds: config.liveSegmentSeconds)
-                    let shouldRoll = restamping ? (feedCrossing != nil) : (delta < -1_000_000 || delta > gapLimit)
+                    let shouldRoll = restamping ? (feedCrossing != nil || holeCrossing != nil) : (delta < -1_000_000 || delta > gapLimit)
                     if shouldRoll {
                         if let feedCrossing {
                             NSLog("[LocalRemuxer] Live discontinuity: rolling generation at %.3fs (segment %d)", Double(feedCrossing) / 1e6, currentSegment)
                             liveFeedRolledThroughUs = feedCrossing
                             adoptsSetupAtOpen = true
+                        } else if let holeCrossing {
+                            NSLog("[LocalRemuxer] Live hole: rolling generation at %.3fs (segment %d)", Double(holeCrossing) / 1e6, currentSegment)
                         } else {
                             NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
                         }
@@ -3662,6 +3671,7 @@ extension RemuxSession {
                     segmentOpenSeconds = openSeconds
                     partialOpenSegment = -1
                     lastTimingPtsUs = keyframeUs
+                    liveHolesRolledThroughUs = keyframeUs + Self.liveHoleSlackUs
                     // The discontinuity a generation opens in is already rolled: only a later one rolls.
                     if let feed = hlsFeed, feed.isRestamping() {
                         liveFeedRolledThroughUs = feed.discontinuityStartsMicros().last { $0 <= keyframeUs } ?? 0

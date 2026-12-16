@@ -31,6 +31,8 @@ final class LiveHlsFeed {
     // Actual re-stamped video PTS and provider date, bounded by the TS cache.
     private var videoDates: [Int: (seconds: Double, date: Date)] = [:]
     private var discontinuityStarts: [Int: Int64] = [:] // video discontinuity -> output start (90 kHz)
+    private var lastServed: [String: Int] = [:] // id -> the highest media sequence handed to FFmpeg
+    private var holeEnds: [Int64] = [] // output start (90 kHz) of each segment served after a skipped one, any rendition
     private var reStamp: [String: Bool] = [:] // id -> owns the chain (re-stamp) vs serve through
     private var awaitsDiscontinuity: Set<String> = [] // served through, owned from the read that shows a discontinuity
     private var carried: [String: Int] = [:] // id -> the discontinuity FFmpeg was reading off the origin when the feed took the playlist
@@ -151,12 +153,20 @@ final class LiveHlsFeed {
     /// re-stamped rendition reaches here; a served-through one lists absolute origin URLs instead.
     func segmentResponse(id: String, mediaSequence: Int) -> Data? {
         lock.lock()
-        if let hit = segmentCache[id]?[mediaSequence] { lock.unlock(); return hit }
+        let hit = segmentCache[id]?[mediaSequence]
         let owns = reStamp[id] == true
         let segment = parsed[id]?.segments.first { $0.mediaSequence == mediaSequence }
         lock.unlock()
-        guard owns, let segment else { return nil }
-        return restamped(segment, id: id)
+        guard let data = hit ?? (owns ? segment.flatMap { restamped($0, id: id) } : nil) else { return nil }
+        let start = TsTimestampShift.observe([UInt8](data)).firstPts
+        lock.lock()
+        if let last = lastServed[id], mediaSequence > last + 1, let start {
+            holeEnds.append(start)
+            NSLog("[LiveHlsFeed] %@ skipped %d segment(s) before %d", id, mediaSequence - last - 1, mediaSequence)
+        }
+        lastServed[id] = max(lastServed[id] ?? mediaSequence, mediaSequence)
+        lock.unlock()
+        return data
     }
 
     private func take(id: String, carrying number: Int, last: LiveMediaPlaylist.Segment) -> Bool {
@@ -262,6 +272,13 @@ final class LiveHlsFeed {
         lock.lock()
         defer { lock.unlock() }
         return discontinuityStarts.values.map { $0 * 1_000_000 / 90_000 }.sorted()
+    }
+
+    /// The output times (microseconds) where a rendition resumes after segments it never got, in the order served.
+    func holeEndsMicros() -> [Int64] {
+        lock.lock()
+        defer { lock.unlock() }
+        return holeEnds.map { $0 * 1_000_000 / 90_000 }
     }
 
     // MARK: - Helpers

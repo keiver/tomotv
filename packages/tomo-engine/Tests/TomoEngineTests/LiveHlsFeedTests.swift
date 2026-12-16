@@ -109,6 +109,28 @@ final class LiveHlsFeedTests: XCTestCase {
         XCTAssertTrue(feed.discontinuityStartsMicros().contains(5_000_000))
     }
 
+    func testASegmentServedAfterASkippedOneEndsAHole() throws {
+        let playlist = "#EXTM3U\n#EXT-X-TARGETDURATION:2\n#EXT-X-MEDIA-SEQUENCE:10\n#EXT-X-DISCONTINUITY-SEQUENCE:7\n"
+            + (10..<14).map { "#EXTINF:2.000,\ns\($0).ts\n" }.joined()
+        var routes: [String: (String, Data)] = ["/video.m3u8": ("application/vnd.apple.mpegurl", Data(playlist.utf8))]
+        for n in [10, 11, 13] {
+            let pts = Int64(n - 10) * 180_000 + 900_000
+            routes["/s\(n).ts"] = ("video/mp2t", Data(pesPacket(pts: pts) + pesPacket(pts: pts + 3_600)))
+        }
+        origin = try StaticHttpOrigin(routes: routes)
+        let feed = LiveHlsFeed(headers: [:])
+        feed.addRendition(id: LiveHlsFeed.videoId, sourceURL: URL(string: "\(origin.base)/video.m3u8")!)
+        XCTAssertNotNil(feed.mediaPlaylistResponse(id: LiveHlsFeed.videoId))
+
+        XCTAssertNotNil(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 10))
+        let second = try XCTUnwrap(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 11))
+        XCTAssertNil(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 12))
+        XCTAssertEqual(feed.holeEndsMicros(), [], "consecutive segments leave no hole")
+        XCTAssertNotNil(feed.segmentResponse(id: LiveHlsFeed.videoId, mediaSequence: 13))
+        let start = try XCTUnwrap(TsTimestampShift.observe([UInt8](second)).firstPts)
+        XCTAssertEqual(feed.holeEndsMicros(), [(start + 360_000) * 1_000_000 / 90_000])
+    }
+
     func testAnFmp4PlaylistServedThroughNamesItsHeaderFileByItsFullAddress() throws {
         let playlist = """
         #EXTM3U
@@ -195,11 +217,13 @@ final class LiveHlsFeedTests: XCTestCase {
             origin.publish(window(["show0", "show1", "ad0"]), at: "/video.m3u8")
             Thread.sleep(forTimeInterval: 1.1) // the feed serves a playlist it read for a second
             XCTAssertTrue(try served().contains("lv-2.ts"), "dated \(dated)")
+            XCTAssertEqual(try firstPts(0), 900_000, "dated \(dated)")
             XCTAssertEqual(try firstPts(1), 1_080_000, "dated \(dated)") // the show keeps the provider's clock
             // The ad opens 2 s after the show's last segment by its date, or where the show's last timestamp stood.
             let adStart: Int64 = dated ? 1_260_000 : 1_083_600
             XCTAssertEqual(try firstPts(2), adStart, "dated \(dated)")
             XCTAssertEqual(feed.discontinuityStartsMicros(), [adStart * 1_000_000 / 90_000], "dated \(dated)")
+            XCTAssertEqual(feed.holeEndsMicros(), [], "the segment the take already held was served, not skipped")
             XCTAssertNil(feed.videoReStampOffset(atMicros: 12_000_000))
             XCTAssertEqual(feed.videoReStampOffset(atMicros: adStart * 1_000_000 / 90_000), adStart - 3_000, "dated \(dated)")
         }
