@@ -24,7 +24,6 @@ Settled decisions: never re-propose them. `CLAUDE.md` imports this file, so it l
 
 ## tvOS UI
 
-- tvOS Menu key = native pop, zero handlers.
 - tvOS screens never get a native `UINavigationBar`. Ship TV layout changes behind `!Platform.isTV` from the first commit.
 - On tvOS never render an absolutely positioned view above focusables (react-native-tvos forces `isUserInteractionEnabled`, `pointerEvents` cannot opt out). Inset shadows go on the container.
 - NativeTabs triggers are fully static: never flip `hidden` or `disabled` at runtime.
