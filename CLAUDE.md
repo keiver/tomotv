@@ -39,7 +39,7 @@
     - Components, colors: `memories/CLAUDE-components.md`
     - State: `memories/CLAUDE-state-management.md`
     - Performance: `memories/CLAUDE-app-performance.md`
-    - Icons, Top Shelf: `memories/CLAUDE-tvos-icons.md`
+    - Icons, Top Shelf, App Store artwork and videos: `memories/CLAUDE-tvos-icons.md`
     - Images: `memories/CLAUDE-image-analysis.md`
     - Native Swift, setup: `native/ios/CLAUDE.md`, `memories/CLAUDE-development.md`
     - Dependencies: `memories/CLAUDE-external-dependencies.md`

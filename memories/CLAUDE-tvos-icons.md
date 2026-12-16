@@ -57,6 +57,114 @@ keeps each platform's catalog in its own generated directory.
 
 To change the icon: replace files in `assets/brand/`, run prebuild. No manual asset editing.
 
+## App Store artwork and videos
+
+`applestore/listing/artwork.svg` is the one source for the store header, search results and universal stills and for the header and search results videos. The `appStore` block of `tvos-assets/plugin` in `app.json` holds the settings. Prebuild writes the results to `applestore/generated/listing/` (gitignored).
+
+How the file is built:
+
+- Each card is the icon with two words under it. Every word is one outlined path, `label-<word>`, placed on the cards by `<use>` in the `label-tile` pattern.
+- First words fill with `url(#ink-name)`, second words with `url(#ink-client)`. Those gradients and the `ink` filter make a word fade as its card sinks, so keep the fill when you swap a word.
+- The words are `applestore/fonts/ScienceGothic-CndBlk.ttf` at size 64 with 0.05 em tracking, font kerning on, centered on x = 0.
+- The videos use `"rise": 20, "hold": 2`: a 20 s loop, with each card held fully up for 2 s.
+
+### Change a caption word
+
+Never draw a word by hand or assemble it from other words' letters: generate it from the font. Run this from the repo root with a scratch folder for `OUT` and `PNG`. It first redraws every word already in the file and stops unless all of them match exactly, so a wrong font or setting cannot get through.
+
+```bash
+SRC=applestore/listing/artwork.svg OUT=<scratch>/artwork.svg PNG=<scratch>/card.png OLD=SING NEW=SONG node --input-type=module <<'EOF'
+import fs from "node:fs";
+import sharp from "sharp";
+import { loadFont } from "./scripts/appstore/typeset.mjs";
+
+const { SRC, OUT, PNG, OLD, NEW } = process.env;
+const font = loadFont("applestore/fonts/ScienceGothic-CndBlk.ttf");
+const SIZE = 64;
+const TRACKING = 0.05;
+
+const pair = (...values) =>
+  values
+    .map((v, i) => {
+      const text = String(Math.round(v * 10) / 10);
+      return i > 0 && !text.startsWith("-") ? ` ${text}` : text;
+    })
+    .join("");
+
+function pathData({ commands }) {
+  let d = "";
+  let at = "";
+  let start = "";
+  commands.forEach((c, i) => {
+    if (c.type === "Z") return;
+    const end = pair(c.x, c.y);
+    const next = commands[i + 1]?.type;
+    const closes = end === start && (next === undefined || next === "Z" || next === "M");
+    if (c.type === "M") {
+      d += `M${end}`;
+      start = end;
+    } else if (c.type === "L" && end !== at && !closes) d += `L${end}`;
+    else if (c.type === "Q") d += `Q${pair(c.x1, c.y1, c.x, c.y)}`;
+    else if (c.type === "C") d += `C${pair(c.x1, c.y1, c.x2, c.y2, c.x, c.y)}`;
+    at = end;
+  });
+  return d;
+}
+
+function word(text) {
+  const scale = SIZE / font.unitsPerEm;
+  const glyphs = font.stringToGlyphs(text);
+  const starts = [];
+  let x = 0;
+  glyphs.forEach((glyph, i) => {
+    starts.push(x);
+    x += glyph.advanceWidth * scale;
+    if (i < glyphs.length - 1) x += font.getKerningValue(glyph, glyphs[i + 1]) * scale + TRACKING * SIZE;
+  });
+  return glyphs.map((glyph, i) => pathData(glyph.getPath(starts[i] - x / 2, 0, SIZE))).join("");
+}
+
+const idOf = (text) => `label-${text.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+let svg = fs.readFileSync(SRC, "utf8");
+const labels = [...svg.matchAll(/<path id="label-([a-z0-9-]+)" d="([^"]+)"/g)];
+const wrong = labels.filter(([, id, d]) => word(id.replaceAll("-", " ").toUpperCase()) !== d).map(([, id]) => id);
+if (!labels.length || wrong.length) throw new Error(`words that do not match the font: ${wrong}`);
+const old = labels.find(([, id]) => `label-${id}` === idOf(OLD));
+if (!old || svg.includes(`id="${idOf(NEW)}"`)) throw new Error(`${OLD} is missing or ${NEW} is already in the file`);
+svg = svg
+  .replace(old[0], () => `<path id="${idOf(NEW)}" d="${word(NEW)}"`)
+  .replaceAll(`href="#${idOf(OLD)}"`, `href="#${idOf(NEW)}"`);
+fs.writeFileSync(OUT, svg);
+await sharp(Buffer.from(svg)).png().toFile(PNG);
+console.log(`${labels.length} words match the font; wrote ${OUT} and ${PNG}`);
+EOF
+```
+
+Then, in this order:
+
+1. `diff` the new file against the source: only the word's path and the `label-tile` line may change.
+2. Look at the PNG and show it to Keiver.
+3. After a go, copy the file over `applestore/listing/artwork.svg`.
+
+An id holds a word's letters with spaces and punctuation turned into dashes (`label-live-tv`), so the check can only redraw words made of letters, digits and spaces.
+
+### Render the stills and videos
+
+Render into a scratch folder first. Without the two `animate` pairs it writes only the stills; with them, the whole run takes about 6 minutes and prints nothing until it ends.
+
+```bash
+A="$PWD/applestore/listing/artwork.svg"
+node node_modules/tvos-assets/dist/index.js --layer-front assets/brand/layer-front.svg --layer-middle assets/brand/layer-middle.svg --background assets/brand/background.png --color "#F39C12" --app-store --set appStore.header.source="$A" --set appStore.searchResults.source="$A" --set appStore.universal.source="$A" --set appStore.header.animate.rise=20 --set appStore.header.animate.hold=2 --set appStore.searchResults.animate.rise=20 --set appStore.searchResults.animate.hold=2 --set appStore.video.audio="$PWD/applestore/listing/holiznacc0-families.mp3" --out-dir <scratch>/out --no-preview
+```
+
+Everything lands in `<scratch>/out/AppStore/`.
+
+### Captions
+
+- No third-party brand words on the cards (Jellyfin, Plex, Dolby, IPTV).
+- A caption names something the app does: SONG LYRICS, not SING LYRICS, because there is no karaoke feature.
+- No caption repeats inside the header.
+
 ## Retired (moved to ~/backup/tomotv-assets-20260804*/)
 
 - `plugins/withTVImageAssets.js` — old copy-committed-assets plugin
