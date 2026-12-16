@@ -212,6 +212,10 @@ final class LiveSubtitleTests: XCTestCase {
         let start = Date()
         let player = AVPlayer(url: try XCTUnwrap(URL(string: "\(run.session.loopbackBase!)/master.m3u8")))
         defer { player.pause() }
+        let opening = try XCTUnwrap(player.currentItem)
+        opening.add(AVPlayerItemVideoOutput(pixelBufferAttributes: nil))
+        let captions = try XCTUnwrap(opening.asset.mediaSelectionGroup(forMediaCharacteristic: .legible))
+        opening.select(try XCTUnwrap(captions.options.first), in: captions)
         player.play()
         let started = spinMainRunLoop(seconds: 10) { player.currentItem?.status == .readyToPlay && player.currentTime().seconds > 0.1 }
         let elapsed = Date().timeIntervalSince(start)
