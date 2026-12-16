@@ -99,4 +99,4 @@
 
 57. Run only the touched tests while working: `npx jest <path>`, or `swift test --package-path packages/tomo-engine --filter <TestClass>` (also `native/ios`).
 58. Run `npm run test:local` only for the final release check.
-59. When a change makes an instruction file untrue or settles a decision, fix that file in the same change and run `npx jest __tests__/claudeMd.test.ts`.
+59. When a change makes an instruction file untrue or settles a decision, fix that file in the same change.
