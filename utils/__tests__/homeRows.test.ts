@@ -1,4 +1,4 @@
-import { DEFAULT_HOME_SECTIONS, FAVORITE_GROUPS, homeRows, type HomeSection, parseHomeSections, rowGate, rowKey } from "@/utils/homeRows";
+import { DEFAULT_HOME_SECTIONS, FAVORITE_GROUPS, HOME_SECTIONS, homeRows, type HomeSection, parseHomeSections, rowGate, rowKey } from "@/utils/homeRows";
 
 const VIEWS = [
   { Id: "movies", Name: "Movies", CollectionType: "movies" },
@@ -62,6 +62,45 @@ describe("favorites markers", () => {
 
   it("draws no favorites at a marker when they are hidden", () => {
     expect(jellyfin(["smalllibrarytiles", "favorites", "favoritemovies", "resume"])).toEqual(["libraries", "continue"]);
+  });
+
+  it("draws a marker listed twice once, at its first slot", () => {
+    expect(jellyfin(["smalllibrarytiles", "favoritemovies", "resume", "favoritemovies"], { favorites: "byType" }).slice(0, 3)).toEqual(["libraries", "favorites:movies", "continue"]);
+    expect(jellyfin(["favorites", "smalllibrarytiles", "favorites"], { favorites: "together" })).toEqual(["favorites:all", "libraries"]);
+  });
+
+  it("moves only its own row, for every marker in every slot", () => {
+    const stock: HomeSection[] = ["smalllibrarytiles", "resume", "resumeaudio", "resumebook", "livetv", "nextup", "latestmedia", "activerecordings", "none"];
+    const views = [...VIEWS, LIVE];
+    for (const group of FAVORITE_GROUPS) {
+      for (let slot = 0; slot < 10; slot++) {
+        const above = jellyfin(["smalllibrarytiles", ...stock.slice(0, slot)], { views });
+        const all = jellyfin(stock, { views });
+        const drawn = jellyfin([...stock.slice(0, slot), group.section, ...stock.slice(slot)], { views, favorites: "byType" });
+        const others = FAVORITE_GROUPS.filter((other) => other !== group).map((other) => `favorites:${other.id}`);
+        expect(drawn).toEqual([...all.slice(0, slot === 0 ? 0 : above.length), `favorites:${group.id}`, ...all.slice(slot === 0 ? 0 : above.length), ...others]);
+      }
+    }
+  });
+
+  it("holds for any list a server sends: every section in order, every favorites row once", () => {
+    const values = [...HOME_SECTIONS, "folders", "FavoriteMovies", "favoritegames", "", null];
+    let seed = 123;
+    const next = (below: number) => (seed = (seed * 48271) % 2147483647) % below;
+    for (let round = 0; round < 3000; round++) {
+      const saved = Object.fromEntries(Array.from({ length: 10 }, (_, slot) => [`homesection${slot}`, values[next(values.length)]]));
+      const sections = parseHomeSections(saved);
+      const withoutFavorites = jellyfin(sections, { views: [...VIEWS, LIVE] });
+      for (const [favorites, count] of [
+        ["byType", FAVORITE_GROUPS.length],
+        ["together", 1],
+      ] as const) {
+        const drawn = jellyfin(sections, { views: [...VIEWS, LIVE], favorites });
+        expect(new Set(drawn).size).toBe(drawn.length);
+        expect(drawn.filter((key) => !key.startsWith("favorites:"))).toEqual(withoutFavorites);
+        expect(drawn).toHaveLength(withoutFavorites.length + count);
+      }
+    }
   });
 });
 
