@@ -1198,6 +1198,122 @@ describe("PlayerHost", () => {
     });
   });
 
+  describe("a live channel under AVKit's presentation", () => {
+    const videoRef = { current: { setFullScreen: jest.fn() } };
+    const video = () => renderer.root.findByType(Video);
+    const stageOnScreen = () => renderer.root.findByType(DismissPan).props.pointerEvents === "auto";
+    const render = async (next: { uri: string | null; state: string | null; retryable?: boolean; loading?: boolean }) => {
+      sourceUri = next.uri;
+      stateType = next.state;
+      canRetry = next.retryable ?? false;
+      loadingOverlay = next.loading ?? false;
+      await act(async () => {
+        renderer.update(<PlayerHost />);
+      });
+    };
+    const load = async () => {
+      await act(async () => {
+        video().props.onLoad({ naturalSize: { width: 1280, height: 720 } });
+      });
+    };
+    const fail = async () => {
+      await act(async () => {
+        video().props.onError({ error: { code: -12889, domain: "CoreMediaErrorDomain" } });
+      });
+    };
+
+    async function playPresented({ played = true } = {}) {
+      mockUseVideoPlayback.mockImplementation((config: { videoId: string; skip?: boolean }) => {
+        hookCalls.push({ videoId: config.videoId, skip: config.skip });
+        return { ...hookResult(), videoRef };
+      });
+      handlersRef.current = { onPlaybackEnd: jest.fn(), onRequestBack: jest.fn() };
+      await act(async () => {
+        bridge().requestSession({ videoId: "ch-1", sessionKey: "k1", isLive: true });
+      });
+      await render({ uri: "http://stream/1", state: played ? "PLAYING" : "READY", loading: !played });
+      await load();
+      await act(async () => {
+        video().props.onFullscreenPlayerDidPresent();
+      });
+      videoRef.current.setFullScreen.mockClear();
+    }
+
+    it("keeps the presented player up through a failure the channel reopens from", async () => {
+      await playPresented();
+      await fail();
+      expect(videoCallbacks.onError).toHaveBeenCalledTimes(1);
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      await render({ uri: "http://stream/2", state: "PLAYING" });
+
+      expect(videoRef.current.setFullScreen).not.toHaveBeenCalled();
+      expect(mockVideoMounts.count).toBe(1);
+    });
+
+    it("closes the presented player once a reopened channel fails for good", async () => {
+      await playPresented();
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      await render({ uri: "http://stream/2", state: "PLAYING" });
+      videoRef.current.setFullScreen.mockClear();
+      await fail();
+      await render({ uri: "http://stream/2", state: "ERROR" });
+
+      expect(videoRef.current.setFullScreen.mock.calls).toEqual([[false]]);
+      expect(stageOnScreen()).toBe(false);
+    });
+
+    it("presents the player again after a reopen that failed for good took it down", async () => {
+      await playPresented();
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: null, state: "ERROR" });
+      expect(renderer.root.findAllByType(Video)).toHaveLength(0);
+      videoRef.current.setFullScreen.mockClear();
+
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      expect(videoRef.current.setFullScreen.mock.calls).toEqual([[true]]);
+    });
+
+    it("presents the player again when the channel failed before it ever played", async () => {
+      await playPresented({ played: false });
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      expect(renderer.root.findAllByType(Video)).toHaveLength(0);
+
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      expect(videoRef.current.setFullScreen.mock.calls).toEqual([[true]]);
+    });
+
+    it("ends the session at once when the route leaves a reopen that failed for good", async () => {
+      await playPresented();
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: null, state: "ERROR" });
+      await act(async () => {
+        bridge().releaseRoute({ videoId: "ch-1", sessionKey: "k1" });
+      });
+      expect(requestedVideoId()).toBeNull();
+    });
+
+    it.each([
+      ["while it reopens", { uri: null, state: "ERROR", retryable: true, loading: true }],
+      ["while a retry opens it again", { uri: null, state: "FETCHING_METADATA", loading: true }],
+    ])("leaves the loading screen uncovered %s", async (_when, opening) => {
+      await playPresented();
+      await fail();
+      await render(opening);
+
+      expect(stageOnScreen()).toBe(false);
+    });
+  });
+
   describe("an inline session in Live TV's pinned band", () => {
     const video = () => renderer.root.findByType(Video);
     const stage = () => renderer.root.findByType(DismissPan);

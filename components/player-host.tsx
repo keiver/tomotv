@@ -451,13 +451,26 @@ export function PlayerHost() {
     if (played) setLiveInterstitialUp(false);
     if (session === null || played || (liveFlipRestartedRef.current && failedForGood && !liveFlipFailed)) setLiveSwitching(false);
   }, [liveSwitching, session, state.type, failedForGood, liveFlipFailed]);
-  // A live session keeps its player on stage through every reload, retry and flip, so AVKit holds
-  // focus and the channel swipe. The channel on screen failing with no rung left parks it: its error shows.
+  // A live session keeps its player mounted through every reload, retry and flip, so AVKit holds its
+  // presentation, focus and the channel swipe. The channel on screen failing with no rung left parks it: its error shows.
   const liveHeld = session?.isLive === true && heldSource !== null && (!failedForGood || liveFlipFailed);
   // Same for a player a PiP window is showing, so an advance or a retry never unmounts it.
   const pipHeld = pinnedKey !== null && heldSource !== null && !failedForGood;
   const shownSource = streamSource ?? (liveHeld || pipHeld ? heldSource : null);
   const shownUri = shownSource?.uri ?? null;
+  // Under a presented player the stage is an opaque cover, so a hold never puts it over the route's loading screen.
+  const heldOnStage = liveHeld && (!PRESENTS_NATIVE_FULLSCREEN || session?.inline === true);
+  // A live player that unmounts takes its presentation down with it, and no event says so.
+  const livePlayerMounted = session?.isLive === true && shownUri !== null;
+  useEffect(() => {
+    if (!livePlayerMounted) return;
+    return () => {
+      presentationRef.current = "none";
+    };
+  }, [livePlayerMounted]);
+  useEffect(() => {
+    if (session?.isLive && failedForGood) requestDismissal();
+  }, [session?.isLive, failedForGood, requestDismissal]);
   const shownUriRef = useRef<string | null>(null);
   useEffect(() => {
     shownUriRef.current = shownUri;
@@ -501,7 +514,7 @@ export function PlayerHost() {
     return reason ? `${stageStatus(true)}\n${reason}` : stageStatus(true);
   }, [liveFlipFailed, liveSwitching, flipStage.stage, flipStage.phase]);
   const hostVisible =
-    session !== null && shownUri !== null && (!showLoadingOverlay || liveHeld) && !ended && (state.type !== "ERROR" || liveHeld) && (pip === "none" || (!Platform.isTV && pip === "active"));
+    session !== null && shownUri !== null && (!showLoadingOverlay || heldOnStage) && !ended && (state.type !== "ERROR" || heldOnStage) && (pip === "none" || (!Platform.isTV && pip === "active"));
   // For the Menu handler, which always arrives after the commit that set this.
   useEffect(() => {
     hostVisibleRef.current = hostVisible;
@@ -551,7 +564,7 @@ export function PlayerHost() {
   // full-screen state: every native control works and the stock ✕ is visible from the start
   // (no expand arrow). Presented on onLoad (the native setter no-ops before the AVPlayer
   // exists), skipped if a dismissal already started. onError/onEnd dismiss BEFORE their
-  // navigation unmounts <Video>, flagged so the dismissal event they trigger isn't read as a
+  // navigation unmounts <Video> (a live channel only once it fails for good), flagged so the dismissal event they trigger isn't read as a
   // user close; endSession above holds the same line for every other way out. Audio note: the
   // RN poster squircle renders behind the presentation, so presented audio shows AVKit's own
   // audio chrome instead.
@@ -615,14 +628,17 @@ export function PlayerHost() {
         attemptCallbacks.onLoad(data);
         // Never over a PiP window: this item was swapped inside the player the window shows.
         // An inline session stays in its frame until the viewer asks for full screen.
-        if (sessionRef.current && !sessionRef.current.inline && pipRef.current === "none") {
+        // A live channel reopens inside the player already up, where asking again reports no DidPresent.
+        const alreadyUp = sessionRef.current?.isLive === true && presentationRef.current === "up";
+        if (sessionRef.current && !sessionRef.current.inline && pipRef.current === "none" && !alreadyUp) {
           programmaticDismissRef.current = false;
           presentationRef.current = "pending";
           videoRef.current?.setFullScreen(true);
         }
       },
       onError: (error: OnVideoErrorData) => {
-        requestDismissal();
+        // A live drop may reopen: only a final failure closes its player.
+        if (!sessionRef.current?.isLive) requestDismissal();
         attemptCallbacks.onError(error);
       },
       onEnd: () => {
