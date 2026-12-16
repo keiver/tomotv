@@ -108,6 +108,47 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         XCTAssertTrue(body.contains("New words") && body.contains("More words") && body.contains("Last line"))
     }
 
+    func testAPlayerThatDropsAndRepeatsACaptionRequestIsAnsweredWithinOneSharedWait() throws {
+        let sub = RemuxSubtitle(index: 10000, name: "English", language: "en", vttUrl: "", localVtt: "",
+                                isDefault: true, isForced: false, isImage: false, isEngineText: true)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, subtitles: [sub], isLive: true))
+        defer { session.stop() }
+        session.textSubtitles[10000] = TextSubtitleDecoder(liveStreamIndex: 10000)
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        video.completed.formUnion([0, 1])
+        session.liveSegmentStarts = [0: 0, 1: 0.0333, 2: 5]
+        session.liveDurations = [0: 0.0333, 1: 4.9667]
+        let server = LocalHTTPServer { session.route(String($0.drop { $0 == "/" })) }
+        let base = "http://127.0.0.1:\(try server.start())"
+        defer { server.stop() }
+
+        func request(_ name: String, droppedAfter seconds: TimeInterval) throws -> Data? {
+            var request = URLRequest(url: try XCTUnwrap(URL(string: "\(base)/\(name)")))
+            request.timeoutInterval = seconds
+            let answered = expectation(description: name)
+            var body: Data?
+            URLSession.shared.dataTask(with: request) { data, response, _ in
+                if (response as? HTTPURLResponse)?.statusCode == 200 { body = data }
+                answered.fulfill()
+            }.resume()
+            wait(for: [answered], timeout: seconds + 5)
+            return body
+        }
+
+        XCTAssertNil(try request("sub10000-0.vtt", droppedAfter: 1.25))
+        XCTAssertEqual(try request("sub10000-0.vtt", droppedAfter: 1.25), Data(session.emptySubtitleBody().utf8))
+
+        session.liveSubtitleOutages.removeAll()
+        let asked = DispatchTime.now()
+        guard case .pendingLiveSubtitle(let deadline, _) = session.route("sub10000-1.vtt") else {
+            return XCTFail("another segment spent this one's wait")
+        }
+        XCTAssertEqual(Double(deadline.uptimeNanoseconds) / 1e9, Double(asked.uptimeNanoseconds) / 1e9 + 2, accuracy: 0.1)
+        session.pruneSegments(outside: 1...30)
+        XCTAssertEqual(Array(session.liveSubtitleFirstAsked.keys), [1])
+    }
+
     func testPendingVideoCutWaitsForAllOfItsSubtitleFilesAndKeepsItsDeadline() throws {
         let sub = RemuxSubtitle(index: 10000, name: "English", language: "en", vttUrl: "", localVtt: "",
                                 isDefault: true, isForced: false, isImage: false, isEngineText: true)
@@ -134,7 +175,7 @@ final class LiveSubtitleRecoveryTests: XCTestCase {
         session.recordLiveSubtitleCoverageLocked(10000, date: date.addingTimeInterval(2), duration: 2)
         let body = String(decoding: try XCTUnwrap(read(false)), as: UTF8.self)
         XCTAssertTrue(body.contains("First") && body.contains("Second"))
-        XCTAssertEqual(Double(deadline.uptimeNanoseconds - start.uptimeNanoseconds) / 1e9, 3, accuracy: 0.1)
+        XCTAssertEqual(Double(deadline.uptimeNanoseconds - start.uptimeNanoseconds) / 1e9, 2, accuracy: 0.1)
 
         guard case .pendingLiveSubtitle(_, let missing) = session.route("sub10000-1.vtt") else {
             return XCTFail("the next window has no known coverage")

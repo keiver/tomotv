@@ -386,6 +386,8 @@ final class RemuxSession {
     /// Do not charge the wait again for every segment during a continuous outage.
     var liveSubtitleLastRead: [Int32: DispatchTime] = [:]
     var liveSubtitleOutages = Set<Int32>()
+    /// Segment -> track -> when its captions were first asked for and not ready.
+    var liveSubtitleFirstAsked: [Int: [Int32: DispatchTime]] = [:]
     /// Segment index -> generation that opened there. Every entry after segment 0 is a splice.
     var liveGenerationStarts: [Int: Int] = [0: 0]
     /// Splices whose bookkeeping the prune dropped; DISCONTINUITY-SEQUENCE counts them still.

@@ -1265,8 +1265,19 @@ extension RemuxSession {
         return out
     }
 
-    /// Bound the original request. Returning 503 makes AVPlayer add seconds of retry backoff.
-    static let liveCaptionRetrySeconds: TimeInterval = 3
+    /// The longest one segment's captions are waited for, over every request for it.
+    static let liveCaptionRetrySeconds: TimeInterval = 2
+
+    /// A request the player drops and repeats keeps the first one's start, so the wait always ends.
+    func liveCaptionWaitStart(streamIndex: Int, segment: Int) -> DispatchTime {
+        stateLock.lock()
+        defer { stateLock.unlock() }
+        let index = Int32(streamIndex)
+        if let started = liveSubtitleFirstAsked[segment]?[index] { return started }
+        let started = DispatchTime.now()
+        liveSubtitleFirstAsked[segment, default: [:]][index] = started
+        return started
+    }
 
     func liveSubtitleBody(streamIndex: Int, segment: Int, expiredRequestStart: DispatchTime? = nil) -> String? {
         let index = Int32(streamIndex)

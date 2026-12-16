@@ -86,7 +86,7 @@ extension RemuxSession {
                 if let body = liveSubtitleBody(streamIndex: index, segment: segment) {
                     return .data(Data(body.utf8), contentType: "text/vtt")
                 }
-                let started = DispatchTime.now()
+                let started = liveCaptionWaitStart(streamIndex: index, segment: segment)
                 return .pendingLiveSubtitle(deadline: started + Self.liveCaptionRetrySeconds) { [weak self] expired in
                     guard let self, !self.isCancelled, !self.hasFailed else { return nil }
                     return self.liveSubtitleBody(streamIndex: index, segment: segment, expiredRequestStart: expired ? started : nil).map { Data($0.utf8) }

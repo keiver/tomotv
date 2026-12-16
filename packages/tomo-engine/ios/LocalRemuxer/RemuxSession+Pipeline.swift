@@ -4152,6 +4152,7 @@ extension RemuxSession {
                 liveSubtitleDates.removeValue(forKey: n)
             }
             for n in liveSegmentStarts.keys where n < first { liveSegmentStarts.removeValue(forKey: n) }
+            for n in liveSubtitleFirstAsked.keys where n < first { liveSubtitleFirstAsked.removeValue(forKey: n) }
             for rendition in renditions where !rendition.liveParts.isEmpty {
                 rendition.liveParts = rendition.liveParts.filter { $0.key >= first }
             }

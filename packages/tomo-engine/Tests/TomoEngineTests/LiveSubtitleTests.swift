@@ -126,7 +126,8 @@ final class LiveSubtitleTests: XCTestCase {
             loopback.requestObserver = { request in
                 if request.path.hasSuffix(".vtt") {
                     XCTAssertEqual(request.status, 200)
-                    if request.doneMs >= 2900 && request.doneMs < 4000 { pending.signal() }
+                    let waitMs = RemuxSession.liveCaptionRetrySeconds * 1000
+                    if Double(request.doneMs) >= waitMs - 100 && Double(request.doneMs) < waitMs + 1000 { pending.signal() }
                 }
             }
         }
