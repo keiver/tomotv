@@ -12,6 +12,8 @@ All notable changes to Tomo TV are documented here.
 - Multiview opens on four equal spots. A saved layout is kept
 - Live TV: channel cards on the wall and the Live TV screen mark their picture NOW while it is under a minute old and EARLIER after, the marks of Multiview's strip cards. The LIVE badge that faded out after 15 seconds is gone
 - Opening a video or a channel goes straight to the player, with no loading overlay over the screen before it. Audio and folder plays that wait on the server keep it
+- Settings rows that turn something on or off carry a switch, and on Apple TV a circle that fills with a check when on. The check mark now only marks a picked choice
+- Who's Watching is one scrolling row with Add Account first. On Apple TV focus starts on the first saved account. The QR code is gone from the screen
 
 ### Added
 
@@ -19,6 +21,8 @@ All notable changes to Tomo TV are documented here.
 - Live TV: UDP, RTP, RTSP, RTMP and MMS channel sources are read by the engine directly
 - Live TV: a channel that falls behind after a stable start reopens once on a deeper buffer. Never on a one-connection provider or a hardware tuner (`@keiver/tomo-live@1.6.1`)
 - Multiview: spots use every connection the provider's limit allows. The focused spot shows a title pill with the channel, program and time left, an opening spot shows its logo and a spinner, and a strip card marks its picture NOW or EARLIER. Card pictures are not refreshed while Multiview is open
+- Multiview on Apple TV: the screen that changes a spot's channel has the channel wall's search
+- Recording on a one-connection provider: when another recording is using the connection, starting a new one names it and asks before stopping it
 - Info panel: every circle shows what its press does under it, on every platform
 
 - A picture from the library or Photos as the background, with an optional blur
@@ -60,9 +64,15 @@ All notable changes to Tomo TV are documented here.
 - A card's corner notch casts its shadow from its filled body on every platform, so the shadow is no longer traced from the notch's pixels. Buttons and Live TV glows are box shadows, and the multiview tile drops a glow its clipping never drew
 - A channel card's corner badge is a broadcast mark and the channel number, where it read CHANNEL
 - Live TV: a segment still arriving on a slow link is no longer cancelled at 5 seconds: it has 20, and 10 without a byte (`@keiver/tomo-engine@1.8.2`)
+- Live TV: a channel whose address only the server can reach, such as a playlist on the server's own machine watched from outside its network, plays through Jellyfin's shared stream and counts toward the provider's connection limit
+- Live TV captions: lines no longer go missing where a segment or an ad break begins, or after the stream is reopened, and a slow caption file no longer holds up the channel (`@keiver/tomo-engine@1.8.2`)
+- Live TV image and teletext subtitles: a page sent before the first picture, or around a break in the channel, is kept, and an old page's timeout no longer erases a newer one (`@keiver/tomo-engine@1.8.2`)
+- Recordings: a recording that is slow to start is no longer cancelled and made again, and a stopped one that Jellyfin queues again is cancelled. The recordings list refreshes after a stop and leaves out empty files
 - A subtitle track picked mid-play has its cues after a seek back (`@keiver/tomo-engine@1.8.2`)
 - A remembered audio language no longer replaces the file's opening track when that track carries no language (`@keiver/tomo-engine@1.8.2`)
 - Apple TV: Menu is ignored from the player's close until the screen beneath has appeared
+- Apple TV: back on Home from the player, the card just played stays in the Continue row with the focus when the server's list leaves it out at first
+- Apple TV: Down from the buttons at the right of a library's or the channel wall's bar reaches the last card when there is only one row, and Show All when the channel group is empty
 - Live TV guide: channel cards drop the lit edge and take the program grid's left line
 - A downloaded file never plays through the server and keeps its subtitle choice
 - A downloaded HEVC file tagged `hev1` shows its picture
