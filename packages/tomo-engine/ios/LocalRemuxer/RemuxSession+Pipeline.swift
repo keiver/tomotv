@@ -402,6 +402,16 @@ extension RemuxSession {
 
     /// How far apart the renditions' segments may start and still end one hole.
     static let liveHoleSlackUs: Int64 = 500_000
+    /// A timing step of this much or more is lost media, not a pause between packets.
+    static let liveHoleUs: Int64 = 1_000_000
+    /// How long after an audio stream's last packet the keyframes still read ahead for it.
+    static let liveAudioLookUs: Int64 = 30_000_000
+
+    /// Whether a video keyframe reads ahead for an audio stream that ended at `endUs`: it can hold the end of a hole, and the stream has not been gone for long.
+    static func looksAheadForAudio(endedAtUs endUs: Int64, keyframeUs: Int64) -> Bool {
+        let gone = keyframeUs - endUs
+        return gone >= liveHoleUs - liveHoleSlackUs && gone < liveAudioLookUs
+    }
 
     /// The live timing step that splices: past the longest segment cut, never under one segment.
     static func liveGapLimitUs(longestCut: Double, segmentSeconds: Double) -> Int64 {
@@ -410,7 +420,7 @@ extension RemuxSession {
 
     /// The longest live cut after one more: a cut that carried a timing step of a second or more is a hole, not counted.
     static func longestLiveCut(_ longest: Double, cut: Double, largestStepUs: Int64) -> Double {
-        largestStepUs < 1_000_000 ? max(longest, cut) : longest
+        largestStepUs < liveHoleUs ? max(longest, cut) : longest
     }
 
     func fail(_ message: String) {
@@ -2448,6 +2458,9 @@ extension RemuxSession {
         var liveFeedRolledThroughUs: Int64 = 0
         // The same for the feed's holes. One ends on a keyframe, give or take the renditions' segment starts.
         var liveHolesRolledThroughUs: Int64 = 0
+        // Where each audio stream written in this generation ends, source microseconds, and whether one was written across a hole.
+        var liveAudioEndsUs: [Int32: Int64] = [:]
+        var liveAudioHole = false
         // A generation rolled at a feed discontinuity opens on other content: its setup is read off the keyframe that opens it.
         var adoptsSetupAtOpen = false
         let hlsFeed = liveFeed()
@@ -2897,6 +2910,49 @@ extension RemuxSession {
             return true
         }
 
+        /// The packet `position` places ahead of the read loop, read and queued when it is not yet; nil when the read fails.
+        func packetAhead(_ position: Int) -> UnsafeMutablePointer<AVPacket>? {
+            if position < queuedPackets.count { return queuedPackets[position] }
+            guard let fresh = av_packet_alloc() else { return nil }
+            let readStarted = Date()
+            if !keepsQuietLiveRead() { liveReadDeadline = readStarted.addingTimeInterval(max(12, 2 * longestLiveRead)) }
+            let read = av_read_frame(input, fresh)
+            liveReadDeadline = nil
+            let readTook = Date().timeIntervalSince(readStarted)
+            readSecondsInSegment += readTook
+            stateLock.lock()
+            pulledReadSeconds += readTook
+            stateLock.unlock()
+            guard read >= 0, !liveReadStalled else {
+                var freeing: UnsafeMutablePointer<AVPacket>? = fresh
+                av_packet_free(&freeing)
+                return nil
+            }
+            queuedPackets.append(fresh)
+            return fresh
+        }
+
+        /// Whether an audio stream lost media and is back by this video keyframe, where a splice re-anchors it.
+        /// The packets ahead are read for where the stream resumes: the keyframe can come before its first one.
+        func audioResumesAfterHole(by keyframeUs: Int64) -> Bool {
+            let resumeLimitUs = keyframeUs + Self.liveHoleSlackUs
+            for (index, endUs) in liveAudioEndsUs where Self.looksAheadForAudio(endedAtUs: endUs, keyframeUs: keyframeUs) {
+                var position = 0
+                while position < 384, let ahead = packetAhead(position), let stream = input.pointee.streams[Int(ahead.pointee.stream_index)] {
+                    position += 1
+                    let stamp = ahead.pointee.dts != SWIFT_AV_NOPTS_VALUE ? ahead.pointee.dts : ahead.pointee.pts
+                    guard stamp != SWIFT_AV_NOPTS_VALUE else { continue }
+                    let stampUs = av_rescale_q(stamp, stream.pointee.time_base, microTb)
+                    if stampUs > resumeLimitUs { break }
+                    if ahead.pointee.stream_index == index {
+                        if stampUs - endUs >= Self.liveHoleUs { return true }
+                        break
+                    }
+                }
+            }
+            return false
+        }
+
         /// Reads up to a second on from a generation's opening packet, queueing it: true when a copied ADTS stream's frames name another setup, read off them.
         func adoptAdtsSetups(opening: UnsafeMutablePointer<AVPacket>) -> Bool {
             let copied = bareAdtsStreams().filter { adtsConfigs[$0] != nil && adtsHeaderSetups[$0] != nil }
@@ -2906,25 +2962,10 @@ extension RemuxSession {
             var readEnded = false
             func packet(at position: Int) -> UnsafeMutablePointer<AVPacket>? {
                 if position < 0 { return opening }
-                if position < queuedPackets.count { return queuedPackets[position] }
-                guard !readEnded, let fresh = av_packet_alloc() else { return nil }
-                let readStarted = Date()
-                if !keepsQuietLiveRead() { liveReadDeadline = readStarted.addingTimeInterval(max(12, 2 * longestLiveRead)) }
-                let read = av_read_frame(input, fresh)
-                liveReadDeadline = nil
-                let readTook = Date().timeIntervalSince(readStarted)
-                readSecondsInSegment += readTook
-                stateLock.lock()
-                pulledReadSeconds += readTook
-                stateLock.unlock()
-                guard read >= 0, !liveReadStalled else {
-                    var freeing: UnsafeMutablePointer<AVPacket>? = fresh
-                    av_packet_free(&freeing)
-                    readEnded = true
-                    return nil
-                }
-                queuedPackets.append(fresh)
-                return fresh
+                guard position < queuedPackets.count || !readEnded else { return nil }
+                let ahead = packetAhead(position)
+                if ahead == nil { readEnded = true }
+                return ahead
             }
             var frames: [Int32: Int] = [:]
             var run: [Int32: (setup: UInt16, from: Int)] = [:]
@@ -2973,6 +3014,8 @@ extension RemuxSession {
             liveResumeUs = lastOutputEndUs
             lastTimingPtsUs = nil
             lastKeyframeUs = nil
+            liveAudioEndsUs = [:]
+            liveAudioHole = false
             awaitingKeyframe = true
             partialOpenSegment = -1
             segmentsInGeneration = 0
@@ -3535,7 +3578,8 @@ extension RemuxSession {
             // generation 0 established and never moves, so the opening packet
             // keeps its true source time instead of being relabelled onto the
             // requested segment's boundary.
-            // Live splice: the timing stream's PTS stepping back or past the gap limit rolls a generation on this packet.
+            // Live splice: the timing stream's PTS stepping back or past the gap limit, or a keyframe by which lost
+            // audio is back, rolls a generation on this packet.
             if config.isLive && isTimingStream && !awaitingKeyframe, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE {
                 let ptsUs = av_rescale_q(pkt.pointee.pts, inStream.pointee.time_base, microTb)
                 let restamping = hlsFeed?.isRestamping() ?? false
@@ -3548,14 +3592,17 @@ extension RemuxSession {
                 if let last = lastTimingPtsUs {
                     let delta = ptsUs - last
                     let gapLimit = Self.liveGapLimitUs(longestCut: longestLiveCut, segmentSeconds: config.liveSegmentSeconds)
-                    let shouldRoll = restamping ? (feedCrossing != nil || holeCrossing != nil) : (delta < -1_000_000 || delta > gapLimit)
-                    if shouldRoll {
+                    let stepped = !restamping && (delta < -1_000_000 || delta > gapLimit)
+                    let audioHole = !stepped && isKey && !restamping && (liveAudioHole || audioResumesAfterHole(by: ptsUs))
+                    if feedCrossing != nil || holeCrossing != nil || stepped || audioHole {
                         if let feedCrossing {
                             NSLog("[LocalRemuxer] Live discontinuity: rolling generation at %.3fs (segment %d)", Double(feedCrossing) / 1e6, currentSegment)
                             liveFeedRolledThroughUs = feedCrossing
                             adoptsSetupAtOpen = true
                         } else if let holeCrossing {
                             NSLog("[LocalRemuxer] Live hole: rolling generation at %.3fs (segment %d)", Double(holeCrossing) / 1e6, currentSegment)
+                        } else if audioHole {
+                            NSLog("[LocalRemuxer] Live hole: the audio lost media, rolling generation at %.3fs (segment %d)", Double(ptsUs) / 1e6, currentSegment)
                         } else {
                             NSLog("[LocalRemuxer] Live splice: timing PTS stepped %.3fs at segment %d", Double(delta) / 1e6, currentSegment)
                         }
@@ -3898,6 +3945,12 @@ extension RemuxSession {
             // that keyframe is presented.
             if pkt.pointee.dts != SWIFT_AV_NOPTS_VALUE,
                pkt.pointee.dts < (isVideo ? 0 : av_rescale_q(openingLeadUs, microTb, inStream.pointee.time_base)) { continue }
+
+            if config.isLive, hasVideo, !isVideo, pkt.pointee.pts != SWIFT_AV_NOPTS_VALUE {
+                let startUs = av_rescale_q(pkt.pointee.pts, inStream.pointee.time_base, microTb) + timelineAnchorUs
+                if let endUs = liveAudioEndsUs[pkt.pointee.stream_index], startUs - endUs >= Self.liveHoleUs { liveAudioHole = true }
+                liveAudioEndsUs[pkt.pointee.stream_index] = startUs + av_rescale_q(max(0, pkt.pointee.duration), inStream.pointee.time_base, microTb)
+            }
 
             // Segment boundary: close the fragment on the first video packet
             // at or past the next segment's start time.

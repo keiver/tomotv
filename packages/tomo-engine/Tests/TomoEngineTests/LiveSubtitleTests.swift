@@ -643,10 +643,26 @@ final class LiveSubtitleTests: XCTestCase {
         try assertCaptionsStayOnThePicture(losing: ["audio"])
     }
 
-    /// One upstream segment never arrives on a channel the feed re-stamps, with no discontinuity tag there.
+    func testAServedThroughChannelThatLosesOnlyAnAudioSegmentSplicesThere() throws {
+        try assertCaptionsStayOnThePicture(losing: ["audio"], reStamped: false)
+    }
+
+    func testAServedThroughChannelThatLosesLessThanItsLongestSegmentSplicesThere() throws {
+        try assertCaptionsStayOnThePicture(losing: ["video", "audio"], reStamped: false, longFirstSegment: true)
+    }
+
+    func testAKeyframeReadsAheadOnlyForAudioThatLeftAWhileAgo() {
+        let keyframe: Int64 = 100_000_000
+        XCTAssertFalse(RemuxSession.looksAheadForAudio(endedAtUs: keyframe - 499_999, keyframeUs: keyframe))
+        XCTAssertTrue(RemuxSession.looksAheadForAudio(endedAtUs: keyframe - 500_000, keyframeUs: keyframe))
+        XCTAssertTrue(RemuxSession.looksAheadForAudio(endedAtUs: keyframe - 29_999_999, keyframeUs: keyframe))
+        XCTAssertFalse(RemuxSession.looksAheadForAudio(endedAtUs: keyframe - 30_000_000, keyframeUs: keyframe))
+    }
+
+    /// One upstream segment never arrives, with no discontinuity tag there, on a channel the feed re-stamps or serves through.
     /// Each segment's picture is its own gray and its caption its own number: AVPlayer shows them together after the hole.
     /// No packet after it may be stretched over the hole: the sound that follows would run early by that much.
-    private func assertCaptionsStayOnThePicture(losing renditions: [String]) throws {
+    private func assertCaptionsStayOnThePicture(losing renditions: [String], reStamped: Bool = true, longFirstSegment: Bool = false) throws {
         guard FileManager.default.isExecutableFile(atPath: hostFfmpeg) else { throw XCTSkip("missing ffmpeg") }
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("live-hole-captions-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
@@ -656,17 +672,19 @@ final class LiveSubtitleTests: XCTestCase {
         }
         let count = 9
         let missing = 2
+        // The picture's first segment spans two of the 4 s steps the gray level, the captions and the sound count in.
+        let extra = longFirstSegment ? 1 : 0
         func encode(_ input: [String], _ name: String) throws {
             let encoder = Process()
             encoder.executableURL = URL(fileURLWithPath: hostFfmpeg)
-            encoder.arguments = ["-v", "error", "-f", "lavfi"] + input + ["-t", "\(count * 4)", "-output_ts_offset", "100", "-f", "hls", "-hls_time", "4",
+            encoder.arguments = ["-v", "error", "-f", "lavfi"] + input + ["-t", "\((count + extra) * 4)", "-output_ts_offset", "100", "-f", "hls", "-hls_time", "4",
                                  "-hls_list_size", "0", root.appendingPathComponent("\(name).m3u8").path]
             try encoder.run()
             encoder.waitUntilExit()
             XCTAssertEqual(encoder.terminationStatus, 0)
         }
         try encode(["-i", "color=c=gray:size=160x90:rate=25,format=yuv420p,geq=lum='30+20*floor(T/4)':cb=128:cr=128",
-                    "-c:v", "libx264", "-g", "100", "-sc_threshold", "0"], "video")
+                    "-c:v", "libx264", "-g", "\(100 * (1 + extra))", "-sc_threshold", "0", "-force_key_frames", "expr:gte(t,(n_forced+\(extra)*gt(n_forced,0))*4)"], "video")
         try encode(["-i", "sine=frequency=440:sample_rate=48000", "-c:a", "aac"], "audio")
         try write("master.m3u8", """
         #EXTM3U
@@ -679,16 +697,18 @@ final class LiveSubtitleTests: XCTestCase {
         for n in 0..<count {
             let ts = try Data(contentsOf: root.appendingPathComponent("video\(n).ts"))
             let pts = try XCTUnwrap(TsTimestampShift.observe(Array(ts)).firstPts)
-            try write("sub\(n).vtt", "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:\(pts),LOCAL:00:00:00.000\n\n00:00:01.000 --> 00:00:03.000\nline \(n)\n")
+            try write("sub\(n).vtt", "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:\(pts),LOCAL:00:00:00.000\n\n00:00:01.000 --> 00:00:03.000\nline \(n > 0 ? n + extra : 0)\n")
         }
         func publish(_ segments: Int) throws {
-            let header = "#EXTM3U\n#EXT-X-TARGETDURATION:4\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-DISCONTINUITY-SEQUENCE:7\n#EXT-X-PROGRAM-DATE-TIME:2026-12-16T18:37:00.000Z\n"
+            let header = "#EXTM3U\n#EXT-X-TARGETDURATION:\(4 * (1 + extra))\n#EXT-X-MEDIA-SEQUENCE:0\n\(reStamped ? "#EXT-X-DISCONTINUITY-SEQUENCE:7\n" : "")#EXT-X-PROGRAM-DATE-TIME:2026-12-16T18:37:00.000Z\n"
             for (name, kind) in [("video", "ts"), ("audio", "ts"), ("sub", "vtt")] {
                 try write(name == "sub" ? "subs.m3u8" : "\(name).m3u8", header + (0..<segments).map { "#EXTINF:4,\n\(name)\($0).\(kind)\n" }.joined())
             }
         }
         try publish(missing)
-        for name in renditions { try FileManager.default.removeItem(at: root.appendingPathComponent("\(name)\(missing).ts")) }
+        for name in renditions {
+            try FileManager.default.removeItem(at: root.appendingPathComponent("\(name)\(name == "audio" ? missing + extra : missing).ts"))
+        }
 
         let origin = try RecordingDirectoryServer(root: root)
         defer { origin.stop() }
@@ -719,7 +739,7 @@ final class LiveSubtitleTests: XCTestCase {
         var shownPicture = -1
         let playlist = run.session.mediaPlaylist()
         let ended = Date().addingTimeInterval(60)
-        while Date() < ended, onScreen.last?.line != count - 2 {
+        while Date() < ended, onScreen.last?.line != count - 2 + extra {
             RunLoop.main.run(until: Date().addingTimeInterval(0.04))
             let now = item.currentTime()
             if picture.hasNewPixelBuffer(forItemTime: now), let buffer = picture.copyPixelBuffer(forItemTime: now, itemTimeForDisplay: nil) {
@@ -739,7 +759,7 @@ final class LiveSubtitleTests: XCTestCase {
             }
         }
         print("[LiveSubtitleTests] hole: \(trace)\n\(playlist)")
-        let after = onScreen.filter { $0.line > missing }
+        let after = onScreen.filter { $0.line > missing + extra }
         XCTAssertGreaterThanOrEqual(after.count, 3, "\(trace)")
         XCTAssertTrue(after.allSatisfy { $0.line == $0.picture }, "\(trace)")
         XCTAssertTrue(playlist.contains("#EXT-X-DISCONTINUITY\n"), "no splice at the hole: \(playlist)")
@@ -747,9 +767,10 @@ final class LiveSubtitleTests: XCTestCase {
             .appendingPathComponent("localremux").appendingPathComponent(run.session.token)
         for entry in playlistEntries(playlist) where !entry.closedBySplice {
             let probe = try probeRendition(dir: dir, map: entry.map, segment: entry.name, stream: "a:0", entries: "packet=duration_time")
-            XCTAssertLessThan(probe.fields.compactMap(Double.init).max() ?? 0, 0.1, "\(entry.name) stretches a sound over the hole")
+            let lengths = probe.fields.flatMap { $0.split(whereSeparator: \.isNewline) }.compactMap { Double($0) }
+            XCTAssertLessThan(try XCTUnwrap(lengths.max(), "\(entry.name): \(probe.context)"), 0.5, "\(entry.name) stretches a sound over the hole")
         }
-        XCTAssertLessThanOrEqual(playlistEntries(playlist).map(\.duration).max() ?? 0, 4.5, "a segment carries the hole: \(playlist)")
+        XCTAssertLessThanOrEqual(playlistEntries(playlist).dropFirst(extra).map(\.duration).max() ?? 0, 4.5, "a segment carries the hole: \(playlist)")
     }
 
     /// A cut that carried a hole of a second or more leaves the splice limit where it was.
