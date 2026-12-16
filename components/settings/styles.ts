@@ -390,6 +390,7 @@ export const settingsStyles = StyleSheet.create({
     borderBottomWidth: 0,
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
+    paddingBottom: Platform.isTV ? ROW_PADDING_V : ROW_PADDING_V + 4,
   },
   // The floor pins a row's height to the label line rather than to whatever the
   // row happens to contain, so AddServerRow can swap its label for a text input
