@@ -70,10 +70,10 @@ such measurements on the same app build keep that file on the server for 30
 minutes.
 
 When the server may be asked at all is a setting, Settings > Server
-transcoding: **When needed** (the default) for files the device cannot play and
-smaller streams on a slow connection, **Only for unsupported files**, where a
-slow connection waits on the original, or **Off**. The account's own transcoding
-permission on the server overrides all three.
+transcoding: **When needed** for files the device cannot play and smaller
+streams on a slow connection, **Only for unsupported files** (the default),
+where a slow connection waits on the original, or **Off**. The account's own
+transcoding permission on the server overrides all three.
 
 - **Dolby Vision.** Profile 7 is rewritten to single-layer 8.1 during the copy.
   Every other profile is copied as it is.

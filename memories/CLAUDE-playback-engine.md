@@ -410,11 +410,11 @@ permission (`SupportsTranscoding`, which Jellyfin writes from
 for an audio item) caps every level; `services/jellyfin/transcodePermissions.ts`
 reads the same policy off `/Users/Me` so the setting page can say so out loud.
 
-| Level                  | Rungs for the link | Files the device cannot play | Live server rung                      | Convert and Download | Uncarriable audio supplier |
-| ---------------------- | ------------------ | ---------------------------- | ------------------------------------- | -------------------- | -------------------------- |
-| `linkOrFile` (default) | yes                | yes                          | yes                                   | yes                  | yes                        |
-| `fileOnly`             | no                 | yes                          | yes                                   | yes                  | yes                        |
-| `never`                | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
+| Level                | Rungs for the link | Files the device cannot play | Live server rung                      | Convert and Download | Uncarriable audio supplier |
+| -------------------- | ------------------ | ---------------------------- | ------------------------------------- | -------------------- | -------------------------- |
+| `linkOrFile`         | yes                | yes                          | yes                                   | yes                  | yes                        |
+| `fileOnly` (default) | no                 | yes                          | yes                                   | yes                  | yes                        |
+| `never`              | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
 
 `fileOnly` is `linkRungsAllowed` false: `offeredTierRungs` declares no rung
 unless the session is a server-video gateway, so the master is the copy alone,
