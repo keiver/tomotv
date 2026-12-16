@@ -24,6 +24,13 @@ describe("the string catalogues", () => {
     }
   });
 
+  /** French addresses the viewer as "tu", in the app as on the store. */
+  it("never addresses a French viewer as vous", () => {
+    const notVerbs = new Set(["assez", "chez"]);
+    const formal = Object.entries(fr).filter(([, value]) => (String(value).match(/[\p{L}]+/gu) ?? []).some((word) => /^(vous|votre|vos|.+ez)$/i.test(word) && !notVerbs.has(word.toLowerCase())));
+    expect(formal).toEqual([]);
+  });
+
   it("reads from the active language", () => {
     __setLocaleForTests("de");
     expect(t("filters.title")).toBe("Sortieren und Filtern");
