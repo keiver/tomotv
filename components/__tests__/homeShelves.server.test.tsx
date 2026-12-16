@@ -236,12 +236,11 @@ describe("the layout from the issue", () => {
     server.sections = slots("smalllibrarytiles", "resume", "favoritemovies", "latestmedia", "favoriteseries");
   });
 
-  it("draws every row in the server's order, with the favorites it did not place at the bottom", async () => {
+  it("draws every row in the server's order, and not the favorites it did not send", async () => {
     await openHome();
-    expect(titles()).toEqual(["Libraries", "Continue", "Favorite Movies", ...NEW_IN_LIBRARIES, "Favorite Shows", "Favorite Channels"]);
+    expect(titles()).toEqual(["Libraries", "Continue", "Favorite Movies", ...NEW_IN_LIBRARIES, "Favorite Shows"]);
     expect(cards("Favorite Movies")).toEqual(["f-movie"]);
     expect(cards("Favorite Shows")).toEqual(["f-series"]);
-    expect(cards("Favorite Channels")).toEqual(["f-channel"]);
     expect(cards("New in 🔥 Trending movies")).toEqual(["new-trending-movies"]);
   });
 
@@ -249,7 +248,7 @@ describe("the layout from the issue", () => {
     await openHome();
     const asked = server.requests.length;
     act(() => updateUiPreferences({ homeNewInTitles: false }));
-    expect(titles()).toEqual(["Libraries", "Continue", "Favorite Movies", ...LIBRARY_NAMES, "Favorite Shows", "Favorite Channels"]);
+    expect(titles()).toEqual(["Libraries", "Continue", "Favorite Movies", ...LIBRARY_NAMES, "Favorite Shows"]);
     expect(server.requests).toHaveLength(asked);
   });
 
@@ -266,7 +265,13 @@ describe("the layout from the issue", () => {
 
     act(() => updateUiPreferences({ homeFavorites: "byType" }));
     await settle();
-    expect(titles()).toEqual(["Libraries", "Continue", "Favorite Movies", ...NEW_IN_LIBRARIES, "Favorite Shows", "Favorite Channels"]);
+    expect(titles()).toEqual(["Libraries", "Continue", "Favorite Movies", ...NEW_IN_LIBRARIES, "Favorite Shows"]);
+  });
+
+  it("asks for no favorites the server did not send", async () => {
+    await openHome();
+    const asked = server.requests.filter((url) => url.searchParams.get("Filters") === "IsFavorite").map((url) => url.searchParams.get("IncludeItemTypes"));
+    expect(asked).toEqual(["Movie", "Series"]);
   });
 
   it("asks for no favorites while they are hidden", async () => {
@@ -285,10 +290,10 @@ describe("the layout from the issue", () => {
 });
 
 describe("the markers", () => {
-  it.each(Object.entries(MARKED_TITLES))("%s draws %s at its slot and every other kind at the bottom", async (marker, title) => {
+  it.each(Object.entries(MARKED_TITLES))("%s draws %s at its slot and no other kind", async (marker, title) => {
     server.sections = slots("smalllibrarytiles", "resume", marker, "nextup");
     await openHome();
-    expect(titles()).toEqual(["Libraries", "Continue", title, "Next Up", ...FAVORITE_ROWS.filter((row) => row !== title)]);
+    expect(titles()).toEqual(["Libraries", "Continue", title, "Next Up"]);
   });
 
   it("draws every kind at favorites, or all but the ones placed on their own", async () => {
@@ -333,7 +338,7 @@ describe("the markers", () => {
   it("gives the launch focus to a marked row on top, and to the next row with cards when it is empty", async () => {
     server.sections = slots("favoritemovies", "smalllibrarytiles", "resume");
     await openHome();
-    expect(titles().slice(0, 3)).toEqual(["Favorite Movies", "Libraries", "Continue"]);
+    expect(titles()).toEqual(["Favorite Movies", "Libraries", "Continue"]);
     expect(focusClaims()).toEqual(["Favorite Movies"]);
     closeHome();
 
@@ -373,10 +378,10 @@ describe("a server that changes or fails", () => {
   it("drops a marked row when its last heart is removed, and the rows around it stay", async () => {
     server.sections = slots("smalllibrarytiles", "favoritemovies", "resume");
     await openHome();
-    expect(titles().slice(0, 3)).toEqual(["Libraries", "Favorite Movies", "Continue"]);
+    expect(titles()).toEqual(["Libraries", "Favorite Movies", "Continue"]);
     await act(async () => setVideoFavorite("f-movie", false));
     await settle();
-    expect(titles()).toEqual(["Libraries", "Continue", ...FAVORITE_ROWS.slice(1)]);
+    expect(titles()).toEqual(["Libraries", "Continue"]);
   });
 
   it("draws the default Home with favorites at the bottom when the sections cannot be read", async () => {
@@ -389,7 +394,7 @@ describe("a server that changes or fails", () => {
     server.sections = slots("smalllibrarytiles", "favoritemovies", "favoriteseries", "resume");
     server.fails = (url) => url.searchParams.get("IncludeItemTypes") === "Movie";
     await openHome();
-    expect(titles()).toEqual(["Libraries", "Favorite Shows", "Continue", ...FAVORITE_ROWS.slice(2)]);
+    expect(titles()).toEqual(["Libraries", "Favorite Shows", "Continue"]);
   });
 
   it("keeps the marked places and their cards on a later launch that cannot reach the server", async () => {
@@ -404,7 +409,7 @@ describe("a server that changes or fails", () => {
     server.fails = (url) => url.pathname !== "/UserViews";
     await openHome();
     expect(titles()).toEqual(before);
-    expect(before.slice(0, 7)).toEqual(["Libraries", "Favorite Shows", ...NEW_IN_LIBRARIES, "Favorite Movies"]);
+    expect(before).toEqual(["Libraries", "Favorite Shows", ...NEW_IN_LIBRARIES, "Favorite Movies"]);
     expect(cards("Favorite Shows")).toEqual(["f-series"]);
   });
 });

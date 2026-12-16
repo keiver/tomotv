@@ -110,8 +110,8 @@ This document provides a reference for the `services/jellyfinApi.ts` public surf
 | `favoritechannels`    | Favorite Channels                 |
 
 - The viewer's choice wins: Hidden draws none, and the Minimal Home reads no sections.
-- Grouped by type: a type with no marker is drawn at `favorites`, or at the bottom when that is missing too.
-- Single section: the one row is drawn at the first marker of any type, or at the bottom.
+- A server that sends any marker gets only the favorites it sent; `favorites` covers every type it did not send by name. With no marker, all favorites are drawn at the bottom.
+- Single section: the one row, with every type, is drawn at the first marker of any type.
 - `none` means no row: Home skips that slot and leaves no gap.
 - Stock Jellyfin saves only its own values, so the markers are for servers that implement its API.
 

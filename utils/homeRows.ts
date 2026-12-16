@@ -96,7 +96,7 @@ export function homeRows({ layout, favorites, sections, views, latestExcludes }:
   }
   // Tomo has no other way into a library.
   if (!drawn.has("smalllibrarytiles")) rows.unshift({ kind: "libraries" });
-  return [...rows, ...favoriteRows.filter((row) => !drawn.has(favoritesSection(row, sections)))];
+  return sections.some((section) => FAVORITE_SECTIONS.includes(section)) ? rows : [...rows, ...favoriteRows];
 }
 
 export function rowKey(row: HomeRow): string {
