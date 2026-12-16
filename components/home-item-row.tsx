@@ -1,4 +1,5 @@
 import { ItemShelf } from "@/components/item-shelf";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
 import type { StringKey } from "@/services/i18n/strings";
 import { fetchActiveRecordings, fetchChannels, fetchFavoriteItems, fetchLatestItems, fetchNextUpItems, fetchResumeItems } from "@/services/jellyfinApi";
@@ -21,8 +22,12 @@ const FAVORITE_TITLES: Record<FavoriteGroupId, StringKey> = {
   channels: "library.favoriteChannels",
 };
 
-export function homeRowTitle(row: ShelfRow): string {
-  if (row.kind === "latest") return row.viewId ? t("library.newIn").replace("{name}", row.viewName ?? "") : t("library.new");
+export function homeRowTitle(row: ShelfRow, newInTitles: boolean): string {
+  if (row.kind === "latest") {
+    if (!row.viewId) return t("library.new");
+    const name = row.viewName ?? "";
+    return newInTitles ? t("library.newIn").replace("{name}", name) : name;
+  }
   if (row.kind === "favorites") return t(row.group ? FAVORITE_TITLES[row.group] : "library.favorites");
   if (row.kind === "resumeAudio") return t("library.continueListening");
   if (row.kind === "resumeBook") return t("library.continueReading");
@@ -62,13 +67,14 @@ interface HomeItemRowProps {
 
 /** One self-loading home row drawn as a shelf. */
 export function HomeItemRow({ row, hidden, claimsFocus, onSettled, onItemFocus, initialItems, onLoaded, nearRow }: HomeItemRowProps) {
+  const { homeNewInTitles } = useUiPreferences();
   const viewId = row.kind === "latest" ? row.viewId : undefined;
   const group = row.kind === "favorites" ? row.group : undefined;
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const source = useMemo(() => homeRowSource(row), [row.kind, viewId, group]);
   return (
     <ItemShelf
-      title={homeRowTitle(row)}
+      title={homeRowTitle(row, homeNewInTitles)}
       fetch={source}
       refreshOnFavoriteChange={row.kind === "favorites"}
       showAiring={row.kind === "onNow"}

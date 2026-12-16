@@ -83,7 +83,9 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | ----------------------------------------------------------------------- | -------- | ------------ | --- | --------------------------------------------------------- |
 | Home: Libraries, Continue, Favorites and New                            | Yes      | Yes          | Yes |                                                           |
 | Home with the account's Jellyfin sections, in the account's order       | Yes      | Yes          | Yes | Appearance, Home Sections, Server defined                 |
+| "New in" before the library names on Home, or the name alone            | Yes      | Yes          | Yes | Appearance, Home Sections, Server defined                 |
 | Favorites on Home as one section, a section per type, or hidden         | Yes      | Yes          | Yes | Appearance, Favorites on Home                             |
+| A server places the favorites rows among its home sections              | Yes      | Yes          | Yes | Values in `memories/CLAUDE-api-reference.md`              |
 | Movies, shows, music videos, trailers and home videos                   | Yes      | Yes          | Yes |                                                           |
 | Collections and playlists                                               | Yes      | Yes          | Yes |                                                           |
 | Cards show progress, watched, favorite and episode numbers              | Yes      | Yes          | Yes |                                                           |

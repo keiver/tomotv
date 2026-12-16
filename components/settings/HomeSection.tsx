@@ -17,9 +17,9 @@ const FAVORITES_ROWS = {
   hidden: { icon: "eye-off-outline", title: "appearance.favoritesHidden", hint: "appearance.favoritesHiddenHint" },
 } as const;
 
-/** Home on the Appearance screen: which rows it draws, then how it draws favorites. */
+/** Home on the Appearance screen: which rows it draws, how it titles the libraries' rows, then how it draws favorites. */
 export function HomeSection() {
-  const { homeLayout, homeFavorites } = useUiPreferences();
+  const { homeLayout, homeNewInTitles, homeFavorites } = useUiPreferences();
 
   return (
     <>
@@ -37,9 +37,19 @@ export function HomeSection() {
             onPress={() => updateUiPreferences({ homeLayout: layout })}
             accessibilityState={{ selected: homeLayout === layout }}
             isFirst={index === 0}
-            isLast={index === HOME_LAYOUTS.length - 1}
+            isLast={homeLayout !== "jellyfin" && index === HOME_LAYOUTS.length - 1}
           />
         ))}
+        {homeLayout === "jellyfin" ? (
+          <ListRow
+            icon="pricetag-outline"
+            title={t("appearance.homeNewIn")}
+            subtitle={t("appearance.homeNewInHint")}
+            switchedOn={homeNewInTitles}
+            onPress={() => updateUiPreferences({ homeNewInTitles: !homeNewInTitles })}
+            isLast
+          />
+        ) : null}
       </View>
 
       <View style={settingsStyles.sectionHeader}>

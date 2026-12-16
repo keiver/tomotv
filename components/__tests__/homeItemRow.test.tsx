@@ -1,5 +1,9 @@
 /** Each home row's title and the request that fills it. */
-import { homeRowSource, homeRowTitle } from "@/components/home-item-row";
+import { HomeItemRow, homeRowSource, homeRowTitle } from "@/components/home-item-row";
+import { ItemShelf } from "@/components/item-shelf";
+import { DEFAULT_UI_PREFERENCES, updateUiPreferences } from "@/services/uiPreferences";
+import React from "react";
+import TestRenderer, { act } from "react-test-renderer";
 
 const mockApi = {
   fetchActiveRecordings: jest.fn(async () => []),
@@ -23,15 +27,31 @@ jest.mock("@/services/i18n", () => ({ t: (key: string) => (key === "library.newI
 beforeEach(() => jest.clearAllMocks());
 
 it("titles each row", () => {
-  expect(homeRowTitle({ kind: "latest" })).toBe("library.new");
-  expect(homeRowTitle({ kind: "latest", viewId: "v1", viewName: "Movies" })).toBe("New in Movies");
-  expect(homeRowTitle({ kind: "favorites" })).toBe("library.favorites");
-  expect(homeRowTitle({ kind: "favorites", group: "shows" })).toBe("library.favoriteShows");
-  expect(homeRowTitle({ kind: "resumeAudio" })).toBe("library.continueListening");
-  expect(homeRowTitle({ kind: "resumeBook" })).toBe("library.continueReading");
-  expect(homeRowTitle({ kind: "nextUp" })).toBe("library.nextUp");
-  expect(homeRowTitle({ kind: "onNow" })).toBe("library.onNow");
-  expect(homeRowTitle({ kind: "activeRecordings" })).toBe("library.activeRecordings");
+  expect(homeRowTitle({ kind: "latest" }, true)).toBe("library.new");
+  expect(homeRowTitle({ kind: "latest", viewId: "v1", viewName: "Movies" }, true)).toBe("New in Movies");
+  expect(homeRowTitle({ kind: "latest", viewId: "v1", viewName: "Movies" }, false)).toBe("Movies");
+  expect(homeRowTitle({ kind: "latest" }, false)).toBe("library.new");
+  expect(homeRowTitle({ kind: "favorites" }, true)).toBe("library.favorites");
+  expect(homeRowTitle({ kind: "favorites", group: "shows" }, true)).toBe("library.favoriteShows");
+  expect(homeRowTitle({ kind: "resumeAudio" }, true)).toBe("library.continueListening");
+  expect(homeRowTitle({ kind: "resumeBook" }, true)).toBe("library.continueReading");
+  expect(homeRowTitle({ kind: "nextUp" }, true)).toBe("library.nextUp");
+  expect(homeRowTitle({ kind: "onNow" }, true)).toBe("library.onNow");
+  expect(homeRowTitle({ kind: "activeRecordings" }, true)).toBe("library.activeRecordings");
+});
+
+it("retitles a library's row when the title switch is flipped", () => {
+  let tree!: TestRenderer.ReactTestRenderer;
+  act(() => {
+    tree = TestRenderer.create(<HomeItemRow row={{ kind: "latest", viewId: "v1", viewName: "Movies" }} hidden={false} claimsFocus={false} onSettled={jest.fn()} onItemFocus={jest.fn()} />);
+  });
+  const title = () => tree.root.findByType(ItemShelf).props.title;
+  expect(title()).toBe("New in Movies");
+  act(() => updateUiPreferences({ homeNewInTitles: false }));
+  expect(title()).toBe("Movies");
+  act(() => updateUiPreferences({ homeNewInTitles: DEFAULT_UI_PREFERENCES.homeNewInTitles }));
+  expect(title()).toBe("New in Movies");
+  act(() => tree.unmount());
 });
 
 it("fills the latest row from one library, or from every library", async () => {

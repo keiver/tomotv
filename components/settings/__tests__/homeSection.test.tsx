@@ -16,17 +16,18 @@ function render() {
 const rows = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAllByType(ListRow);
 const chosen = (tree: TestRenderer.ReactTestRenderer) =>
   rows(tree)
-    .filter((row) => row.props.accessibilityState.selected)
+    .filter((row) => row.props.accessibilityState?.selected)
     .map((row) => row.props.title);
 
 describe("HomeSection", () => {
-  afterEach(() => updateUiPreferences({ homeLayout: DEFAULT_UI_PREFERENCES.homeLayout, homeFavorites: DEFAULT_UI_PREFERENCES.homeFavorites }));
+  afterEach(() => updateUiPreferences({ homeLayout: DEFAULT_UI_PREFERENCES.homeLayout, homeNewInTitles: DEFAULT_UI_PREFERENCES.homeNewInTitles, homeFavorites: DEFAULT_UI_PREFERENCES.homeFavorites }));
 
-  it("lists the two layouts and the three favorites choices, Server defined and Grouped by type first and chosen at first", () => {
+  it("lists the two layouts, the title switch and the three favorites choices, Server defined and Grouped by type first and chosen at first", () => {
     const tree = render();
     expect(rows(tree).map((row) => row.props.title)).toEqual([
       t("appearance.homeJellyfin"),
       t("appearance.homeMinimal"),
+      t("appearance.homeNewIn"),
       t("appearance.favoritesByType"),
       t("appearance.favoritesTogether"),
       t("appearance.favoritesHidden"),
@@ -39,9 +40,19 @@ describe("HomeSection", () => {
     const tree = render();
     act(() => rows(tree)[1].props.onPress());
     act(() => rows(tree)[4].props.onPress());
+    expect(rows(tree)).toHaveLength(5);
     expect(getUiPreferences().homeLayout).toBe("tomo");
     expect(getUiPreferences().homeFavorites).toBe("hidden");
     expect(chosen(tree)).toEqual([t("appearance.homeMinimal"), t("appearance.favoritesHidden")]);
+    act(() => tree.unmount());
+  });
+
+  it("switches the library row titles, on at first", () => {
+    const tree = render();
+    expect(rows(tree)[2].props.switchedOn).toBe(true);
+    act(() => rows(tree)[2].props.onPress());
+    expect(getUiPreferences().homeNewInTitles).toBe(false);
+    expect(rows(tree)[2].props.switchedOn).toBe(false);
     act(() => tree.unmount());
   });
 });

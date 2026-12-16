@@ -51,6 +51,8 @@ export interface UiPreferences {
   photoFit: PhotoFit;
   /** Home's rows: Tomo's own, or the sections and order the account set in Jellyfin. */
   homeLayout: HomeLayout;
+  /** A library's row of new items is titled "New in" and the library's name; off, the name alone. */
+  homeNewInTitles: boolean;
   /** Favorites on Home: one row, a row per kind, or none. */
   homeFavorites: HomeFavorites;
 }
@@ -105,6 +107,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   cardBadges: { count: true, index: true, live: true },
   photoFit: "whole",
   homeLayout: "jellyfin",
+  homeNewInTitles: true,
   homeFavorites: "byType",
 };
 
@@ -193,6 +196,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
     cardBadges: parseCardBadges(source.cardBadges),
     photoFit: source.photoFit === "fill" || source.photoFit === "whole" ? source.photoFit : DEFAULT_UI_PREFERENCES.photoFit,
     homeLayout: HOME_LAYOUTS.includes(source.homeLayout as HomeLayout) ? (source.homeLayout as HomeLayout) : DEFAULT_UI_PREFERENCES.homeLayout,
+    homeNewInTitles: typeof source.homeNewInTitles === "boolean" ? source.homeNewInTitles : DEFAULT_UI_PREFERENCES.homeNewInTitles,
     homeFavorites: HOME_FAVORITES.includes(source.homeFavorites as HomeFavorites) ? (source.homeFavorites as HomeFavorites) : DEFAULT_UI_PREFERENCES.homeFavorites,
   };
 }

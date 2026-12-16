@@ -451,6 +451,8 @@
   "appearance.homeMinimalHint": "Только Медиатеки, Продолжить, Избранное и Новое",
   "appearance.homeJellyfin": "Заданы сервером",
   "appearance.homeJellyfinHint": "Разделы, как настроено в Jellyfin",
+  "appearance.homeNewIn": "Префикс для недавно добавленных",
+  "appearance.homeNewInHint": "Новое в Фильмы вместо Фильмы",
   "appearance.favoritesHeader": "ИЗБРАННОЕ НА ГЛАВНОЙ",
   "appearance.favoritesTogether": "Один раздел",
   "appearance.favoritesTogetherHint": "Всё избранное вместе",

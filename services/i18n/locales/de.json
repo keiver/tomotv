@@ -451,6 +451,8 @@
   "appearance.homeMinimalHint": "Nur Bibliotheken, Weiterschauen, Favoriten und Neu",
   "appearance.homeJellyfin": "Vom Server vorgegeben",
   "appearance.homeJellyfinHint": "Bereiche wie in Jellyfin eingestellt",
+  "appearance.homeNewIn": "Präfix für neu Hinzugefügtes",
+  "appearance.homeNewInHint": "Neu in Filme statt Filme",
   "appearance.favoritesHeader": "FAVORITEN AUF START",
   "appearance.favoritesTogether": "Ein einziger Bereich",
   "appearance.favoritesTogetherHint": "Alle Favoriten zusammen",

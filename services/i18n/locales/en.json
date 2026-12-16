@@ -451,6 +451,8 @@
   "appearance.homeMinimalHint": "Show only Libraries, Continue, Favorites and New",
   "appearance.homeJellyfin": "Server defined",
   "appearance.homeJellyfinHint": "Sections as configured on Jellyfin",
+  "appearance.homeNewIn": "Show recently added prefix",
+  "appearance.homeNewInHint": "New in Movies instead of Movies",
   "appearance.favoritesHeader": "FAVORITES ON HOME",
   "appearance.favoritesTogether": "Single section",
   "appearance.favoritesTogetherHint": "All favorites together",

@@ -26,6 +26,7 @@ describe("uiPreferences", () => {
       cardBadges: { count: true, index: true, live: true },
       photoFit: "whole",
       homeLayout: "jellyfin",
+      homeNewInTitles: true,
       homeFavorites: "byType",
     });
     expect(getUiPreferences().devicePosters).toBe(true);
@@ -37,6 +38,11 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ homeFavorites: "hidden" })).homeFavorites).toBe("hidden");
     expect(parseUiPreferences(JSON.stringify({ homeLayout: "web", homeFavorites: 3 }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(JSON.stringify({ devicePosters: false }))).toMatchObject({ homeLayout: "jellyfin", homeFavorites: "byType" });
+  });
+
+  it("reads back the library title switch, and falls back on it being on", () => {
+    expect(parseUiPreferences(JSON.stringify({ homeNewInTitles: false })).homeNewInTitles).toBe(false);
+    expect(parseUiPreferences(JSON.stringify({ homeNewInTitles: "off" })).homeNewInTitles).toBe(true);
   });
 
   it("reads a version 1 document's When needed as Only for unsupported files, and keeps every other level and every version 2 choice", () => {

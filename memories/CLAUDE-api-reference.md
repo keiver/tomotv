@@ -93,6 +93,28 @@ This document provides a reference for the `services/jellyfinApi.ts` public surf
 | `fetchVideoDetails(videoId)`                           | Get video metadata     | `Promise<VideoMetadata>`  |
 | `fetchUserViews()`                                     | Get root library views | `Promise<JellyfinItem[]>` |
 
+### Home sections a server can send
+
+`CustomPrefs.homesection0` to `homesection9` are the ten slots of Home, top to bottom. Besides Jellyfin's own values, Tomo reads these markers for its favorites rows (`FAVORITE_GROUPS` in `utils/homeRows.ts`). They are public: never rename one.
+
+| Value                 | Row                               |
+| --------------------- | --------------------------------- |
+| `favorites`           | Every type without its own marker |
+| `favoritemovies`      | Favorite Movies                   |
+| `favoriteseries`      | Favorite Shows                    |
+| `favoriteepisodes`    | Favorite Episodes                 |
+| `favoritevideos`      | Favorite Videos                   |
+| `favoritecollections` | Favorite Collections              |
+| `favoritealbums`      | Favorite Albums                   |
+| `favoritesongs`       | Favorite Songs                    |
+| `favoritechannels`    | Favorite Channels                 |
+
+- The viewer's choice wins: Hidden draws none, and the Minimal Home reads no sections.
+- Grouped by type: a type with no marker is drawn at `favorites`, or at the bottom when that is missing too.
+- Single section: the one row is drawn at the first marker of any type, or at the bottom.
+- `none` means no row: Home skips that slot and leaves no gap.
+- Stock Jellyfin saves only its own values, so the markers are for servers that implement its API.
+
 ## Search
 
 | Function                                 | Purpose                    | Returns                   |

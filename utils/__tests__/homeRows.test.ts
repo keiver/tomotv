@@ -32,6 +32,39 @@ describe("parseHomeSections", () => {
   });
 });
 
+describe("favorites markers", () => {
+  it("reads every marker from the saved slots", () => {
+    const markers = ["favorites", ...FAVORITE_GROUPS.map((group) => group.section)];
+    const saved = Object.fromEntries(markers.map((marker, slot) => [`homesection${slot}`, marker]));
+    expect(parseHomeSections(saved).slice(0, markers.length)).toEqual(markers);
+  });
+
+  it("draws each marked kind at its slot and the rest at the bottom", () => {
+    const unmarked = ["episodes", "videos", "collections", "albums", "songs", "channels"].map((id) => `favorites:${id}`);
+    expect(jellyfin(["smalllibrarytiles", "favoriteseries", "resume", "favoritemovies", "nextup"], { favorites: "byType" })).toEqual([
+      "libraries",
+      "favorites:shows",
+      "continue",
+      "favorites:movies",
+      "nextUp",
+      ...unmarked,
+    ]);
+  });
+
+  it("draws the kinds without a marker at the favorites slot, also when a marked kind comes later", () => {
+    const rest = FAVORITE_GROUPS.filter((group) => group.id !== "movies").map((group) => `favorites:${group.id}`);
+    expect(jellyfin(["smalllibrarytiles", "favorites", "resume", "favoritemovies"], { favorites: "byType" })).toEqual(["libraries", ...rest, "continue", "favorites:movies"]);
+  });
+
+  it("draws the single favorites row once, at the first marker of any kind", () => {
+    expect(jellyfin(["smalllibrarytiles", "favoritemovies", "resume", "favorites"], { favorites: "together" })).toEqual(["libraries", "favorites:all", "continue"]);
+  });
+
+  it("draws no favorites at a marker when they are hidden", () => {
+    expect(jellyfin(["smalllibrarytiles", "favorites", "favoritemovies", "resume"])).toEqual(["libraries", "continue"]);
+  });
+});
+
 describe("homeRows in the Tomo layout", () => {
   const tomo = (favorites: "together" | "byType" | "hidden") => homeRows({ layout: "tomo", favorites, sections: [], views: VIEWS, latestExcludes: [] });
 
