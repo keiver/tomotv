@@ -82,7 +82,7 @@
       "subtitles": "sous-titres",
       "transcoding": "conversion",
       "to transcode": "convertir",
-      "continue watching": "Continuer de regarder",
+      "continue watching": "Reprendre",
       "folder": "dossier",
       "artist": "artiste",
       "quality": "qualité",
@@ -146,7 +146,7 @@
   },
   "register": {
     "de": "du",
-    "fr": "vous",
+    "fr": "tu",
     "es": "tú",
     "ru": "вы"
   },
@@ -157,8 +157,8 @@
       "avoid": ["Sie", "Ihnen", "Ihr", "Ihre", "Ihrem", "Ihren", "Ihrer", "Ihres", "euer", "euch", "eure", "eurem", "euren"]
     },
     "fr": {
-      "use": ["vous", "votre", "vos"],
-      "avoid": ["tu", "ton", "ta", "tes", "toi"]
+      "use": ["tu", "ton", "ta", "tes", "toi"],
+      "avoid": ["vous", "votre", "vos"]
     },
     "es": {
       "use": ["tú", "tu", "tus", "ti"],
