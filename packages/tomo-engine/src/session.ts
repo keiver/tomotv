@@ -54,6 +54,11 @@ export interface EngineSessionConfig {
   primaryVideoBandwidth: number;
   sourceBandwidth: number;
   serverVideoOnly: boolean;
+  /**
+   * HDR (PQ or HLG) video is re-encoded to 8-bit SDR H.264 inside 1920x1080 instead of copied, for an output
+   * that cannot show HDR. The caller declares `videoRange: "SDR"` and no HDR codec tag to match.
+   */
+  flattenHdr?: boolean;
   supplementalCodecs: string;
   width: number;
   height: number;

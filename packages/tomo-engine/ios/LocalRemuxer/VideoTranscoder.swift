@@ -122,6 +122,24 @@ final class VideoTranscoder {
         }
     }
 
+    /// Whether a session that flattens HDR re-encodes this stream: HEVC carrying a PQ or HLG transfer.
+    static func flattensHdr(transfer: AVColorTransferCharacteristic, codec: AVCodecID, enabled: Bool) -> Bool {
+        enabled && codec == AV_CODEC_ID_HEVC && (transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67)
+    }
+
+    static func flattensHdr(stream: UnsafeMutablePointer<AVStream>, enabled: Bool) -> Bool {
+        let par = stream.pointee.codecpar!
+        return flattensHdr(transfer: par.pointee.color_trc, codec: par.pointee.codec_id, enabled: enabled)
+    }
+
+    /// The session's video transcoder: the plain re-encode of a codec the device cannot decode, or, when the
+    /// session flattens HDR, 8-bit SDR H.264 inside 1920x1080 through the same tone-mapping pixel transfer the
+    /// I-frame rendition uses. Hardware decode where the device has it, so a 4K source stays above realtime.
+    static func makePrimary(stream: UnsafeMutablePointer<AVStream>, flattenHdr: Bool) -> VideoTranscoder? {
+        guard flattensHdr(stream: stream, enabled: flattenHdr) else { return VideoTranscoder(inputStream: stream) }
+        return VideoTranscoder(inputStream: stream, maxHeight: 1080, hardwareDecode: DeviceDecode.canDecode(stream: stream), maxWidth: 1920, sdr: true)
+    }
+
     /// Interlaced by the demuxer's field order, or by the SPS where live TS leaves it unknown.
     static func codedInterlaced(params: UnsafeMutablePointer<AVCodecParameters>) -> Bool {
         let order = params.pointee.field_order

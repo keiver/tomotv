@@ -81,6 +81,7 @@ import { retainLiveTile, takeLiveTile } from "@/services/liveTiles";
 import { refreshLiveFrameWhilePlaying } from "@/services/liveFrames";
 import { admitOnOneConnection, admitUntilPlaying, isAdmitting, isChannelHeld } from "@/services/recordingHold";
 import { recordTimeoutVerdict, rememberedVerdict, recordVerdict } from "@/services/engineVerdicts";
+import { clearHdrFlatten, hdrFlattenRemembered, rememberHdrFlatten } from "@/services/hdrFlatten";
 import { downloadManager } from "@/services/downloads/manager";
 import { setPlaybackProbeEnabled, probeEmit, probeFirstPlaying, probeProgress, sourceSummary } from "@/services/playbackProbe";
 import { resetPlaybackStages, setPlaybackStage } from "@/services/playbackStage";
@@ -116,6 +117,7 @@ import {
   serverOffForError,
   shouldAutomaticallyRetry,
 } from "./videoPlayback/errorRecovery";
+import { boundsOpen, isHdrSource, shouldFlattenHdr, watchHdrRefusal } from "./videoPlayback/hdrFlatten";
 import { planLaneGates, selectLane } from "./videoPlayback/laneDecision";
 import { resolveResume } from "./videoPlayback/resume";
 import { stopVodPrewarm, takeVodPrewarm } from "@/services/vodPrewarm";
@@ -617,6 +619,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   // The engine lane is spent for this held item, so its subtitles stop being a reason to
   // reach for it. A download plays: losing the sidecar beats losing the film.
   const heldEngineSpentRef = useRef<boolean>(false);
+  // The engine session copies an HDR source: a refusal restarts it once with the picture flattened to SDR.
+  const hdrCopyRef = useRef<boolean>(false);
+  // The engine session flattened an HDR source; a failure then says the flatten is not the answer.
+  const hdrFlattenedRef = useRef<boolean>(false);
+  // Watches an HDR copy's first requests: a media playlist read with no init or segment asked for is a refusal.
+  const hdrRefusalWatchRef = useRef<ReturnType<typeof watchHdrRefusal> | null>(null);
+  // The engine produced its first segment in realtime this attempt: the link is cleared, a slow open is the player's.
+  const engineProvenRef = useRef<boolean>(false);
 
   // Token of the on-device remux session THIS player instance started. Per
   // instance on purpose: two players are briefly mounted at once during a
@@ -1197,6 +1207,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
          */
         const runEnginePreflight = async (engineUrl: string, serverVideoOnly = false): Promise<boolean> => {
           setPlaybackStage("reading");
+          engineProvenRef.current = false;
           // Pre-flight: the engine times segment 0 before AVPlayer is bound. Below realtime
           // means the server lane with nothing on screen to restart; the deadline is the
           // engine's own 20 s segment deadline. Later samples feed the mid-play watch.
@@ -1285,8 +1296,18 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             if (ownsAttempt() && localRemuxTokenRef.current === token) preflight.settle({ failed: failure.message });
           });
           // The engine's startup steps, as they finish: the input is open, the tracks are known.
+          hdrRefusalWatchRef.current?.cancel();
+          const refusal = hdrCopyRef.current
+            ? watchHdrRefusal(() => {
+                if (!ownsAttempt() || localRemuxTokenRef.current !== token) return;
+                logger.warn("Player read the media playlist of an HDR copy and asked for no media", { service: "useVideoPlayback" });
+                playerErrorRef.current?.({ error: { errorString: "the player asked for no media after the playlist", errorId: PLAYBACK_ERROR_IDS.OPEN_TIMEOUT } } as OnVideoErrorData);
+              })
+            : null;
+          hdrRefusalWatchRef.current = refusal;
           const stopStage = subscribeEngineStage(token, ({ stage, elapsed }) => {
             if (!ownsAttempt() || localRemuxTokenRef.current !== token) return;
+            refusal?.stage(stage);
             // Diagnostics reads where a start spent its time; a live channel's open is the usual answer.
             probeEmit("stage", { stage, elapsed: Math.round(elapsed * 1000) / 1000 });
             if (stage === "open_input") setPlaybackStage("analysing");
@@ -1436,6 +1457,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
                   ? new IdentifiedError(PLAYBACK_ERROR_IDS.ENGINE_NODATA, `the stream delivered no data in ${waitedMs / 1000}s`)
                   : new IdentifiedError(PLAYBACK_ERROR_IDS.ENGINE_NOSEG, `engine produced no segment within ${waitedMs / 1000}s`);
             }
+            if (sample && !keptFor) engineProvenRef.current = true;
           }
           return true;
         };
@@ -1456,6 +1478,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         /** The engine session for an item; the track the stored choice lands on is decoded from the start. */
         const startEngine = (item: JellyfinVideoItem, offset?: number, serverVideoOnly = false): Promise<string> => {
           setPlaybackStage("engine");
+          const hdrSession = !isLiveRef.current && !serverVideoOnly && isHdrSource(item);
+          hdrFlattenedRef.current = hdrSession && hdrFlattenRemembered();
+          hdrCopyRef.current = hdrSession && !hdrFlattenedRef.current;
           // Every other in-file track waits for a pick. Smart reads the playing audio's language.
           const audioStreams = (item.MediaStreams ?? []).filter((stream) => stream.Type === "Audio");
           const playingAudio = audioStreams.find((stream) => stream.Index === audioStreamIndexForReportingRef.current) ?? audioStreams.find((stream) => stream.IsDefault === true) ?? audioStreams[0];
@@ -2359,6 +2384,25 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         return;
       }
 
+      const engineLane = transportRef.current === "gateway" || currentMode === "localRemux";
+      if (shouldFlattenHdr({ live: false, engineLane, hdrCopy: hdrCopyRef.current, error: error.error })) {
+        // The screen refused the HDR copy: one restart on the engine with the picture flattened to SDR, remembered for the next HDR play.
+        logger.warn("HDR copy was refused, restarting the engine with the picture flattened to SDR", { service: "useVideoPlayback", message: originalMessage });
+        rememberHdrFlatten();
+        hdrCopyRef.current = false;
+        hdrRefusalWatchRef.current?.cancel();
+        stopLocalRemux(localRemuxTokenRef.current);
+        localRemuxTokenRef.current = null;
+        dropThroughputWatch(throughputRef.current);
+        restartAtPlayhead(currentTimeRef.current > 0 ? currentTimeRef.current : undefined);
+        return;
+      }
+      if (hdrFlattenedRef.current && engineLane) {
+        // The flattened session failed as well, so the flatten was not what the screen needed.
+        clearHdrFlatten();
+        hdrFlattenedRef.current = false;
+      }
+
       const attempt = requestIdRef.current;
       if (currentTimeRef.current > 0) seekToPositionAfterLoadRef.current = currentTimeRef.current;
       // The whole ladder decision is pure (see planErrorRecovery); this callback only applies it.
@@ -2536,7 +2580,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       const failedUri = (error as OnVideoErrorData & { uri?: string }).uri;
       if (failedUri && playerSourceUrl(failedUri) !== streamUrlRef.current) return;
       const token = localRemuxTokenRef.current;
-      if (transportRef.current !== "gateway" || !token || isLiveRef.current || playsFromDisk(videoId) || classifyPlaybackError(error.error) !== PlaybackErrorType.STALLED) {
+      // A refused HDR copy is not a feed the engine is still delivering: no waiting on the engine to recover.
+      const hdrRefused = shouldFlattenHdr({
+        live: isLiveRef.current,
+        engineLane: transportRef.current === "gateway" || currentModeRef.current === "localRemux",
+        hdrCopy: hdrCopyRef.current,
+        error: error.error,
+      });
+      if (hdrRefused || transportRef.current !== "gateway" || !token || isLiveRef.current || playsFromDisk(videoId) || classifyPlaybackError(error.error) !== PlaybackErrorType.STALLED) {
         handlePlaybackError(error);
         return;
       }
@@ -3283,10 +3334,10 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   useEffect(() => {
     if (skip || state.type !== "INITIALIZING_PLAYER") return;
     const live = isLiveRef.current;
-    const boundsNonLive = transportRef.current === "gateway" || currentModeRef.current === "localRemux" || currentModeRef.current === "direct";
-    if (!live && !boundsNonLive) return;
-    // The engine reading the original on a link that is no reason to ask the server: a slow open is waited out.
-    if (!live && currentModeRef.current === "localRemux" && videoDetails && !playsFromDisk(videoDetails.Id) && !linkRungsAllowed(videoDetails)) return;
+    // The engine reading the original on a link that is no reason to ask the server: a slow open is waited out,
+    // until the engine has shown it keeps up (engineProvenRef), when a player that still does not open is the fault.
+    const linkHeld = videoDetails != null && currentModeRef.current === "localRemux" && !playsFromDisk(videoDetails.Id) && !linkRungsAllowed(videoDetails);
+    if (!boundsOpen({ live, gateway: transportRef.current === "gateway", mode: currentModeRef.current, linkHeld, engineProven: engineProvenRef.current })) return;
     const attempt = requestIdRef.current;
     const source = streamUrlRef.current;
     const ms = live ? LIVE_START_DEADLINE_MS : VOD_OPEN_DEADLINE_MS;

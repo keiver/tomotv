@@ -268,8 +268,13 @@ export function subscribeEngineFailure(token: string, listener: FailureListener)
 /**
  * A startup step the session finished (Remuxer.mark): open_input, find_stream_info, vt_decode_probe,
  * image_subtitle_decoders, renditions_built; or source_released, when the rungs carry the session alone.
+ * Two more come from the player's own requests, each once: media_playlist_served (the media playlist went
+ * out) and first_media_request (the video init or the first video segment was asked for).
  */
 export type EngineStage = { token: string; stage: string; elapsed: number };
+
+/** The stages the player's requests raise (see EngineStage). */
+export const REQUEST_STAGES = { mediaPlaylistServed: "media_playlist_served", firstMediaRequest: "first_media_request" } as const;
 
 type StageListener = (stage: EngineStage) => void;
 const stageListeners = new Map<string, Set<StageListener>>();

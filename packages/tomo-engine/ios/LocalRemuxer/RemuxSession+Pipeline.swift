@@ -2207,8 +2207,8 @@ extension RemuxSession {
         var primaryVideoTranscoder: VideoTranscoder? = nil
         if hasVideo, let videoStream = input.pointee.streams[Int(videoIn)] {
             let videoCodecId = videoStream.pointee.codecpar.pointee.codec_id
-            if VideoTranscoder.needsTranscode(stream: videoStream) {
-                guard let transcoder = VideoTranscoder(inputStream: videoStream) else {
+            if VideoTranscoder.needsTranscode(stream: videoStream) || VideoTranscoder.flattensHdr(stream: videoStream, enabled: config.flattenHdr) {
+                guard let transcoder = VideoTranscoder.makePrimary(stream: videoStream, flattenHdr: config.flattenHdr) else {
                     return failStartup("no transcode path for video codec \(videoCodecId.rawValue)")
                 }
                 NSLog("[LocalRemuxer] Transcoding video stream %d via VideoToolbox", videoIn)
@@ -2869,7 +2869,7 @@ extension RemuxSession {
                 // the harness, since AVPlayer caches init segments).
                 if rendition.videoTranscoder != nil {
                     guard let stream = input.pointee.streams[Int(videoIn)],
-                          let rebuilt = VideoTranscoder(inputStream: stream) else {
+                          let rebuilt = VideoTranscoder.makePrimary(stream: stream, flattenHdr: config.flattenHdr) else {
                         fail("failed to rebuild video transcoder after seek")
                         return false
                     }
