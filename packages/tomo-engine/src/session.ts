@@ -71,6 +71,7 @@ export interface EngineSessionConfig {
   probeOrigin?: boolean;
   /** The provider whose connection budget the session's reads spend: a live input's host when absent; a file takes leases only when given. */
   liveOriginKey?: string;
+  liveRelayToken?: string;
   /** Connections a file's input reads over, the engine's default when absent. Under a provider key it opens as many as the budget spares. */
   inputConnections?: number;
   fallbackInputUrl?: string;
@@ -108,6 +109,7 @@ export interface LiveSessionInput {
   httpHeaders?: Record<string, string>;
   /** The provider whose connection budget the channel spends (setOriginConnectionBudget); its host when absent. */
   originKey?: string;
+  relayToken?: string;
   /** "playback" for the channel on screen; a neighbour kept warm or a card preview yields to it. */
   priority?: "playback" | "ring" | "preview";
   /** Seconds the player starts behind the newest output; LIVE_BUFFER_SECONDS when absent. */
@@ -161,6 +163,7 @@ export function liveSessionConfig(input: LiveSessionInput): EngineSessionConfig 
     ...(input.windowSeconds && input.windowSeconds > 0 ? { liveWindowSeconds: input.windowSeconds } : {}),
     ...(input.httpHeaders && Object.keys(input.httpHeaders).length > 0 ? { httpHeaders: input.httpHeaders } : {}),
     ...(input.originKey ? { liveOriginKey: input.originKey } : {}),
+    ...(input.relayToken ? { liveRelayToken: input.relayToken } : {}),
     ...(input.priority && input.priority !== "playback" ? { livePriority: input.priority } : {}),
     ...(input.audioLanguage ? { liveAudioLanguage: input.audioLanguage } : {}),
     ...(input.playlist ? { livePlaylist: true } : {}),
@@ -263,6 +266,17 @@ export async function learnOriginConnectionBudget(originKey: string, connections
 /** The limit setOriginConnectionBudget last gave the engine for a provider; null when none is set. */
 export function originConnectionLimit(originKey: string | null | undefined): number | null {
   return (originKey && setLimits.get(originKey)) || null;
+}
+
+/** Reserve before the server starts reading. Playback attaches to the same native lease. */
+export async function reserveRelay(key: string): Promise<string | null> {
+  const engine = engineModule();
+  if (!engine?.reserveRelay || !engine.closeRelay) throw new Error("Shared relay reservations require an updated native engine");
+  return engine.reserveRelay(key);
+}
+
+export async function closeRelay(token: string): Promise<void> {
+  await engineModule().closeRelay(token);
 }
 
 /** A provider's limit as the engine holds it, and the connections this device has open on it now. */
@@ -491,6 +505,8 @@ export type EngineProgress = {
   bytesRead: number;
   readSeconds: number;
   elapsedSeconds: number;
+  /** Wall time since packet read accounting began. Older engines only report session time. */
+  readWindowSeconds?: number;
   sourceState?: string;
   recovering?: boolean;
   hasPlayableSupplier?: boolean;
@@ -511,6 +527,7 @@ export async function engineProgress(token: string): Promise<EngineProgress | nu
       bytesRead: progress.bytesRead,
       readSeconds: progress.readSeconds,
       elapsedSeconds: progress.elapsedSeconds,
+      ...(typeof progress.readWindowSeconds === "number" ? { readWindowSeconds: progress.readWindowSeconds } : {}),
       ...(typeof progress.sourceState === "string" ? { sourceState: progress.sourceState } : {}),
       ...(typeof progress.recovering === "boolean" ? { recovering: progress.recovering } : {}),
       ...(typeof progress.hasPlayableSupplier === "boolean" ? { hasPlayableSupplier: progress.hasPlayableSupplier } : {}),

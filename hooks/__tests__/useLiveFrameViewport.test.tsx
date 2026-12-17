@@ -7,10 +7,10 @@ import {
   useLiveFrameViewport,
   viewportChannelIds,
   type LiveFrameViewabilityPair,
+  type ViewToken,
 } from "@/hooks/useLiveFrameViewport";
 import { setLiveFramesActive, setLiveFrameViewable } from "@/services/liveFrames";
 import React, { forwardRef, useImperativeHandle } from "react";
-import type { ViewToken } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
 let mockFocused = true;

@@ -119,8 +119,8 @@ export function saveDeviceSubtitle(input: SaveDeviceSubtitleInput, now: number =
     }
     const file = vttFile(directory, ordinal);
     if (file.exists) file.delete();
-    file.write(input.vtt);
-    new File(directory, INDEX).write(JSON.stringify(index));
+    file.writeSync(input.vtt);
+    new File(directory, INDEX).writeSync(JSON.stringify(index));
     return { ...entry, ordinal, uri: file.uri };
   } catch (error) {
     logger.warn("Device subtitle save failed", error, { service: "Subtitles", itemId: input.itemId });
@@ -139,7 +139,7 @@ export function removeDeviceSubtitle(server: string, itemId: string, ordinal: nu
     index.entries[ordinal] = { ...entry, removed: true };
     const file = vttFile(directory, ordinal);
     if (file.exists) file.delete();
-    new File(directory, INDEX).write(JSON.stringify(index));
+    new File(directory, INDEX).writeSync(JSON.stringify(index));
     return true;
   } catch (error) {
     logger.warn("Device subtitle remove failed", error, { service: "Subtitles", itemId, ordinal });

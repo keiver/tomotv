@@ -3,7 +3,7 @@ import { StyleSheet, Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
 
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 jest.mock("@/hooks/useItemPoster", () => ({ useItemPoster: () => ({ uri: "https://server/poster.jpg" }) }));
 jest.mock("@/hooks/useMinuteClock", () => ({ useMinuteClock: () => 0 }));
 jest.mock("@/hooks/useNowPlaying", () => ({ useIsNowPlaying: () => false, useNowPlayingVideo: () => ({ active: false, playing: false }), useOpenNowPlaying: () => jest.fn() }));
@@ -21,8 +21,10 @@ jest.mock("@/services/jellyfinApi", () => ({ isAudioItem: () => false, isBook: (
 import { CardBadge } from "@/components/card-badge";
 import { CardCornerNotch } from "@/components/card-corner-notch";
 import { t } from "@/services/i18n";
+import { DEFAULT_UI_PREFERENCES, updateUiPreferences } from "@/services/uiPreferences";
 import { CardNavProgress } from "@/components/card-nav-progress";
-import { CardStand, STAND_NAME_TEXT, standFillPercent } from "@/components/card-stand";
+import { CardStand, NAME_SCROLL_DELAY_MS, STAND_NAME_TEXT, standFillPercent } from "@/components/card-stand";
+import { MarqueeText } from "@/components/MarqueeText";
 import { Image } from "expo-image";
 import { STAND_HEIGHT } from "@/constants/app";
 import { VideoGridItem } from "@/components/video-grid-item";
@@ -136,6 +138,31 @@ describe("media card base", () => {
     act(() => tree.unmount());
   });
 
+  it("draws a top-left mark only while its own kind of card badge is on: an episode number with the numbers, a programme or channel mark with the live marks", () => {
+    const now = Date.now();
+    const episode = { Id: "e1", Name: "Pilot", Type: "Episode", IndexNumber: 5, ParentIndexNumber: 1 } as JellyfinVideoItem;
+    const track = { Id: "a1", Name: "Song", Type: "Audio", IndexNumber: 3 } as JellyfinVideoItem;
+    const program = { Id: "p1", Name: "News", Type: "Program", StartDate: new Date(now - 60_000).toISOString(), EndDate: new Date(now + 60_000).toISOString() } as JellyfinVideoItem;
+    const cards = [
+      { kind: "index", card: <VideoGridItem video={episode} onPress={jest.fn()} index={0} /> },
+      { kind: "index", card: <VideoGridItem video={track} onPress={jest.fn()} index={0} /> },
+      { kind: "live", card: <VideoGridItem video={program} onPress={jest.fn()} index={0} /> },
+      { kind: "live", card: <VideoGridItem video={{ ...channel, ChannelNumber: "7" } as JellyfinVideoItem} onPress={jest.fn()} index={0} /> },
+      { kind: "live", card: <VideoGridItem video={channel} onPress={jest.fn()} index={0} liveCard offline /> },
+      { kind: "live", card: <VideoGridItem video={channel} onPress={jest.fn()} index={0} liveCard recording /> },
+    ];
+    for (const off of ["count", "index", "live"] as const) {
+      act(() => updateUiPreferences({ cardBadges: { ...DEFAULT_UI_PREFERENCES.cardBadges, [off]: false } }));
+      for (const { kind, card } of cards) {
+        const tree = mount(card);
+        const drawn = tree.root.findAllByType(CardCornerNotch).length + tree.root.findAllByType(CardBadge).length;
+        act(() => tree.unmount());
+        expect([off, kind, drawn]).toEqual([off, kind, kind === off ? 0 : 1]);
+      }
+    }
+    act(() => updateUiPreferences({ cardBadges: DEFAULT_UI_PREFERENCES.cardBadges }));
+  });
+
   it("puts a programme's NOW in the corner notch in the live red", () => {
     const now = Date.now();
     const program = { Id: "p1", Name: "News", Type: "Program", StartDate: new Date(now - 60_000).toISOString(), EndDate: new Date(now + 60_000).toISOString() } as JellyfinVideoItem;
@@ -156,14 +183,14 @@ describe("media card base", () => {
   it("shows a passed channel heart before the name on a shelf channel card", () => {
     const tree = mount(<VideoGridItem video={channel} onPress={jest.fn()} index={0} titleIcon="heart" />);
     expect(tree.root.findByType(CardStand).findAll((n) => n.props.name === "heart")).not.toHaveLength(0);
-    expect(tree.root.findByType(CardCornerNotch).props).toMatchObject({ segments: [{ label: t("liveTv.channel") }], tone: "plain" });
+    expect(tree.root.findByType(CardCornerNotch).props).toMatchObject({ segments: [{ icon: "radio" }], tone: "plain" });
     act(() => tree.unmount());
   });
 
   it("names a channel card by the channel and shows its number in the corner notch when the airing programme is hidden", () => {
     const airing = { ...channel, ChannelNumber: "7", CurrentProgram: { Name: "News" } } as JellyfinVideoItem;
     const tree = mount(<VideoGridItem video={airing} onPress={jest.fn()} index={0} hideAiring />);
-    expect(tree.root.findByType(CardCornerNotch).props).toMatchObject({ segments: [{ label: t("liveTv.channelNumber").replace("{number}", "7") }], tone: "plain" });
+    expect(tree.root.findByType(CardCornerNotch).props).toMatchObject({ segments: [{ icon: "radio", label: "7" }], tone: "plain" });
     expect(tree.root.findByType(CardStand).props.name).toBe("Channel One");
     act(() => tree.unmount());
   });
@@ -181,6 +208,13 @@ describe("media card base", () => {
     const stand = tree.root.findByType(CardStand);
     expect(stand.findAll((n) => n.props.name === "videocam-outline")).not.toHaveLength(0);
     expect(stand.findAll((n) => n.props.name === "heart")).toHaveLength(0);
+    act(() => tree.unmount());
+  });
+
+  it("holds a focused card's name still for 2 seconds before it scrolls", () => {
+    const tree = mount(<VideoGridItem video={movie} onPress={jest.fn()} index={0} highlighted />);
+    expect(NAME_SCROLL_DELAY_MS).toBe(2000);
+    expect(tree.root.findByType(MarqueeText).props).toMatchObject({ active: true, startDelayMs: 2000 });
     act(() => tree.unmount());
   });
 

@@ -20,6 +20,7 @@ jest.mock("@/services/liveTvPreferences", () => ({ updateLiveTvPreferences: (pat
 jest.mock("@/services/liveTiles", () => ({ liveTileUnavailable: (id: string) => mockUnavailable.has(id) }));
 jest.mock("@keiver/tomo-live", () => jest.requireActual("@keiver/tomo-live/src/multiviewLayout"));
 jest.mock("@/components/live-tv/multiview-layout-option", () => ({ MultiviewLayoutOption: () => null }));
+jest.mock("@/components/sf-symbol-icon", () => ({ SfSymbolIcon: (props: object) => require("react").createElement("SfSymbolIcon", props) }));
 let mockWindow = { width: 440, height: 956, scale: 3, fontScale: 1 };
 let mockInsets = { top: 0, bottom: 0, left: 0, right: 0 };
 jest.mock("react-native/Libraries/Utilities/useWindowDimensions", () => ({ __esModule: true, default: () => mockWindow }));
@@ -99,6 +100,23 @@ describe("Multiview layout picker", () => {
     act(() => options[0].onPress("bigThree"));
     expect(mockUpdate).not.toHaveBeenCalled();
     expect(mockBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("on Apple TV heads the screen with the Layouts coach mark and the Play/Pause glyph", () => {
+    jest.isolateModules(() => {
+      const RN = require("react-native");
+      jest.spyOn(RN.Platform, "isTV", "get").mockReturnValue(true);
+      const R = require("react");
+      const Renderer = require("react-test-renderer");
+      const Screen = require("@/app/multiview-layout").default;
+      let tree!: TestRenderer.ReactTestRenderer;
+      Renderer.act(() => {
+        tree = Renderer.create(R.createElement(Screen));
+      });
+      const texts = tree.root.findAll((node: TestRenderer.ReactTestInstance) => node.type === RN.Text).map((node: TestRenderer.ReactTestInstance) => node.props.children);
+      expect(texts).toEqual(expect.arrayContaining(["liveTv.multiviewLayoutsTitle", "liveTv.multiviewLayoutsHint"]));
+      expect(tree.root.findAll((node: TestRenderer.ReactTestInstance) => (node.type as unknown) === "SfSymbolIcon" && node.props.name === "playpause.fill")).toHaveLength(1);
+    });
   });
 
   it("keeps the channel with the sound playing: it leads the new layout, wherever it sat in the old one", () => {

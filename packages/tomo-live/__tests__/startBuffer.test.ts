@@ -1,4 +1,4 @@
-import { LIVE_POOR_START_WINDOW_MS, LIVE_START_STEPS, liveStartBufferSeconds, noteLiveCleanStart, noteLiveStall, resetLiveStartBuffersForTests } from "../src/startBuffer";
+import { LIVE_POOR_START_WINDOW_MS, LIVE_START_STEPS, liveStartBufferSeconds, noteLiveCleanStart, noteLiveStall, resetLiveStartBuffersForTests, stepLiveStartBuffer } from "../src/startBuffer";
 
 describe("live start buffer per channel", () => {
   beforeEach(() => resetLiveStartBuffersForTests());
@@ -37,5 +37,21 @@ describe("live start buffer per channel", () => {
     expect(liveStartBufferSeconds("ch-1")).toBe(2);
     noteLiveCleanStart("ch-1");
     expect(liveStartBufferSeconds("ch-1")).toBe(2);
+  });
+
+  it("steps a channel up mid-session with no time gate and caps at the top", () => {
+    expect(stepLiveStartBuffer("ch-1")).toBe(true);
+    expect(liveStartBufferSeconds("ch-1")).toBe(6);
+    expect(stepLiveStartBuffer("ch-1")).toBe(true);
+    expect(liveStartBufferSeconds("ch-1")).toBe(15);
+    expect(stepLiveStartBuffer("ch-1")).toBe(false);
+    expect(liveStartBufferSeconds("ch-1")).toBe(15);
+  });
+
+  it("does not step a mid-session confirmed channel back down on a clean start", () => {
+    stepLiveStartBuffer("ch-1");
+    expect(liveStartBufferSeconds("ch-1")).toBe(6);
+    noteLiveCleanStart("ch-1");
+    expect(liveStartBufferSeconds("ch-1")).toBe(6);
   });
 });

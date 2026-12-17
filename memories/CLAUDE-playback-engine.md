@@ -309,7 +309,13 @@ an audio pick near the seek (within `seekAheadSegments`) restarts at the lower o
 span reaching the higher, and one far from it lets the seek win. A track's
 request for a segment the primary holds re-seeks through the pick's own seek,
 since the control block drops a plain seek for a segment the primary has
-(`seekForStrandedLocked`). After 45 s of played time the app calls
+(`seekForStrandedLocked`). Of the requests waiting at once, one whose track has since asked for a
+segment more than `seekAheadSegments` away never restarts the pipeline, and of the rest within the
+read-ahead depth of the playhead only the lowest does, since a restart there reaches the others;
+one held back on arrival seeks once nothing lower waits (`maySeekLocked`, `requestStandsLocked`).
+Measured on a Mac before that rule: a jump from segment 8 to 11 on a re-encoded video left both
+requests restarting the pipeline in turn, 69 restarts in 37 s, and neither segment was served.
+After 45 s of played time the app calls
 `prepareRemainingTracks` and the remaining converted audio tracks come up one per segment, at a
 cut, on a timed segment the producer neither held nor rode a rung through; a track whose first
 segment runs past its length is left inactive and the ramp stops (`stepTrackRamp`). That first
@@ -404,11 +410,11 @@ permission (`SupportsTranscoding`, which Jellyfin writes from
 for an audio item) caps every level; `services/jellyfin/transcodePermissions.ts`
 reads the same policy off `/Users/Me` so the setting page can say so out loud.
 
-| Level                  | Rungs for the link | Files the device cannot play | Live server rung                      | Convert and Download | Uncarriable audio supplier |
-| ---------------------- | ------------------ | ---------------------------- | ------------------------------------- | -------------------- | -------------------------- |
-| `linkOrFile` (default) | yes                | yes                          | yes                                   | yes                  | yes                        |
-| `fileOnly`             | no                 | yes                          | yes                                   | yes                  | yes                        |
-| `never`                | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
+| Level                | Rungs for the link | Files the device cannot play | Live server rung                      | Convert and Download | Uncarriable audio supplier |
+| -------------------- | ------------------ | ---------------------------- | ------------------------------------- | -------------------- | -------------------------- |
+| `linkOrFile`         | yes                | yes                          | yes                                   | yes                  | yes                        |
+| `fileOnly` (default) | no                 | yes                          | yes                                   | yes                  | yes                        |
+| `never`              | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
 
 `fileOnly` is `linkRungsAllowed` false: `offeredTierRungs` declares no rung
 unless the session is a server-video gateway, so the master is the copy alone,
@@ -477,7 +483,7 @@ answered by a one-connection provider's server.
 
 ### @keiver/tomo-engine
 
-Imports nothing from the app (`@/`) and nothing from `@keiver/tomo-live`; `__tests__/claudeMd.test.ts` pins both.
+Imports nothing from the app (`@/`) and nothing from `@keiver/tomo-live`.
 
 - JS entry `packages/tomo-engine/src/index.ts` re-exports every module. `packages/tomo-engine/src/session.ts` `startSession`, `stopLocalRemux` open and close a session; `packages/tomo-engine/src/native.ts` `engineModule`, `isLocalRemuxAvailable` reach the native module; `packages/tomo-engine/src/verdicts.ts` `VERDICT_STRIKES`, `VERDICT_TTL_MS` hold the below-realtime memory; `packages/tomo-engine/src/imageSubtitleOverlay.tsx` `ImageSubtitleOverlay` draws image subtitles.
 - Native engine `packages/tomo-engine/ios/LocalRemuxer/`: React Native module `packages/tomo-engine/ios/LocalRemuxer/LocalRemuxer.swift` `LocalRemuxer` (bridged in `packages/tomo-engine/ios/LocalRemuxer/LocalRemuxer.m`), the session in `packages/tomo-engine/ios/LocalRemuxer/Remuxer.swift` and `packages/tomo-engine/ios/LocalRemuxer/RemuxSession+*.swift`, transcoders in `packages/tomo-engine/ios/LocalRemuxer/VideoTranscoder.swift` and `packages/tomo-engine/ios/LocalRemuxer/AudioTranscoder.swift`, subtitle decoders in `packages/tomo-engine/ios/LocalRemuxer/ImageSubtitleDecoder.swift` and `packages/tomo-engine/ios/LocalRemuxer/TextSubtitleDecoder.swift`, the viewer's subtitle time shift in `packages/tomo-engine/ios/LocalRemuxer/WebVttShift.swift`, the ASS markup left in a sidecar's WebVTT rendered in `packages/tomo-engine/ios/LocalRemuxer/WebVttCueText.swift`, the match of a subtitle track to the audio in `packages/tomo-engine/ios/LocalRemuxer/SpeechLevels.swift` (the audio's loudness per 10 ms, measured as the read loop passes it), `packages/tomo-engine/ios/LocalRemuxer/SpeechTimeline.swift` (speech or not per 10 ms), `packages/tomo-engine/ios/LocalRemuxer/SubtitleAligner.swift` (the shift that lines the cues up), `packages/tomo-engine/ios/LocalRemuxer/AudioWindowReader.swift` (the audio window decoded on its own) and `packages/tomo-engine/ios/LocalRemuxer/RemuxSession+Align.swift`.
@@ -491,7 +497,7 @@ Imports nothing from the app (`@/`) and nothing from `@keiver/tomo-live`; `__tes
 
 ### @keiver/tomo-live
 
-Live TV services over `@keiver/tomo-engine`. Imports nothing from the app (`@/`); `__tests__/claudeMd.test.ts` pins that.
+Live TV services over `@keiver/tomo-engine`. Imports nothing from the app (`@/`).
 
 - `packages/tomo-live/src/liveSession.ts` `LivePlayback`: one channel's play (open, bind, reopen), used by `hooks/useVideoPlayback.ts`. Neighbour channel ring `packages/tomo-live/src/liveRing.ts`, previews `packages/tomo-live/src/livePreview.ts`, guide `packages/tomo-live/src/externalGuide.ts` and `packages/tomo-live/src/guideMatch.ts`, playback hold `packages/tomo-live/src/playbackHold.ts`.
 - Native: Expo module `LiveClipModule` declared in `packages/tomo-live/expo-module.config.json`, sources in `packages/tomo-live/ios/` (pod `packages/tomo-live/ios/LiveClip.podspec`).

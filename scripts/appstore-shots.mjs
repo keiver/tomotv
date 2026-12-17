@@ -14,8 +14,6 @@
  *   npm run shots -- --dry-run       show the mapping and stop
  *   npm run shots -- --device tv     one platform
  *   npm run shots -- --locale de   just one language
- *   npm run shots -- --capture       drive the simulators and shoot every slot
- *   npm run shots -- --capture-only  capture and stop
  *   npm run shots -- --render        re-render from what was already adopted
  *   npm run shots -- --force         redraw even what the checksums call unchanged
  *   npm run shots -- --background black --out applestore/generated/trial/black
@@ -49,9 +47,9 @@ import sharp from "sharp";
 import { DEVICES, compose, layout, resetLayers, setFonts, setMetrics, wrongOrientation } from "./appstore/compose.mjs";
 import { fresh, hash, hashFile, loadManifest, saveManifest, toolchain } from "./appstore/cache.mjs";
 import { planImport, adopt, assign } from "./appstore/import.mjs";
-import { captureShots } from "./appstore/capture.mjs";
 import { ensurePlaceholders } from "./appstore/placeholder.mjs";
 import { captureFile, captureKey, layoutOf, shotCaptures, validateCaptures } from "./appstore/captures.mjs";
+import { failureText, commandOptions, readJsonFile } from "./appstore/cli.mjs";
 import { COLORS } from "./appstore/palette.mjs";
 import { uploadedDevices } from "./appstore/platforms.mjs";
 import { loadFace, typeset } from "./appstore/typeset.mjs";
@@ -60,34 +58,33 @@ import { STAMP_TIME, TEMPLATE_DIR, captureTemplate, findClusters, stampStatusBar
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const CONFIG_PATH = path.join(ROOT, "applestore", "shots.config.json");
 const CAPTURE_DIR = path.join(ROOT, "applestore", "captures");
-const APP_JSON = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo;
-const BUNDLE_ID = APP_JSON.ios.bundleIdentifier;
-const SCHEME = APP_JSON.scheme;
 
 /** App Store Connect: 1-10 per device set, PNG or JPEG, no alpha channel. */
 const MAX_SHOTS = 10;
 /** How far back the scan looks through the input directory. */
 const SCAN_LIMIT = 100;
 
-const args = process.argv.slice(2);
-const flag = (name) => args.includes(name);
-const opt = (name) => {
-  const i = args.indexOf(name);
-  const next = i >= 0 ? args[i + 1] : null;
-  return next && !next.startsWith("-") ? next : null;
-};
-/** The first bare argument is the directory to scan. */
-const VALUE_FLAGS = ["--device", "--only", "--out", "--locale", "--background", "--env"];
-const scanDir = args.find((a, i) => !a.startsWith("-") && !VALUE_FLAGS.some((f) => args[i - 1]?.startsWith(f))) || null;
-
 const fail = (msg) => {
   console.error(`\n✗ ${msg}\n`);
   process.exit(1);
 };
 
+const options = commandOptions(
+  {
+    flags: ["--dry-run", "--render", "--force", "--clean", "--verify", "--list", "--self-check", "--statusbar-template", "--check-captures"],
+    values: ["--device", "--only", "--out", "--locale", "--background"],
+    positionals: [0, 1],
+  },
+  fail,
+);
+const { flag, opt } = options;
+/** The one bare argument is the directory to scan. */
+const scanDir = options.positionals[0] ?? null;
+
 function loadConfig(localeOverride) {
   if (!fs.existsSync(CONFIG_PATH)) fail(`Missing ${path.relative(ROOT, CONFIG_PATH)}`);
-  const config = JSON.parse(fs.readFileSync(CONFIG_PATH, "utf8"));
+  const config = readJsonFile(CONFIG_PATH);
+  if (!Array.isArray(config?.shots) || !config.devices || typeof config.devices !== "object") fail(`${path.relative(ROOT, CONFIG_PATH)} needs a "shots" list and a "devices" object`);
   const only = opt("--only")
     ?.split(",")
     .map((s) => s.trim());
@@ -573,24 +570,7 @@ async function main() {
     return;
   }
 
-  if (flag("--capture") || flag("--capture-only")) {
-    console.log("\n▸ capturing");
-    const captureLocales = opt("--locale") ? [opt("--locale")] : Object.keys(config.locales ?? { en: {} });
-    let shot = 0;
-    for (const locale of captureLocales) {
-      if (captureLocales.length > 1) console.log(`\n  ${locale}`);
-      shot += await captureShots(config, plan(config), {
-        root: ROOT,
-        captureDir: locale === "en" ? CAPTURE_DIR : path.join(CAPTURE_DIR, locale),
-        bundleId: BUNDLE_ID,
-        scheme: SCHEME,
-        envFile: opt("--env"),
-        locale,
-      });
-    }
-    console.log(`\n✓ captured ${shot} screen(s)`);
-    if (flag("--capture-only")) return;
-  } else if (!flag("--render")) {
+  if (!flag("--render")) {
     const adopted = await importShots(config);
     if (adopted === null) return;
   }
@@ -635,4 +615,4 @@ async function main() {
   }
 }
 
-main().catch((e) => fail(e.message));
+main().catch((e) => fail(failureText(e)));

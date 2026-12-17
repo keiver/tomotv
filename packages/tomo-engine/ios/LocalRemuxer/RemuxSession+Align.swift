@@ -84,7 +84,7 @@ extension RemuxSession {
 
         guard let cues = cueSpans(streamIndex: streamIndex, from: window.coverage.lowerBound, to: window.coverage.upperBound) else { return .failed("noTrack") }
         guard !cues.isEmpty else { return .failed("noCues") }
-        guard let audio = readAudioWindow(inputUrl: config.inputUrl, headers: config.httpHeaders, audioStreamIndex: config.audioTracks.first?.index, from: window.start, to: window.end) else {
+        guard let audio = readAudioWindow(inputUrl: config.inputUrl, headers: config.httpHeaders, audioStreamIndex: (config.audioTracks.first(where: \.isDefault) ?? config.audioTracks.first)?.index, from: window.start, to: window.end) else {
             return .failed("noAudio")
         }
         let speech = speechTimeline(samples: audio.samples, sampleRate: audio.sampleRate)

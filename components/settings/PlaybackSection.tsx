@@ -5,12 +5,13 @@ import { useRouter } from "expo-router";
 import React, { useCallback } from "react";
 import { Platform, StyleSheet, Text, View } from "react-native";
 
-/** Player choices kept on this device. Shown signed in only: both pages need a library. */
-export function PlaybackSection() {
+/** Player choices kept on this device. Subtitles is stored on the account and Live TV needs a server, so both show signed in only. */
+export function PlaybackSection({ signedIn = true }: { signedIn?: boolean }) {
   const router = useRouter();
   const openSkip = useCallback(() => router.push("/skip-settings"), [router]);
   const openLyrics = useCallback(() => router.push("/lyrics-settings"), [router]);
   const openSubtitles = useCallback(() => router.push("/subtitle-settings"), [router]);
+  const openLiveTv = useCallback(() => router.push({ pathname: "/channel-settings", params: { from: "settings" } }), [router]);
 
   return (
     <>
@@ -19,8 +20,9 @@ export function PlaybackSection() {
       </View>
       <View style={settingsStyles.section}>
         <ListRow icon="play-skip-forward-outline" title={t("settings.skipAutomatically")} trailingIcon="chevron-forward" onPress={openSkip} isFirst />
-        <ListRow icon="musical-notes-outline" title={t("detail.lyrics")} trailingIcon="chevron-forward" onPress={openLyrics} />
-        <ListRow icon="text-outline" title={t("subtitles.settingsTitle")} trailingIcon="chevron-forward" onPress={openSubtitles} isLast />
+        <ListRow icon="musical-notes-outline" title={t("detail.lyrics")} trailingIcon="chevron-forward" onPress={openLyrics} isLast={!signedIn} />
+        {signedIn ? <ListRow icon="text-outline" title={t("subtitles.settingsTitle")} trailingIcon="chevron-forward" onPress={openSubtitles} /> : null}
+        {signedIn ? <ListRow icon="tv-outline" title={t("liveTv.title")} trailingIcon="chevron-forward" onPress={openLiveTv} isLast /> : null}
       </View>
     </>
   );

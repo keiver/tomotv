@@ -1,7 +1,6 @@
 import { MultiviewEmptySpot } from "@/components/live-tv/multiview-empty-spot";
 import { MultiviewTile } from "@/components/live-tv/multiview-tile";
 import { COLORS } from "@/constants/colors";
-import { useLoadingActions } from "@/contexts/LoadingContext";
 import { PinnedCornerButtons } from "@/components/live-tv/pinned-corner-buttons";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useChannelWall } from "@/hooks/useChannelWall";
@@ -12,7 +11,7 @@ import { usePinnedRecordButton } from "@/hooks/usePinnedRecordButton";
 import { t } from "@/services/i18n";
 import { fetchChannelWindow } from "@/services/jellyfinApi";
 import { setLiveFramesActive, setLiveFrameViewable } from "@/services/liveFrames";
-import { liveTileFailed, liveTilesVersion, liveTileUnavailable, liveTileUrl, noteLiveTileFailed, setLiveTiles, subscribeLiveTiles } from "@/services/liveTiles";
+import { liveTileOff, liveTileOpening, liveTilesVersion, liveTileUnavailable, liveTileUrl, noteLiveTileFailed, noteLiveTilePlaying, setLiveTiles, subscribeLiveTiles } from "@/services/liveTiles";
 import { updateLiveTvPreferences, type MultiviewArrangement } from "@/services/liveTvPreferences";
 import type { JellyfinItem } from "@/types/jellyfin";
 import { programTimes } from "@/utils/guide";
@@ -34,7 +33,19 @@ import {
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useIsFocused, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, useTVEventHandler, View, type LayoutChangeEvent, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import {
+  ActivityIndicator,
+  Alert,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  useTVEventHandler,
+  View,
+  type LayoutChangeEvent,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
+  type ViewInstance,
+} from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -45,24 +56,23 @@ const STRIP_LIMIT = 30;
 const CLOCK_MS = 30_000;
 /** The buttons over the spot with the sound, from its top and right edges. */
 const ACTIONS_INSET = { top: 12, right: 12 };
-const HINT_MS = 5_000;
 const ignore = () => {};
 
 /**
  * Multiview: a fixed layout of whole 16:9 spots, its live spots first, then the viewer's picture spots, and in most
- * layouts a row where the group's other channels scroll as clips. The arrangement is kept per user.
+ * layouts a row where the group's other channels scroll as pictures. The arrangement is kept per user.
  */
 export default function MultiviewScreen() {
   const router = useRouter();
   const { channelId, channelName } = useLocalSearchParams<{ channelId?: string; channelName?: string }>();
   const preferences = useLiveTvPreferences();
   const arrangement = preferences.multiview;
-  const { wall } = useChannelWall(preferences);
+  const { wall, isLoading: wallLoading } = useChannelWall(preferences);
   const isFocused = useIsFocused();
   const headerHeight = useHeaderHeight();
   const insets = useSafeAreaInsets();
   const openInfoPanel = useItemLongPress();
-  const version = useSyncExternalStore(subscribeLiveTiles, liveTilesVersion);
+  useSyncExternalStore(subscribeLiveTiles, liveTilesVersion);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const onLayout = useCallback((event: LayoutChangeEvent) => {
     const { width, height } = event.nativeEvent.layout;
@@ -70,6 +80,8 @@ export default function MultiviewScreen() {
   }, []);
   // The spot with the sound, for the layout it was picked in; another layout starts at its first spot.
   const [soundPick, setSoundPick] = useState({ layout: arrangement.layout, at: 0 });
+  // Apple TV: the channel last given the sound takes focus, once per pick.
+  const [focusPick, setFocusPick] = useState({ id: "", turn: 0 });
   const [nowMs, setNowMs] = useState(() => Date.now());
   useEffect(() => {
     const timer = setInterval(() => setNowMs(Date.now()), CLOCK_MS);
@@ -93,6 +105,7 @@ export default function MultiviewScreen() {
   const spotIds = useMemo(() => arrangement.spots.filter((id): id is string => !!id), [arrangement.spots]);
   const [airing, setAiring] = useState<Map<string, JellyfinItem>>(new Map());
   const spotKey = spotIds.join(",");
+  const [readKey, setReadKey] = useState("");
   const stale = spotIds.some((id) => {
     const program = airing.get(id)?.CurrentProgram;
     return !program || programTimes(program).endMs <= nowMs;
@@ -104,7 +117,10 @@ export default function MultiviewScreen() {
       .then((items) => {
         if (current) setAiring(new Map(items.map((item) => [item.Id, item])));
       })
-      .catch((error) => logger.warn("Multiview programmes unread", error, { screen: "Multiview" }));
+      .catch((error) => logger.warn("Multiview programmes unread", error, { screen: "Multiview" }))
+      .finally(() => {
+        if (current) setReadKey(spotKey);
+      });
     return () => {
       current = false;
     };
@@ -157,17 +173,15 @@ export default function MultiviewScreen() {
   const openLayouts = useCallback(() => router.push({ pathname: "/multiview-layout", params: soundId ? { sound: soundId } : {} }), [router, soundId]);
   // Apple TV: the player route takes the spot's live session. iPhone, iPad and Mac: the same player goes to AVKit's presented player.
   const { open: presentSound } = player;
-  const { showGlobalLoader } = useLoadingActions();
   const soundName = soundChannel?.Name;
   const openFull = useCallback(() => {
     if (Platform.isTV) {
       if (!soundId) return;
-      showGlobalLoader();
       router.push({ pathname: "/player", params: { videoId: soundId, videoName: soundName, live: "1" } });
       return;
     }
     presentSound();
-  }, [router, presentSound, showGlobalLoader, soundId, soundName]);
+  }, [router, presentSound, soundId, soundName]);
   const select = useCallback(
     (index: number) => {
       const id = arrangement.spots[index];
@@ -176,6 +190,7 @@ export default function MultiviewScreen() {
       const promoted = promoteSpot(arrangement, index, sound);
       if (promoted.arrangement !== arrangement) save(promoted.arrangement);
       setSoundAt(promoted.soundAt);
+      setFocusPick((prev) => ({ id, turn: prev.turn + 1 }));
     },
     [arrangement, sound, pick, save, openFull, setSoundAt],
   );
@@ -206,33 +221,15 @@ export default function MultiviewScreen() {
           },
     [accent, openLayouts],
   );
-  // Apple TV: the focused spot shows the Play/Pause hint from the screen's open and each remote press, hidden after HINT_MS idle.
-  const [hintShown, setHintShown] = useState(IS_TV);
-  const hintTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const showHint = useCallback(() => {
-    if (hintTimer.current) clearTimeout(hintTimer.current);
-    setHintShown(true);
-    hintTimer.current = setTimeout(() => setHintShown(false), HINT_MS);
-  }, []);
-  useEffect(() => {
-    if (!IS_TV || !isFocused) return;
-    hintTimer.current = setTimeout(() => setHintShown(false), HINT_MS);
-    return () => {
-      if (hintTimer.current) clearTimeout(hintTimer.current);
-    };
-  }, [isFocused]);
   useTVEventHandler((event) => {
-    if (!isFocused || event.eventType === "focus" || event.eventType === "blur") return;
-    if (event.eventType === "playPause") openLayouts();
-    else showHint();
+    if (isFocused && event.eventType === "playPause") openLayouts();
   });
-  const hint = IS_TV && hintShown ? t("liveTv.multiviewLayout") : null;
 
   // Apple TV: the 16:9 cut with its strip row. Elsewhere: the cut fit to the screen's shape, the group below or beside.
   const placement = IS_TV && size ? multiviewSpots(arrangement.layout, { width: size.width, height: size.height, gap: GAP }) : null;
   const fit = !IS_TV && size ? multiviewFit(arrangement.layout, { width: size.width, height: size.height, gap: GAP }) : null;
   const grid = multiviewCut(arrangement.layout).grid;
-  // The group's other channels, the sampler reading those in view.
+  // The group's other channels use cached previews while the live spots own the connections.
   const stripIds = useMemo(() => ids.filter((id) => !arrangement.spots.includes(id)).slice(0, STRIP_LIMIT), [ids, arrangement.spots]);
   const strip = placement?.strip ?? null;
   const cell = placement?.cell ?? 0;
@@ -241,7 +238,7 @@ export default function MultiviewScreen() {
   const [stageY, setStageY] = useState(0);
   const onStageScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => setStageY(event.nativeEvent.contentOffset.y);
   // The stage's top-left corner in the window, where the player's frame is measured from.
-  const containerRef = useRef<View>(null);
+  const containerRef = useRef<ViewInstance>(null);
   const [stageOrigin, setStageOrigin] = useState<{ x: number; y: number } | null>(null);
   const measureStage = useCallback(() => {
     containerRef.current?.measureInWindow((x, y) => setStageOrigin((prev) => (prev && prev.x === x + insets.left && prev.y === y + headerHeight ? prev : { x: x + insets.left, y: y + headerHeight })));
@@ -264,22 +261,26 @@ export default function MultiviewScreen() {
   const groupTo = group && groupCardHeight > 0 && size ? multiviewGroupCount(group, Math.floor((stageY - group.y + size.height) / groupCardHeight) + 1) : 0;
   const stripVisible = strip && cell > 0 ? stripIds.slice(stripFrom, stripFrom + Math.ceil(strip.width / cell) + 1) : group ? stripIds.slice(groupFrom, groupTo) : [];
   const stripKey = stripVisible.join(",");
-  const toSound = useCallback((id: string) => save(placeChannel(arrangement, sound, id)), [arrangement, sound, save]);
+  const toSound = useCallback(
+    (id: string) => {
+      save(placeChannel(arrangement, sound, id));
+      setFocusPick((prev) => ({ id, turn: prev.turn + 1 }));
+    },
+    [arrangement, sound, save],
+  );
 
   const autoUpdate = preferences.autoUpdate;
-  useEffect(() => {
-    if (!autoUpdate) return;
+  React.useLayoutEffect(() => {
     setLiveFramesActive("multiview", isFocused);
     return () => setLiveFramesActive("multiview", false);
-  }, [autoUpdate, isFocused]);
+  }, [isFocused]);
   useEffect(() => {
-    const spots = arrangement.spots.filter((id, index): id is string => !!id && index !== sound && !liveTileUrl(id));
-    setLiveFrameViewable("multiview", [...spots, ...(stripKey ? stripKey.split(",") : [])]);
-  }, [arrangement.spots, sound, stripKey, version]);
+    setLiveFrameViewable("multiview", autoUpdate && stripKey ? stripKey.split(",") : []);
+  }, [autoUpdate, stripKey]);
   useEffect(() => () => setLiveFrameViewable("multiview", []), []);
 
   // The spot's label, ring and buttons, drawn by the player host over the inline picture, which covers the tile.
-  const { setOverlay, muted, toggleMute } = player;
+  const { setOverlay, muted, toggleMute, playing: playerPlaying, failed: playerFailed } = player;
   const soundWidth = soundRect?.width ?? 0;
   const soundHeight = soundRect?.height ?? 0;
   // Only while this screen shows: another screen's inline session draws its own copy.
@@ -298,11 +299,13 @@ export default function MultiviewScreen() {
           onSelect={() => select(sound)}
           onFailed={ignore}
           onLongPress={() => spotSheet(sound)}
+          inPlayer={{ playing: playerPlaying }}
+          failed={playerFailed}
           overlay={{ actions: <PinnedCornerButtons accent={accent} muted={muted} onToggleMute={toggleMute} record={recordButton} inset={ACTIONS_INSET} /> }}
         />
       ),
     );
-  }, [isFocused, setOverlay, soundChannel, soundWidth, soundHeight, nowMs, select, sound, spotSheet, accent, muted, toggleMute, recordButton]);
+  }, [isFocused, setOverlay, soundChannel, soundWidth, soundHeight, nowMs, select, sound, spotSheet, accent, muted, toggleMute, recordButton, playerPlaying, playerFailed]);
 
   const featured = multiviewFeatured(arrangement.layout);
   const lastCard = stripIds.length > 0 ? multiviewStripCard(stripIds.length - 1, grid, cell, GAP) : null;
@@ -349,8 +352,15 @@ export default function MultiviewScreen() {
   const spots = spotRects.map((rect, index) => {
     const id = arrangement.spots[index];
     const channel = id ? byId.get(id) : undefined;
-    if (!id) return <MultiviewEmptySpot key={`empty-${index}`} rect={rect} onPress={() => pick(index)} />;
-    if (!channel) return null;
+    const lost = !!id && !channel && !wallLoading && readKey === spotKey;
+    if (!id || lost) return <MultiviewEmptySpot key={`empty-${index}`} rect={rect} onPress={() => pick(index)} />;
+    if (!channel) {
+      return (
+        <View key={id} style={[styles.waiting, { left: rect.x, top: rect.y, width: rect.width, height: rect.height }]} testID="multiview-spot-loading">
+          <ActivityIndicator size="large" color={COLORS.TEXT_SECONDARY} />
+        </View>
+      );
+    }
     const inPlayer = !IS_TV && index === sound;
     return (
       <MultiviewTile
@@ -360,15 +370,18 @@ export default function MultiviewScreen() {
         main={index === sound}
         liveUrl={index < liveCount && !inPlayer ? liveTileUrl(id) : null}
         inPlayer={inPlayer ? { playing: player.playing } : undefined}
-        failed={index === sound && (inPlayer ? player.failed : liveTileFailed(id))}
+        opening={!inPlayer && liveTileOpening(id)}
+        failed={inPlayer ? player.failed : liveTileOff(id)}
         visible={isFocused}
         program={channel.CurrentProgram}
         nowMs={nowMs}
         hasTVPreferredFocus={featured ? index === 0 : index === sound}
         onSelect={() => select(index)}
         onFailed={noteLiveTileFailed}
+        onPlaying={noteLiveTilePlaying}
         onLongPress={() => spotSheet(index)}
-        hint={hint}
+        spot
+        focusToken={focusPick.id === id ? focusPick.turn : 0}
       />
     );
   });
@@ -420,6 +433,12 @@ const styles = StyleSheet.create({
   },
   strip: {
     position: "absolute",
+  },
+  waiting: {
+    position: "absolute",
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.SURFACE_SUNKEN,
   },
   cutBacking: {
     position: "absolute",

@@ -29,26 +29,27 @@ Reference for the Jellyfin API surface: server connection, video streaming, libr
 `services/jellyfin/`. **Always import from `@/services/jellyfinApi`**: a dozen test files
 mock that specifier, so bypassing it silently defeats their mocks.
 
-| Module                  | Owns                                                                                                                                                                        |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `constants.ts`          | Client identity, `STORAGE_KEYS`, quality presets, `API_TIMEOUTS`, `JELLYFIN_TIME`, BaseItemKind allowlists                                                                  |
-| `events.ts`             | The four pub/sub buses: auth, favorite, played, resume                                                                                                                      |
-| `cacheKeys.ts`          | `filtersCacheKey` and the `invalidate*` eviction rules                                                                                                                      |
-| `media.ts`              | `isCodecSupported`, `needsTranscoding`, `isAudioOnly`, `formatDuration` (all pure)                                                                                          |
-| `session.ts`            | Credential cache, `getConfig`/`refreshConfig`/`waitForConfig`, `getAuthHeader`, `throwRequestError`, `signOut`, `clearContentCaches`, quality settings, module-load warm-up |
-| `connection.ts`         | `checkServerInfo`, `resolveServerConnection`, saved-server list, `evaluateSavedConnection`, `restoreLastConnection`                                                         |
-| `auth.ts`               | Quick Connect, `authenticateByName`, `saveAuthResult`, stored-credential readers                                                                                            |
-| `demo.ts`               | `connectToDemoServer`, `isDemoMode`, `disconnectFromDemo`                                                                                                                   |
-| `library.ts`            | `fetchUserViews`, `fetchFolderContents`, `fetchFilteredVideos`, `fetchFavoriteIds`, `isFolder`/`isPhoto`, view-root filter resolution                                       |
-| `items.ts`              | `fetchVideoDetails`, `fetchLibraryVideos`, `fetchLibraryName`, `fetchPlaylistContents`, `fetchItemsByIds`, `fetchRecursiveVideos`                                           |
-| `facets.ts`             | `fetchLibraryGenres`, `fetchLibraryArtists`, `fetchLibraryYears`                                                                                                            |
-| `search.ts`             | `searchVideos` plus year/genre/artist query parsing and Series expansion                                                                                                    |
-| `userData.ts`           | `setVideoFavorite`, `setVideoPlayed`, `markItemPlayed`                                                                                                                      |
-| `displayPreferences.ts` | `getDisplayPreferences`, `updateDisplayPreferences`: the per-user, per-client key/value store; a write reads first and merges because the server replaces the custom set    |
-| `playback.ts`           | `/Sessions/Playing*` reports, `updateUserItemData`, `fetchResumeItems`, `fetchRecentlyPlayed`, `clearResumePosition`                                                        |
-| `streamUrls.ts`         | `getVideoStreamUrl`, `getTranscodingStreamUrl`                                                                                                                              |
-| `images.ts`             | `getPosterUrl`, `getPhotoUrl`, `getBackdropBlurUrl`, `getFolderThumbnailUrl`, `hasPoster`                                                                                   |
-| `subtitles.ts`          | `getBurnInSubtitleStream`, `getTextSubtitleStreams`, `isImageBasedSubtitleCodec`, `getSubtitleUrl`                                                                          |
+| Module                  | Owns                                                                                                                                                                                                       |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `constants.ts`          | Client identity, `STORAGE_KEYS`, quality presets, `API_TIMEOUTS`, `JELLYFIN_TIME`, BaseItemKind allowlists                                                                                                 |
+| `events.ts`             | The four pub/sub buses: auth, favorite, played, resume                                                                                                                                                     |
+| `cacheKeys.ts`          | `filtersCacheKey` and the `invalidate*` eviction rules                                                                                                                                                     |
+| `media.ts`              | `isCodecSupported`, `needsTranscoding`, `isAudioOnly`, `formatDuration` (all pure)                                                                                                                         |
+| `session.ts`            | Credential cache, `getConfig`/`refreshConfig`/`waitForConfig`, `getAuthHeader`, `throwRequestError`, `signOut`, `clearContentCaches`, quality settings, module-load warm-up                                |
+| `connection.ts`         | `checkServerInfo`, `resolveServerConnection`, saved-server list, `evaluateSavedConnection`, `restoreLastConnection`                                                                                        |
+| `auth.ts`               | Quick Connect, `authenticateByName`, `saveAuthResult`, stored-credential readers                                                                                                                           |
+| `demo.ts`               | `connectToDemoServer`, `isDemoMode`, `disconnectFromDemo`                                                                                                                                                  |
+| `library.ts`            | `fetchUserViews`, `fetchFolderContents`, `fetchFilteredVideos`, `fetchFavoriteIds`, `isFolder`/`isPhoto`, view-root filter resolution                                                                      |
+| `items.ts`              | `fetchVideoDetails`, `fetchLibraryVideos`, `fetchLibraryName`, `fetchPlaylistContents`, `fetchItemsByIds`, `fetchRecursiveVideos`                                                                          |
+| `facets.ts`             | `fetchLibraryGenres`, `fetchLibraryArtists`, `fetchLibraryYears`                                                                                                                                           |
+| `search.ts`             | `searchVideos` plus year/genre/artist query parsing and Series expansion                                                                                                                                   |
+| `userData.ts`           | `setVideoFavorite`, `setVideoPlayed`, `markItemPlayed`                                                                                                                                                     |
+| `displayPreferences.ts` | `getDisplayPreferences`, `updateDisplayPreferences`: the per-user, per-client key/value store; a write reads first and merges because the server replaces the custom set                                   |
+| `homeSections.ts`       | `fetchHomeSetup`: the account's home sections (`CustomPrefs.homesection0..9` of the `usersettings` record, client `emby`) and `LatestItemsExcludes` from `/Users/Me`; `fetchNextUpItems` (`/Shows/NextUp`) |
+| `playback.ts`           | `/Sessions/Playing*` reports, `updateUserItemData`, `fetchResumeItems`, `fetchRecentlyPlayed`, `clearResumePosition`                                                                                       |
+| `streamUrls.ts`         | `getVideoStreamUrl`, `getTranscodingStreamUrl`                                                                                                                                                             |
+| `images.ts`             | `getPosterUrl`, `getPhotoUrl`, `getBackdropBlurUrl`, `getFolderThumbnailUrl`, `hasPoster`                                                                                                                  |
+| `subtitles.ts`          | `getBurnInSubtitleStream`, `getTextSubtitleStreams`, `isImageBasedSubtitleCodec`, `getSubtitleUrl`                                                                                                         |
 
 Two placements are load-bearing rather than tidy:
 
@@ -91,6 +92,28 @@ This document provides a reference for the `services/jellyfinApi.ts` public surf
 | `fetchPlaylistContents(playlistId, startIndex, limit)` | Get playlist items     | `Promise<{items, total}>` |
 | `fetchVideoDetails(videoId)`                           | Get video metadata     | `Promise<VideoMetadata>`  |
 | `fetchUserViews()`                                     | Get root library views | `Promise<JellyfinItem[]>` |
+
+### Home sections a server can send
+
+`CustomPrefs.homesection0` to `homesection9` are the ten slots of Home, top to bottom. Besides Jellyfin's own values, Tomo reads these markers for its favorites rows (`FAVORITE_GROUPS` in `utils/homeRows.ts`). They are public: never rename one.
+
+| Value                 | Row                               |
+| --------------------- | --------------------------------- |
+| `favorites`           | Every type without its own marker |
+| `favoritemovies`      | Favorite Movies                   |
+| `favoriteseries`      | Favorite Shows                    |
+| `favoriteepisodes`    | Favorite Episodes                 |
+| `favoritevideos`      | Favorite Videos                   |
+| `favoritecollections` | Favorite Collections              |
+| `favoritealbums`      | Favorite Albums                   |
+| `favoritesongs`       | Favorite Songs                    |
+| `favoritechannels`    | Favorite Channels                 |
+
+- The viewer's choice wins: Hidden draws none, and the Minimal Home reads no sections.
+- A server that sends any marker gets only the favorites it sent; `favorites` covers every type it did not send by name. With no marker, all favorites are drawn at the bottom.
+- Single section: the one row, with every type, is drawn at the first marker of any type.
+- `none` means no row: Home skips that slot and leaves no gap.
+- Stock Jellyfin saves only its own values, so the markers are for servers that implement its API.
 
 ## Search
 

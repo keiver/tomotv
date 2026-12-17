@@ -3,7 +3,6 @@ import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { SectionListCard, type RowGroup, type RowPlace } from "@/components/settings/SectionListCard";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { SunkenTextInput } from "@/components/sunken-text-input";
 import { COLORS } from "@/constants/colors";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
@@ -19,6 +18,7 @@ import { Platform, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
+const STACKED = !IS_TV && !IS_PAD;
 
 interface KeyFieldSpec {
   name: SubtitleKeyName;
@@ -119,7 +119,7 @@ export default function SubtitleSettingsScreen() {
           icon="search"
           title={t("subtitles.find")}
           subtitle={t("subtitles.findHint")}
-          trailingIcon={findSubtitles ? tick : undefined}
+          switchedOn={findSubtitles}
           onPress={toggleFind}
           onFocus={place.onFocus}
           onBlur={place.onBlur}
@@ -127,7 +127,6 @@ export default function SubtitleSettingsScreen() {
           isFirst={place.isFirst}
           isLast={place.isLast}
           moreBelow={place.moreBelow}
-          accessibilityState={{ checked: findSubtitles }}
         />
       );
     }
@@ -136,14 +135,13 @@ export default function SubtitleSettingsScreen() {
         <ListRow
           icon="cloud-upload-outline"
           title={t("subtitles.save")}
-          trailingIcon={saveSubtitles ? tick : undefined}
+          switchedOn={saveSubtitles}
           onPress={toggleSave}
           onFocus={place.onFocus}
           onBlur={place.onBlur}
           isFirst={place.isFirst}
           isLast={place.isLast}
           moreBelow={place.moreBelow}
-          accessibilityState={{ checked: saveSubtitles }}
         />
       );
     }
@@ -193,12 +191,10 @@ const styles = StyleSheet.create({
     flexShrink: 1,
   },
   fieldRow: {
-    flexDirection: "row",
+    flexDirection: STACKED ? "column" : "row",
     gap: IS_TV ? 20 : 12,
     paddingHorizontal: IS_TV ? 32 : 20,
     paddingVertical: IS_TV ? 12 : 8,
   },
-  field: {
-    flex: 1,
-  },
+  field: STACKED ? {} : { flex: 1 },
 });

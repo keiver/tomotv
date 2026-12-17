@@ -21,6 +21,8 @@ interface LinkSpeedHeadingProps {
   measuring: boolean;
   /** The last tap's answer; while set it replaces the figure until the next focus or tap. */
   outcome?: LinkRateOutcome | null;
+  /** The device has no network path: an unmeasured link shows no figure. */
+  offline?: boolean;
   /** A press on the heading asks for a fresh measurement. */
   onRemeasure?: () => void;
   /** TV focus lets the card below use this heading as its top edge. */
@@ -29,7 +31,7 @@ interface LinkSpeedHeadingProps {
 }
 
 /** The streaming heading: measured server speed, a press re-measures it. */
-export function LinkSpeedHeading({ title, measuredBps, measuring, outcome, onRemeasure, onFocus, onBlur }: LinkSpeedHeadingProps) {
+export function LinkSpeedHeading({ title, measuredBps, measuring, outcome, offline = false, onRemeasure, onFocus, onBlur }: LinkSpeedHeadingProps) {
   const measured = measuredBps != null && !measuring;
   // The tap's answer outranks everything but a running check: a press always shows its outcome.
   const answered = !measuring ? outcome : null;
@@ -39,7 +41,9 @@ export function LinkSpeedHeading({ title, measuredBps, measuring, outcome, onRem
     : answered
       ? t(answered === "linkBusy" ? "settings.linkBusy" : "settings.noReading")
       : measuredBps == null
-        ? t("settings.notMeasured")
+        ? offline
+          ? ""
+          : t("settings.notMeasured")
         : formatMbps(measuredBps);
   const spoken = measured ? t("settings.streamingConn").replace("{rate}", rate) : t("settings.streamingRate").replace("{rate}", rate);
   // A colour is a verdict, so only a landed measurement gets one: green while the

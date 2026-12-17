@@ -185,7 +185,7 @@ extension RemuxSession {
     func iframePlaylistResponse() -> LocalHTTPResponse {
         guard let entries = iframeTimeline() else { return .notFound }
         let playlist = entries.playlist(durationSeconds: durationSeconds, targetDuration: sessionTargetDuration())
-        return .data(Data(playlist.utf8), contentType: "application/vnd.apple.mpegurl")
+        return .mediaPlaylist(playlist)
     }
 
     func iframeInitResponse() -> LocalHTTPResponse {

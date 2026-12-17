@@ -6,15 +6,15 @@
  * Usage:
  *   node scripts/appstore-testflight.mjs <buildNumber> [--platform MAC_OS] [--no-submit]
  */
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { readMetadata } from "./appstore/metadata.mjs";
-import { selectedPlatforms } from "./appstore/platforms.mjs";
-import { setWhatToTest, submitForExternalTesting } from "./appstore/testflight.mjs";
+import { readListing } from "./appstore/listing.mjs";
+import { appRecord, selectedPlatforms } from "./appstore/platforms.mjs";
+import { SUBMIT_REQUESTS, WHAT_TO_TEST_REQUESTS, setWhatToTest, submitForExternalTesting } from "./appstore/testflight.mjs";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
+import { appVersion, failureText, commandOptions } from "./appstore/cli.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUNDLE_ID = "dev.keiver.tomotv";
@@ -26,26 +26,29 @@ function fail(msg) {
 }
 
 async function main() {
-  const buildNumber = process.argv[2];
-  if (!/^\d+$/.test(buildNumber ?? "")) fail("Usage: node scripts/appstore-testflight.mjs <buildNumber> [--platform MAC_OS] [--no-submit]");
-  const version = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
-  const submit = !process.argv.includes("--no-submit");
+  const usage = "Usage: node scripts/appstore-testflight.mjs <buildNumber> [--platform MAC_OS] [--no-submit]";
+  const options = commandOptions({ flags: ["--no-submit"], values: ["--platform"], positionals: 1 }, fail, usage);
+  const buildNumber = options.positionals[0];
+  if (!/^\d+$/.test(buildNumber)) fail(usage);
+  const platforms = selectedPlatforms(options.opt("--platform"));
+  const version = appVersion(ROOT);
+  const submit = !options.flag("--no-submit");
   const api = client(ascEnv(ROOT));
-  const app = (await api.get(`/v1/apps?filter[bundleId]=${BUNDLE_ID}`)).data[0];
-  if (!app) fail(`No app with bundle id ${BUNDLE_ID} on this account`);
+  process.on("exit", () => console.log(api.usage()));
+  const app = await appRecord(api, BUNDLE_ID);
   let group = null;
   if (submit) {
-    const groups = await api.get(`/v1/apps/${app.id}/betaGroups?limit=200`);
+    const groups = await api.list(`/v1/apps/${app.id}/betaGroups?limit=200`);
     group = groups.data.find((g) => g.attributes.name === EXTERNAL_GROUP && !g.attributes.isInternalGroup);
     if (!group) fail(`No external TestFlight group named ${EXTERNAL_GROUP}`);
   }
-  const english = readMetadata(ROOT, version)["en-US"] ?? {};
+  const english = readListing(ROOT, version)["en-US"] ?? {};
 
-  const platformArg = process.argv.indexOf("--platform");
-  for (const platform of selectedPlatforms(platformArg > 0 ? process.argv[platformArg + 1] : null)) {
+  api.requireRequests(platforms.length * (WHAT_TO_TEST_REQUESTS + (submit ? SUBMIT_REQUESTS : 0)), submit ? "Setting What to Test and submitting for beta review" : "Setting What to Test");
+  for (const platform of platforms) {
     console.log(`  ${(await setWhatToTest(api, app.id, platform, version, buildNumber, english[`whatsNew.${platform}`] ?? null)).reason}`);
     if (submit) console.log(`  ${(await submitForExternalTesting(api, app.id, platform, version, buildNumber, group.id)).reason}`);
   }
 }
 
-main().catch((e) => fail(e.message));
+main().catch((e) => fail(failureText(e)));

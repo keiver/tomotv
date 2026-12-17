@@ -54,6 +54,7 @@ jest.mock("@keiver/tomo-live", () => ({
 import { cancelTimer, createTimer, deleteItem, deleteRecording, fetchInProgressRecording, fetchTimers, readRecordingStart } from "@/services/jellyfinApi";
 import {
   ADMIT_WAIT_MS,
+  AnotherRecordingError,
   adjacentPlayableChannelId,
   admitOnOneConnection,
   admitUntilPlaying,
@@ -65,12 +66,15 @@ import {
   recordingChecking,
   recordingOrigins,
   recordingWhenReady,
+  recordingToReplace,
   reserveForRecording,
   resetRecordingHoldsForTests,
+  stopRecording,
   stopRecordingAndPlay,
   stopRecordingCheck,
   syncRecordingHolds,
 } from "@/services/recordingHold";
+import { refreshRecordingStatus } from "@/services/recordingStatus";
 import { hideRefusedRecording } from "@/services/refusedRecordings";
 import { showToast } from "@/services/toast";
 import { learnOriginConnectionBudget, originConnectionLimit, originConnections, setOriginRecording } from "@keiver/tomo-engine";
@@ -84,22 +88,15 @@ const VIDEO = new Uint8Array([0x47, 0x40, 0x00]);
 const REFUSAL = new TextEncoder().encode('{"error": "Stream limit exceeded"}');
 const EMPTY = new Uint8Array(0);
 
-/** A server whose recordings go through `items` in order: each one is in progress until its timer is cancelled. */
-function serveRecordings(timers: JellyfinTimer[], reads: Uint8Array[]): void {
-  let current = 0;
+/** A single server timer can stay empty for several reads before video arrives. */
+function serveRecording(live: JellyfinTimer, reads: Uint8Array[]): void {
   const cancelled = new Set<string>();
   (fetchTimers as jest.Mock).mockImplementation(async () => {
-    const live = timers[Math.min(current, timers.length - 1)];
     return [{ ...live, Status: cancelled.has(live.Id) ? "Cancelled" : "InProgress" }];
   });
   (fetchInProgressRecording as jest.Mock).mockImplementation(async (timerId: string) => (cancelled.has(timerId) ? null : { Id: `rec-${timerId}`, ChannelId: "ch-a" }));
   (cancelTimer as jest.Mock).mockImplementation(async (timerId: string) => {
     cancelled.add(timerId);
-  });
-  (createTimer as jest.Mock).mockImplementation(async () => {
-    current += 1;
-    // A program's airing comes back under its own id.
-    cancelled.delete(timers[Math.min(current, timers.length - 1)].Id);
   });
   (readRecordingStart as jest.Mock).mockReset();
   for (const read of reads) (readRecordingStart as jest.Mock).mockResolvedValueOnce(read);
@@ -108,7 +105,10 @@ function serveRecordings(timers: JellyfinTimer[], reads: Uint8Array[]): void {
 beforeEach(() => {
   jest.useFakeTimers({ now: NOW });
   jest.clearAllMocks();
-  (originConnections as jest.Mock).mockReset().mockResolvedValue({ budget: 1, active: 0, held: false });
+  jest
+    .mocked(originConnections)
+    .mockReset()
+    .mockImplementation(async (key) => ({ budget: 1, active: 0, held: mockHeld.has(key) }));
   (originConnectionLimit as jest.Mock).mockReset().mockReturnValue(1);
   (fetchInProgressRecording as jest.Mock).mockReset().mockResolvedValue(null);
   (fetchTimers as jest.Mock).mockReset().mockResolvedValue([]);
@@ -211,26 +211,17 @@ describe("syncRecordingHolds", () => {
     expect(showToast).toHaveBeenCalledTimes(1);
   });
 
-  it("checks a scheduled recording that starts while this device reads its provider, making a program's airing again from its defaults", async () => {
-    const starting = timer("t", "ch-a", -500, 60_000, "New", "prog-1");
+  it.each([undefined, "prog-1"])("keeps the scheduled timer through empty startup reads (%s)", async (programId) => {
+    const starting = timer("t", "ch-a", -500, 60_000, "New", programId);
     mockStatus.active = [starting];
     (originConnections as jest.Mock).mockResolvedValueOnce({ budget: 1, active: 1, held: false });
-    serveRecordings([starting, { ...starting, Id: "t" }], [EMPTY, REFUSAL, VIDEO]);
+    serveRecording(starting, [EMPTY, EMPTY, VIDEO]);
     syncRecordingHolds(NOW);
     await jest.advanceTimersByTimeAsync(2_000);
-    expect(cancelTimer).toHaveBeenCalledWith("t");
-    expect(createTimer).toHaveBeenCalledWith({ ProgramId: "prog-1", PrePaddingSeconds: 0 });
+    expect(readRecordingStart).toHaveBeenCalledTimes(3);
+    expect(cancelTimer).not.toHaveBeenCalled();
+    expect(createTimer).not.toHaveBeenCalled();
     expect(recordingChecking("ch-a")).toBe(false);
-  });
-
-  it("makes a manual timer again with its own end", async () => {
-    const starting = timer("t", "ch-a", -500, 60_000);
-    mockStatus.active = [starting];
-    (originConnections as jest.Mock).mockResolvedValueOnce({ budget: 1, active: 1, held: false });
-    serveRecordings([starting, timer("t2", "ch-a", 0, 60_000)], [EMPTY, REFUSAL, VIDEO]);
-    syncRecordingHolds(NOW);
-    await jest.advanceTimersByTimeAsync(2_000);
-    expect(createTimer).toHaveBeenCalledWith(expect.objectContaining({ ChannelId: "ch-a", Name: "t", EndDate: at(60_000) }));
   });
 
   it("leaves a scheduled recording alone when this device was not reading its provider", async () => {
@@ -242,50 +233,32 @@ describe("syncRecordingHolds", () => {
 });
 
 describe("checkNewRecording", () => {
-  it("is done when the recording's first byte is video", async () => {
-    serveRecordings([timer("t", "ch-a", 0, 60_000, "InProgress")], [VIDEO]);
-    const recreate = jest.fn(async () => undefined);
-    await checkNewRecording("ch-a", undefined, recreate);
+  it("waits for the original recording without cancelling, deleting or replacing it", async () => {
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), [EMPTY, EMPTY, VIDEO]);
+    const checked = checkNewRecording("ch-a");
+    await jest.advanceTimersByTimeAsync(2_000);
+    await checked;
+    expect(readRecordingStart).toHaveBeenCalledTimes(3);
     expect(cancelTimer).not.toHaveBeenCalled();
-    expect(recreate).not.toHaveBeenCalled();
+    expect(deleteItem).not.toHaveBeenCalled();
+    expect(createTimer).not.toHaveBeenCalled();
   });
 
-  it("cancels an empty recording that turns out refused and makes it again until a read finds video", async () => {
-    serveRecordings(
-      [timer("t1", "ch-a", 0, 60_000, "InProgress"), timer("t2", "ch-a", 0, 60_000, "InProgress"), timer("t3", "ch-a", 0, 60_000, "InProgress")],
-      [EMPTY, REFUSAL, EMPTY, REFUSAL, VIDEO],
-    );
-    const recreate = jest.fn(async () => {
-      await (createTimer as jest.Mock)();
-    });
-    const checked = checkNewRecording("ch-a", undefined, recreate);
-    await jest.advanceTimersByTimeAsync(5_000);
+  it("leaves a stalled writer alone after the startup check times out", async () => {
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), []);
+    (readRecordingStart as jest.Mock).mockResolvedValue(EMPTY);
+    const checked = checkNewRecording("ch-a");
+    await jest.advanceTimersByTimeAsync(30_000);
     await checked;
-    expect((cancelTimer as jest.Mock).mock.calls).toEqual([["t1"], ["t2"]]);
-    expect(recreate).toHaveBeenCalledTimes(2);
-  });
-
-  it("stops after two cancels that found video, making the recording once more", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress"), timer("t2", "ch-a", 0, 60_000, "InProgress"), timer("t3", "ch-a", 0, 60_000, "InProgress")], [EMPTY, VIDEO, EMPTY, VIDEO]);
-    const recreate = jest.fn(async () => {
-      await (createTimer as jest.Mock)();
-    });
-    const checked = checkNewRecording("ch-a", undefined, recreate);
-    await jest.advanceTimersByTimeAsync(5_000);
-    await checked;
-    expect(cancelTimer).toHaveBeenCalledTimes(2);
-    expect(recreate).toHaveBeenCalledTimes(2);
-    expect(readRecordingStart).toHaveBeenCalledTimes(4);
+    expect(recordingChecking("ch-a")).toBe(false);
+    expect(cancelTimer).not.toHaveBeenCalled();
+    expect(createTimer).not.toHaveBeenCalled();
   });
 
   it("keeps the provider held while the recording is checked", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress")], []);
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), []);
     (fetchInProgressRecording as jest.Mock).mockResolvedValue(null);
-    void checkNewRecording(
-      "ch-a",
-      undefined,
-      jest.fn(async () => undefined),
-    );
+    void checkNewRecording("ch-a");
     await jest.advanceTimersByTimeAsync(0);
     expect(recordingChecking("ch-a")).toBe(true);
     expect(setOriginRecording).toHaveBeenCalledWith("a.example", true);
@@ -293,46 +266,41 @@ describe("checkNewRecording", () => {
     expect(setOriginRecording).not.toHaveBeenCalledWith("a.example", false);
   });
 
-  it("ends and lets the provider go when the timer is cancelled anywhere before its recording appears", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress")], []);
-    (fetchInProgressRecording as jest.Mock).mockResolvedValue(null);
-    const recreate = jest.fn(async () => undefined);
-    const checked = checkNewRecording("ch-a", undefined, recreate);
+  it("honors a stop on another device after the first empty read", async () => {
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), [EMPTY]);
+    const checked = checkNewRecording("ch-a");
     await jest.advanceTimersByTimeAsync(500);
     expect(recordingChecking("ch-a")).toBe(true);
+    expect(readRecordingStart).toHaveBeenCalledTimes(1);
     (fetchTimers as jest.Mock).mockResolvedValue([]);
     await jest.advanceTimersByTimeAsync(500);
+    expect(cancelTimer).not.toHaveBeenCalled();
     await checked;
     expect(recordingChecking("ch-a")).toBe(false);
-    expect(recreate).not.toHaveBeenCalled();
+    expect(createTimer).not.toHaveBeenCalled();
     expect(setOriginRecording).toHaveBeenLastCalledWith("a.example", false);
   });
 
   it("ends without making the recording again once it is stopped on purpose", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress")], [EMPTY, REFUSAL]);
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), [EMPTY, REFUSAL]);
     (fetchInProgressRecording as jest.Mock).mockResolvedValue(null);
-    const recreate = jest.fn(async () => undefined);
-    const checked = checkNewRecording("ch-a", undefined, recreate);
+    const checked = checkNewRecording("ch-a");
     await jest.advanceTimersByTimeAsync(500);
     stopRecordingCheck("ch-a2");
-    await jest.advanceTimersByTimeAsync(500);
+    await jest.advanceTimersByTimeAsync(1000);
     await checked;
     expect(recordingChecking("ch-a")).toBe(false);
-    expect(recreate).not.toHaveBeenCalled();
+    expect(createTimer).not.toHaveBeenCalled();
   });
 });
 
 describe("the recording being checked", () => {
   it("is the held recording while the shared reading has no timer for it, and plays once its check found video", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress")], [VIDEO]);
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), [VIDEO]);
     (readRecordingStart as jest.Mock).mockReset();
     let readVideo: (bytes: Uint8Array) => void = () => {};
     (readRecordingStart as jest.Mock).mockImplementation(() => new Promise<Uint8Array>((resolve) => (readVideo = resolve)));
-    const checked = checkNewRecording(
-      "ch-a",
-      undefined,
-      jest.fn(async () => undefined),
-    );
+    const checked = checkNewRecording("ch-a");
     await jest.advanceTimersByTimeAsync(0);
     expect(heldRecording("ch-a2")?.Id).toBe("t1");
     let ready: { Id: string } | null | undefined;
@@ -387,23 +355,6 @@ describe("waiting for the provider to free its stream", () => {
     expect(providerStreamsInUse).toHaveBeenCalledWith("http://a.example/live/u/p/1", {});
   });
 
-  it("makes a refused recording again only once the provider counts a stream free", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress"), timer("t2", "ch-a", 0, 60_000, "InProgress")], [EMPTY, REFUSAL, VIDEO]);
-    let free = false;
-    (providerStreamsInUse as jest.Mock).mockImplementation(async () => ({ active: free ? 0 : 1, max: 1 }));
-    const recreate = jest.fn(async () => {
-      await (createTimer as jest.Mock)();
-    });
-    const checked = checkNewRecording("ch-a", undefined, recreate);
-    await jest.advanceTimersByTimeAsync(2_000);
-    expect(cancelTimer).toHaveBeenCalledWith("t1");
-    expect(recreate).not.toHaveBeenCalled();
-    free = true;
-    await jest.advanceTimersByTimeAsync(500);
-    await checked;
-    expect(recreate).toHaveBeenCalledTimes(1);
-  });
-
   it("never starts while the provider counts every stream, and keeps holding the provider past two minutes", async () => {
     (providerStreamsInUse as jest.Mock).mockResolvedValue({ active: 1, max: 1 });
     let reservation: Awaited<ReturnType<typeof reserveForRecording>> | undefined;
@@ -418,7 +369,7 @@ describe("waiting for the provider to free its stream", () => {
 
   it("keeps waiting through a failed account read once the provider has answered", async () => {
     (originConnectionLimit as jest.Mock).mockReturnValue(null);
-    (originConnections as jest.Mock).mockResolvedValue({ budget: null, active: 0, held: false });
+    jest.mocked(originConnections).mockImplementation(async (key) => ({ budget: null, active: 0, held: mockHeld.has(key) }));
     (providerStreamsInUse as jest.Mock).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValueOnce(null).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValue({ active: 0, max: 1 });
     let reservation: Awaited<ReturnType<typeof reserveForRecording>> | undefined;
     void reserveForRecording("ch-a").then((result) => (reservation = result));
@@ -426,6 +377,21 @@ describe("waiting for the provider to free its stream", () => {
     expect(reservation).toBeUndefined();
     await jest.advanceTimersByTimeAsync(1_000);
     expect(reservation?.free).toBe(true);
+  });
+
+  it("keeps waiting through a failed account read at a set limit of 1 once the provider has answered in the same wait", async () => {
+    (providerStreamsInUse as jest.Mock).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValueOnce(null).mockResolvedValueOnce({ active: 1, max: 1 }).mockResolvedValue({ active: 0, max: 1 });
+    let reservation: Awaited<ReturnType<typeof reserveForRecording>> | undefined;
+    void reserveForRecording("ch-a").then((result) => (reservation = result));
+    await jest.advanceTimersByTimeAsync(600);
+    expect(reservation).toBeUndefined();
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(reservation?.free).toBe(true);
+  });
+
+  it("starts at once when the account read fails and the provider has never answered", async () => {
+    expect((await reserveForRecording("ch-a"))?.free).toBe(true);
+    expect(providerStreamsInUse).toHaveBeenCalledTimes(1);
   });
 
   it("gives up without a timer when the viewer cancels or the span ends, and lets the provider go", async () => {
@@ -446,7 +412,7 @@ describe("waiting for the provider to free its stream", () => {
 describe("a provider's own limit", () => {
   beforeEach(() => {
     (originConnectionLimit as jest.Mock).mockReturnValue(null);
-    (originConnections as jest.Mock).mockResolvedValue({ budget: null, active: 0, held: false });
+    jest.mocked(originConnections).mockImplementation(async (key) => ({ budget: null, active: 0, held: mockHeld.has(key) }));
   });
 
   it("is read from its account once, and a limit of 1 is handed to the engine as learned", async () => {
@@ -468,45 +434,23 @@ describe("a provider's own limit", () => {
 });
 
 describe("a refused recording", () => {
-  it("is deleted, and a refusal while this device read the provider teaches the engine that count", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress"), timer("t2", "ch-a", 0, 60_000, "InProgress")], [EMPTY, REFUSAL, VIDEO]);
-    (originConnections as jest.Mock).mockResolvedValueOnce({ budget: null, active: 1, held: false });
-    const recreate = jest.fn(async () => {
-      await (createTimer as jest.Mock)();
-    });
-    const checked = checkNewRecording("ch-a", undefined, recreate);
-    await jest.advanceTimersByTimeAsync(3_000);
-    await checked;
-    expect(learnOriginConnectionBudget).toHaveBeenCalledWith("a.example", 1);
-    expect(deleteItem).toHaveBeenCalledWith("rec-t1");
-    expect(deleteRecording).not.toHaveBeenCalled();
-    expect(recreate).toHaveBeenCalledTimes(1);
-  });
-
-  it("has its entry dropped and hidden when the account may not delete files", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress"), timer("t2", "ch-a", 0, 60_000, "InProgress")], [EMPTY, REFUSAL, VIDEO]);
+  it("hides a stopped refusal when the account cannot delete files", async () => {
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), [REFUSAL]);
     (deleteItem as jest.Mock).mockRejectedValueOnce(new Error("Failed to delete item: 401"));
-    const checked = checkNewRecording(
-      "ch-a",
-      undefined,
-      jest.fn(async () => {
-        await (createTimer as jest.Mock)();
-      }),
-    );
-    await jest.advanceTimersByTimeAsync(3_000);
-    await checked;
+    await cancelRecording("t1");
+    await jest.advanceTimersByTimeAsync(500);
     expect(hideRefusedRecording).toHaveBeenCalledWith("rec-t1");
     expect(deleteRecording).toHaveBeenCalledWith("rec-t1");
   });
 
   it("is cleared once the viewer stops it, and a stopped recording that holds video is kept", async () => {
-    serveRecordings([timer("t1", "ch-a", 0, 60_000, "InProgress")], [REFUSAL]);
+    serveRecording(timer("t1", "ch-a", 0, 60_000, "InProgress"), [REFUSAL]);
     await cancelRecording("t1");
     await jest.advanceTimersByTimeAsync(500);
     expect(cancelTimer).toHaveBeenCalledWith("t1", "rec-t1");
     expect(deleteItem).toHaveBeenCalledWith("rec-t1");
     (deleteItem as jest.Mock).mockClear();
-    serveRecordings([timer("t2", "ch-a", 0, 60_000, "InProgress")], [VIDEO]);
+    serveRecording(timer("t2", "ch-a", 0, 60_000, "InProgress"), [VIDEO]);
     await cancelRecording("t2");
     await jest.advanceTimersByTimeAsync(500);
     expect(deleteItem).not.toHaveBeenCalled();
@@ -521,7 +465,7 @@ describe("a scheduled recording on a one-connection provider this device reads",
     syncRecordingHolds(NOW);
     await jest.advanceTimersByTimeAsync(0);
     expect(setOriginRecording).toHaveBeenCalledWith("a.example", true);
-    serveRecordings([{ ...soon, Status: "InProgress" }], [VIDEO]);
+    serveRecording({ ...soon, Status: "InProgress" }, [VIDEO]);
     (originConnections as jest.Mock).mockResolvedValue({ budget: 1, active: 0, held: true });
     await jest.advanceTimersByTimeAsync(51_000);
     expect(readRecordingStart).toHaveBeenCalledWith("rec-t");
@@ -529,6 +473,53 @@ describe("a scheduled recording on a one-connection provider this device reads",
 });
 
 describe("reserveForRecording", () => {
+  it.each(["hold", "count"])("requires the engine to confirm the %s before allowing the timer write and permits a retry", async (failure) => {
+    if (failure === "hold") jest.mocked(setOriginRecording).mockResolvedValueOnce(false);
+    else jest.mocked(originConnections).mockResolvedValueOnce(null);
+    await expect(reserveForRecording("ch-a")).rejects.toThrow("Could not confirm the recording hold");
+    expect(providerStreamsInUse).not.toHaveBeenCalled();
+    expect(mockHeld.has("a.example")).toBe(false);
+    const retry = await reserveForRecording("ch-a");
+    expect(retry?.free).toBe(true);
+    retry?.release();
+  });
+
+  it("refuses at once when another recording holds the provider, and when one starts during the wait", async () => {
+    const other = timer("other", "ch-a2", -1_000, 3_600_000, "InProgress");
+    Object.assign(mockStatus, { running: [other], active: [other] });
+    await expect(reserveForRecording("ch-a")).rejects.toBeInstanceOf(AnotherRecordingError);
+    expect(setOriginRecording).not.toHaveBeenCalled();
+    Object.assign(mockStatus, { running: [], active: [] });
+    jest.mocked(providerStreamsInUse).mockResolvedValue({ active: 1, max: 1 });
+    const refused = expect(reserveForRecording("ch-a")).rejects.toBeInstanceOf(AnotherRecordingError);
+    await jest.advanceTimersByTimeAsync(500);
+    Object.assign(mockStatus, { running: [other], active: [other] });
+    await jest.advanceTimersByTimeAsync(250);
+    await refused;
+    Object.assign(mockStatus, { running: [], active: [] });
+    jest.mocked(providerStreamsInUse).mockReset().mockResolvedValue(null);
+  });
+
+  it("takes the provider at once after the recording on it is stopped, while the engine is still clearing the old hold", async () => {
+    const old = timer("old", "ch-a2", -1_000, 3_600_000, "InProgress");
+    Object.assign(mockStatus, { running: [old], active: [old] });
+    syncRecordingHolds();
+    await jest.advanceTimersByTimeAsync(0);
+    expect((await recordingToReplace("ch-a"))?.Id).toBe("old");
+    jest.mocked(setOriginRecording).mockImplementationOnce(async (key) => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      mockHeld.delete(key);
+      return false;
+    });
+    jest.mocked(refreshRecordingStatus).mockImplementationOnce(async () => void Object.assign(mockStatus, { running: [], active: [] }));
+    const reserved = stopRecording(old, "ch-a").then(() => reserveForRecording("ch-a"));
+    await jest.advanceTimersByTimeAsync(100);
+    const slot = await reserved;
+    expect(cancelTimer).toHaveBeenCalledWith("old", undefined, true);
+    expect(slot?.free).toBe(true);
+    slot?.release();
+  });
+
   it("marks the provider recording and resolves once this device's reads close, with no further wait", async () => {
     (originConnections as jest.Mock).mockResolvedValueOnce({ budget: 1, active: 1, held: true }).mockResolvedValueOnce({ budget: 1, active: 1, held: true });
     let done = false;
@@ -591,7 +582,7 @@ describe("stopRecordingAndPlay", () => {
       done = true;
     });
     await jest.advanceTimersByTimeAsync(0);
-    expect(cancelTimer).toHaveBeenCalledWith("t");
+    expect(cancelTimer).toHaveBeenCalledWith("t", undefined, true);
     await jest.advanceTimersByTimeAsync(300);
     await stopping;
     expect(done).toBe(true);

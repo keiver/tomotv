@@ -6,7 +6,7 @@ import { useCardPalette } from "@/hooks/useCardPalette";
 import { t } from "@/services/i18n";
 import React, { useState } from "react";
 import type { NativeStackHeaderItemButton } from "expo-router";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 /** The symbol names the phone's native bar items accept; the TV cells draw the same names. */
@@ -24,7 +24,7 @@ interface HudActionProps {
   onPress: () => void;
   /** Stays focusable so TV focus is never ejected; presses drop. */
   disabled?: boolean;
-  forwardedRef?: (node: View | null) => void;
+  forwardedRef?: (node: ViewInstance | null) => void;
   /** Draws the label beside the icon, as a group cell draws its name. */
   titled?: boolean;
   /** Rounds the bottom-left corner to the card's it sits in; the focus ring follows. */
@@ -80,7 +80,7 @@ interface GuideCornerActionsProps {
   /** A recording is in progress: the Recordings glyph turns red and breathes. */
   recording?: boolean;
   /** The first cell's node, the guide cells' fallback Up target. */
-  onFirstRef?: (node: View | null) => void;
+  onFirstRef?: (node: ViewInstance | null) => void;
   /** TV: the Channels cell claims focus as the screen opens. */
   claimFocus?: boolean;
 }

@@ -24,16 +24,37 @@ enum ImageWriter {
     }
 
     /// The alpha byte is skipped: JPEG has no transparency and a keyframe has none to keep.
-    /// `enhanced` runs the picture through Core Image's auto adjustment first.
+    /// `enhanced` runs the picture through Core Image's auto adjustment, a vibrance lift and a light sharpen first.
     static func jpeg(_ rgba: Data, width: Int, height: Int, quality: Double, enhanced: Bool = false, to url: URL) -> Bool {
         let properties = [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary
         return write(rgba, width: width, height: height, alpha: .noneSkipLast, uti: JPEG_UTI, properties: properties, enhanced: enhanced, to: url)
     }
 
     private static let context = CIContext()
+    private static let vibrance = 0.3
+    private static let sharpness = 0.5
 
-    /// The enhance pass of Core Image's auto adjustment, read off the picture itself: vibrance,
-    /// a tone curve and a shadow lift. Faces and red eye are not looked for.
+    /// Tightly packed little-endian RGBA64 in `space` (`CGColorSpace.itur_2100_PQ` and the like) as 8-bit sRGB RGBA,
+    /// tone-mapped through `kCIImageToneMapHDRtoSDR`. Nil when the bitmap cannot be read or rendered.
+    static func sdr(_ rgba64: Data, width: Int, height: Int, space: CFString) -> Data? {
+        guard let colorSpace = CGColorSpace(name: space), let srgb = CGColorSpace(name: CGColorSpace.sRGB),
+              let provider = CGDataProvider(data: rgba64 as CFData),
+              let image = CGImage(width: width, height: height, bitsPerComponent: 16, bitsPerPixel: 64, bytesPerRow: width * 8,
+                                  space: colorSpace,
+                                  bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue | CGBitmapInfo.byteOrder16Little.rawValue),
+                                  provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent) else { return nil }
+        let picture = CIImage(cgImage: image, options: [.toneMapHDRtoSDR: true])
+        var out = Data(count: width * height * 4)
+        let rendered = out.withUnsafeMutableBytes { raw -> Bool in
+            guard let base = raw.baseAddress else { return false }
+            context.render(picture, toBitmap: base, rowBytes: width * 4, bounds: picture.extent, format: .RGBA8, colorSpace: srgb)
+            return true
+        }
+        return rendered ? out : nil
+    }
+
+    /// The enhance pass of Core Image's auto adjustment, read off the picture itself (vibrance, a tone
+    /// curve and a shadow lift; no faces or red eye), then a fixed vibrance lift and a light luminance sharpen.
     private static func enhance(_ image: CGImage) -> CGImage? {
         var picture = CIImage(cgImage: image)
         let options: [CIImageAutoAdjustmentOption: Any] = [.enhance: true, .redEye: false, .features: [CIFeature](), .crop: false, .level: false]
@@ -42,7 +63,11 @@ enum ImageWriter {
             guard let output = filter.outputImage else { return nil }
             picture = output
         }
-        return context.createCGImage(picture, from: picture.extent)
+        let extent = picture.extent
+        picture = picture.applyingFilter("CIVibrance", parameters: ["inputAmount": vibrance])
+            .applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": sharpness, "inputRadius": 1.0])
+            .cropped(to: extent)
+        return context.createCGImage(picture, from: extent)
     }
 
     private static func write(_ rgba: Data, width: Int, height: Int, alpha: CGImageAlphaInfo, uti: CFString, properties: CFDictionary?, enhanced: Bool = false, to url: URL) -> Bool {

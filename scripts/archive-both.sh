@@ -7,11 +7,12 @@
 #   npm run archive -- <buildNumber> --upload   # same, then upload all three to App Store Connect
 #                                               # (--upload also composes and uploads the
 #                                               #  screenshots and the listing text, every
-#                                               #  store language, and sets each build's
+#                                               #  store language, with the App Review
+#                                               #  notes, and sets each build's
 #                                               #  TestFlight What to Test from the English
 #                                               #  What's New, and publishes each device's
-#                                               #  accessibility labels from the entry of the
-#                                               #  version live on its platform)
+#                                               #  accessibility labels from
+#                                               #  scripts/appstore/accessibility.json)
 #   npm run archive -- <buildNumber> --upload --notes
 #                                               # and translate missing release notes first
 #   npm run archive -- <buildNumber> --upload --no-testflight
@@ -79,6 +80,20 @@ if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
   echo "Build number must be a positive integer (check the last one in App Store Connect)." >&2
   exit 1
 fi
+
+# Everything the run prints goes to the screen and to logs/run.log. A FIFO read by a
+# tracked tee, not `> >(tee)`: bash 3.2 cannot wait for a process substitution, so
+# its last lines could print after the script has exited.
+TS=$(date +%Y%m%d-%H%M%S)
+EXPORT_ROOT="build/release/$TS"
+LOG_DIR="$EXPORT_ROOT/logs"
+mkdir -p "$LOG_DIR"
+mkfifo "$LOG_DIR/.run.fifo"
+tee -a "$LOG_DIR/run.log" <"$LOG_DIR/.run.fifo" &
+RUN_LOG_TEE=$!
+exec >"$LOG_DIR/.run.fifo" 2>&1
+rm -f "$LOG_DIR/.run.fifo"
+trap 'exec >&- 2>&-; wait "$RUN_LOG_TEE"' EXIT
 
 # ------------------------------------------------------------- toolchain guard
 # 2.2.0 build 2 was rejected with ITMS-90111 after being archived on a macOS 27
@@ -220,16 +235,13 @@ if [[ $UPLOAD -eq 1 ]]; then
   if [[ $SHOTS -eq 1 ]]; then
     node scripts/appstore-shots.mjs --check-captures
   fi
-  node scripts/appstore-accessibility.mjs --prepare
+  node scripts/appstore-accessibility.mjs --check
   echo ""
 fi
 
 VERSION=$(node -p "require('./app.json').expo.version")
-TS=$(date +%Y%m%d-%H%M%S)
 ORGANIZER_DIR="$HOME/Library/Developer/Xcode/Archives/$(date +%Y-%m-%d)"
-EXPORT_ROOT="build/release/$TS"
-LOG_DIR="$EXPORT_ROOT/logs"
-mkdir -p "$ORGANIZER_DIR" "$LOG_DIR"
+mkdir -p "$ORGANIZER_DIR"
 
 echo "TomoTV release build"
 echo "  version:      $VERSION ($BUILD_NUMBER)"
@@ -237,6 +249,7 @@ echo "  mode:         $([[ $UPLOAD -eq 1 ]] && echo 'archive + validate + UPLOAD
 echo "  asc auth:     $([[ $HAVE_CREDS -eq 1 ]] && echo "key $ASC_KEY_ID" || echo 'none (ASC validation will be skipped)')"
 echo "  archives:     $ORGANIZER_DIR"
 echo "  ipas + logs:  $EXPORT_ROOT"
+echo "  started:      $(date '+%Y-%m-%d %H:%M:%S %Z')"
 echo ""
 
 # The BINARY is what has to carry a correct third-party notice, whatever happens to
@@ -281,6 +294,15 @@ delivered() {
     --output-format json) || { printf '%s\n' "$json"; return 1; }
   printf '%s\n' "$json"
   [[ $(plutil -extract is-on-app-store-connect raw -o - - <<<"$json" 2>/dev/null) == true ]]
+}
+
+# upload_verdict <upload log> <delivery log>: what the two logs say, for the summary line.
+upload_verdict() {
+  local status
+  status=$(grep -oE '"build-status" : "[A-Z_]+"' "$2" | tail -1 | cut -d'"' -f4 || true)
+  local verdict="Apple build status ${status:-unknown}"
+  if grep -q "Skipping validation" "$1"; then verdict="$verdict, altool skipped its validation"; fi
+  echo "$verdict"
 }
 
 # verify_ipa <ipa> <expected DTPlatformName>
@@ -350,7 +372,8 @@ build_platform() {
     [[ -n "$ipa" ]] || { echo "No Mac installer package exported" >&2; exit 1; }
     run_logged "$label-verify.log" bash scripts/verify-mac-package.sh "$ipa" "$BUILD_NUMBER" "$VERSION"
   else
-    ipa=$(ls "$export_dir"/*.ipa | head -1)
+    ipa=$(find "$export_dir" -maxdepth 1 -name '*.ipa' -print -quit)
+    [[ -n "$ipa" ]] || { echo "No .ipa exported for $label in $export_dir" >&2; exit 1; }
     verify_ipa "$ipa" "$dt_platform"
   fi
 
@@ -362,7 +385,7 @@ build_platform() {
     delivery=$(grep -oE 'Delivery UUID: [0-9a-f-]{36}' "$LOG_DIR/$label-upload.log" | tail -1 | cut -d' ' -f3 || true)
     [[ -n "$delivery" ]] || run_logged "$label-upload.log" false "no Delivery UUID in the upload output"
     run_retried "$label-delivery.log" delivered "$delivery"
-    validated="passed (on upload)"
+    validated=$(upload_verdict "$LOG_DIR/$label-upload.log" "$LOG_DIR/$label-delivery.log")
     uploaded="uploaded"
   elif [[ $HAVE_CREDS -eq 1 ]]; then
     run_retried "$label-validate.log" xcrun altool --validate-app -f "$ipa" -t "$alt_type" \
@@ -378,33 +401,37 @@ build_platform() {
 
 STEPS=$([[ $UPLOAD -eq 1 ]] && echo 10 || echo 5)
 
-echo "[1/$STEPS] Stamping build number $BUILD_NUMBER into app.json"
+step() { # <number> <title>
+  echo "[$1/$STEPS] $(date +%H:%M:%S) ${*:2}"
+}
+
+step 1 "Stamping build number $BUILD_NUMBER into app.json"
 node -e 'const fs=require("fs");const n=process.argv[1];const s=fs.readFileSync("app.json","utf8");const out=s.replace(/("buildNumber":\s*")[^"]*(")/,"$1"+n+"$2");if(!out.includes(`"buildNumber": "${n}"`))throw new Error("buildNumber not stamped in app.json");fs.writeFileSync("app.json",out);' "$BUILD_NUMBER"
 
 # Never deletes package-lock.json: without it npm resolves the newest version in
 # every range and ships dependencies nobody tested.
 if [[ $NUKE_NODE_MODULES -eq 1 ]]; then
-  echo "[2/$STEPS] Reinstall node_modules from scratch (npm ci)"
+  step 2 "Reinstall node_modules from scratch (npm ci)"
   rm -rf .expo node_modules
   run_logged "npm-install.log" npm ci
 else
-  echo "[2/$STEPS] Install (npm i, lockfile versions)"
+  step 2 "Install (npm i, lockfile versions)"
   run_logged "npm-install.log" npm i
 fi
 python3 scripts/check-catalyst-frameworks.py
 echo ""
 
-echo "[3/$STEPS] iOS"
+step 3 "iOS"
 build_platform iOS "generic/platform=iOS" ios iphoneos 0 scripts/exportOptions-ios.plist
 
-echo "[4/$STEPS] Mac Catalyst"
+step 4 "Mac Catalyst"
 build_platform macOS "generic/platform=macOS,variant=Mac Catalyst" macos macosx 0 scripts/exportOptions-macos.plist
 
-echo "[5/$STEPS] tvOS"
+step 5 "tvOS"
 build_platform tvOS "generic/platform=tvOS" appletvos appletvos 1 scripts/exportOptions-tvos.plist
 
 if [[ $UPLOAD -eq 1 ]]; then
-  echo "[6/$STEPS] TestFlight"
+  step 6 "TestFlight: What to Test$([[ $TESTFLIGHT -eq 1 ]] && echo ', then beta review and the external group')"
   if [[ $TESTFLIGHT -eq 0 ]]; then
     if node scripts/appstore-testflight.mjs "$BUILD_NUMBER" --no-submit; then
       RESULTS+=("testflight | What to Test set, external submission skipped (--no-testflight)")
@@ -434,56 +461,55 @@ fi
 # an archive must not import unrelated screenshots from the Desktop.
 if [[ $UPLOAD -eq 1 ]]; then
   if [[ $SHOTS -eq 1 ]]; then
-    echo "[7/$STEPS] Screenshots"
+    step 7 "Screenshots"
     npm run shots -- --render || { echo "Screenshot composition failed; the build is uploaded, the shots are not." >&2; exit 1; }
     # --create-version: the binary for this version just went up, so opening its
     # draft to hang the shots on is intended, not the silent open the flag guards.
     npm run shots:upload -- --create-version || { echo "Screenshot upload failed; the build is uploaded, the shots are not." >&2; exit 1; }
     RESULTS+=("screenshots | composed and uploaded, every store language, platforms held by a review skipped (see above)")
   else
-    echo "[7/$STEPS] Screenshots skipped (--no-shots)"
+    step 7 "Screenshots skipped (--no-shots)"
     RESULTS+=("screenshots | NOT uploaded (--no-shots), run npm run shots -- --render and npm run shots:upload")
   fi
 
-  # Opt-in via --notes, never fatal: it needs ollama, and the blocks already in the
-  # document go up either way.
+  # Opt-in via --notes, never fatal: it needs ollama, and the notes already in the
+  # whats-new files go up either way.
   if [[ $NOTES -eq 1 ]]; then
     echo "      Release notes in the other languages"
     if npm run notes -- --write; then
-      RESULTS+=("release notes | translated, the metadata document is up to date")
+      RESULTS+=("release notes | translated, the whats-new files are up to date")
     else
-      echo "Translation skipped; the document keeps the notes it already has. See the output above." >&2
-      RESULTS+=("release notes | SKIPPED, the metadata document keeps the blocks it had")
+      echo "Translation skipped; the whats-new files keep the notes they already have. See the output above." >&2
+      RESULTS+=("release notes | SKIPPED, the whats-new files keep the notes they had")
     fi
   fi
 
   # A language with screenshots and no description cannot be submitted, so the
   # text goes up in the same run as the pictures.
-  echo "[8/$STEPS] Listing text"
+  step 8 "Listing text"
   # The draft the text hangs on is opened by the screenshot upload; without that step, here.
   META_ARGS=()
   if [[ $SHOTS -eq 0 ]]; then META_ARGS=(-- --create-version); fi
   npm run meta:upload ${META_ARGS[@]+"${META_ARGS[@]}"} || { echo "Listing text upload failed; the build is uploaded, the text is not." >&2; exit 1; }
-  RESULTS+=("listing text | uploaded, every store language, platforms held by a review skipped (see above)")
+  RESULTS+=("listing text | uploaded with the review notes, every store language, platforms held by a review skipped (see above)")
 
-  echo "[9/$STEPS] Build $BUILD_NUMBER on the $VERSION versions"
+  step 9 "Build $BUILD_NUMBER on the $VERSION versions"
   node scripts/appstore-attach-build.mjs "$BUILD_NUMBER" || { echo "Selecting the build failed; everything is uploaded, pick build $BUILD_NUMBER in App Store Connect." >&2; exit 1; }
   RESULTS+=("build $BUILD_NUMBER | selected on the open $VERSION versions, platforms held by a review skipped (see above)")
 
-  # Labels go live at once, so each device gets the entry of the version live on its platform.
-  echo "[10/$STEPS] Accessibility labels"
+  step 10 "Accessibility labels"
   if node scripts/appstore-accessibility.mjs --publish; then
-    RESULTS+=("accessibility | each device carries its live version's entry (see above)")
+    RESULTS+=("accessibility | each device matches scripts/appstore/accessibility.json (see above)")
   else
     echo "Accessibility labels failed; everything else is uploaded. Run npm run meta:a11y -- --publish." >&2
     RESULTS+=("accessibility | FAILED, run npm run meta:a11y -- --publish")
   fi
 fi
 
-echo "Done. TomoTV $VERSION ($BUILD_NUMBER)"
+echo "Done $(date +%H:%M:%S). TomoTV $VERSION ($BUILD_NUMBER)"
 for r in "${RESULTS[@]}"; do
   echo "  $r"
 done
 echo ""
 echo "Archives are in Xcode Organizer. Working tree is in tvOS state."
-echo "Remember to commit the app.json build number bump$([[ $UPLOAD -eq 1 ]] && echo ' and scripts/appstore/accessibility.json')."
+echo "Remember to commit the app.json build number bump."

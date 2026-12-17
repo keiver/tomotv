@@ -13,7 +13,7 @@ import { liveFrameReel, subscribeLiveFrame } from "@/services/liveFrames";
 import { t } from "@/services/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import { findNodeHandle, type GestureResponderEvent, LayoutChangeEvent, Platform, Pressable, Animated as RNAnimated, StyleSheet, Text, useAnimatedValue, View } from "react-native";
+import { findNodeHandle, type GestureResponderEvent, LayoutChangeEvent, Platform, Pressable, Animated as RNAnimated, StyleSheet, Text, useAnimatedValue, View, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 const NO_INFO = /^\s*no info(rmation)?( available)?\s*$/i;
@@ -53,7 +53,7 @@ interface GuideCellProps {
   onFocus?: (program: JellyfinProgram) => void;
   onBlur?: (program: JellyfinProgram) => void;
   /** Reports the native node, so a neighbouring row can name this cell as its focus target. */
-  onHandle?: (programId: string, handle: number | undefined, node: View | null) => void;
+  onHandle?: (programId: string, handle: number | undefined, node: ViewInstance | null) => void;
   nextFocusUp?: number;
   nextFocusDown?: number;
 }
@@ -148,7 +148,7 @@ function GuideCellComponent({
   }, [focused, standIn, viewportWidth, scrollX, left, width]);
   const programId = program.Id;
   const handleRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       if (!IS_TV || !onHandle || !programId) return;
       onHandle(programId, node ? (findNodeHandle(node) ?? undefined) : undefined, node);
     },

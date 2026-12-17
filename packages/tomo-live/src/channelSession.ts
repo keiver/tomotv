@@ -12,11 +12,13 @@ export interface StartedChannelSession {
  *  `held`: a recording or `allow` refused it; `stale`: `current` turned false, nothing left open. A failed start throws. */
 export async function startChannelSession(
   channelId: string,
-  options: { windowSeconds: number; priority: "preview" | "playback"; current: () => boolean; openOnServer?: boolean; allow?: (details: unknown) => boolean },
+  options: { windowSeconds: number; priority: "preview" | "ring" | "playback"; current: () => boolean; openOnServer?: boolean; allow?: (originKey?: string) => boolean },
 ): Promise<StartedChannelSession | "unavailable" | "held" | "stale"> {
   if (originHeld(playlistChannelById(channelId)?.originKey)) return "held";
   const channels = liveChannels();
-  const details = options.openOnServer ? await channels.resolve(channelId, { quiet: true }) : await channels.resolveWithoutOpen(channelId);
+  // Resolution can discover a provider that was missing from the playlist. Recheck before the tuner POST.
+  const allowOpen = (key?: string) => options.current() && (options.allow?.(key) ?? true);
+  const details = options.openOnServer ? await channels.resolve(channelId, { quiet: true, allowOpen }) : await channels.resolveWithoutOpen(channelId);
   const release = () => {
     if (details && channels.holdsOpen(details)) void channels.close(details);
   };
@@ -29,7 +31,7 @@ export async function startChannelSession(
     return "unavailable";
   }
   // The caller's own terms, read off the resolved channel: its provider may have no room for it.
-  if (options.allow && !options.allow(details)) {
+  if (options.allow && !options.allow(channels.originKey?.(details))) {
     release();
     return "held";
   }

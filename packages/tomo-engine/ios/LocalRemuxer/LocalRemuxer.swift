@@ -84,7 +84,7 @@ class LocalRemuxer: RCTEventEmitter {
 
     // RCTEventEmitter.h carries no nullability audit, so the imported Swift
     // signature is the implicitly-unwrapped [String]!.
-    override func supportedEvents() -> [String]! { ["onEnginePlan", "onEngineThroughput", "onEngineTier", "onEngineFailed", "onEngineStage", "onEngineSubtitleRequest", "onEngineLink", "onEngineLive", "onLiveFrame"] }
+    override func supportedEvents() -> [String]! { ["onEnginePlan", "onEngineThroughput", "onEngineTier", "onEngineFailed", "onEngineStage", "onEngineSubtitleRequest", "onEngineImageSubtitlesChanged", "onEngineLink", "onEngineLive", "onLiveFrame"] }
 
     override func startObserving() {
         Self.lock.lock()
@@ -315,6 +315,7 @@ class LocalRemuxer: RCTEventEmitter {
             track.codecs = raw["codecs"] as? String ?? ""
             track.bandwidth = raw["bandwidth"] as? Int ?? 0
             track.identity = raw["identity"] as? String ?? ""
+            track.isDefault = raw["isDefault"] as? Bool ?? false
             track.source = SourcePosition(raw["source"])
             guard raw["source"] == nil || track.source != nil else { return nil }
             return track
@@ -384,6 +385,7 @@ class LocalRemuxer: RCTEventEmitter {
                 httpHeaders: (config["httpHeaders"] as? [String: String]) ?? [:],
                 probeOrigin: (config["probeOrigin"] as? Bool) ?? false,
                 liveOriginKey: config["liveOriginKey"] as? String,
+                liveRelayToken: config["liveRelayToken"] as? String,
                 inputConnections: (config["inputConnections"] as? Int) ?? 0,
                 fallbackInputUrl: config["fallbackInputUrl"] as? String,
                 livePriority: LiveConnectionBroker.Priority(name: (config["livePriority"] as? String) ?? "playback"),
@@ -412,6 +414,12 @@ class LocalRemuxer: RCTEventEmitter {
             session.onStage = { [weak self] stage in self?.publish(stage: stage) }
             session.onLink = { [weak self] link in self?.publish(link: link) }
             session.onSubtitleRequest = { [weak self] request in self?.publish(subtitleRequest: request) }
+            session.imageSubtitleChanges.emit = { [weak self, token = session.token] index in
+                Self.lock.lock()
+                let listening = Self.hasListeners && Self.sessions[token] != nil
+                Self.lock.unlock()
+                if listening { self?.sendEvent(withName: "onEngineImageSubtitlesChanged", body: ["token": token, "streamIndex": index]) }
+            }
             session.onLive = { [weak self] live in self?.publish(live: live) }
             session.loopbackBase = "http://127.0.0.1:\(port)/\(session.token)"
             session.start()
@@ -723,7 +731,8 @@ class LocalRemuxer: RCTEventEmitter {
         var originServed = false
         Self.liveFrames.request(channelId: channelId, inputUrl: inputUrl, headers: headers, deadline: deadline,
                                 span: span, interval: interval, count: count, clipSpan: clipSpan,
-                                originKey: config["originKey"] as? String, priority: LiveConnectionBroker.Priority(name: config["priority"] as? String),
+                                originKey: config["originKey"] as? String, viaProxy: config["viaProxy"] as? Bool ?? false,
+                                priority: LiveConnectionBroker.Priority(name: config["priority"] as? String),
                                 fallbackUrl: config["fallbackUrl"] as? String,
                                 shownPts: shownPts, shownFile: shownFile,
                                 onOriginServed: { originServed = true },
@@ -892,6 +901,13 @@ class LocalRemuxer: RCTEventEmitter {
         resolve(session != nil)
     }
 
+    @objc func watchImageSubtitles(_ token: NSString, streamIndex: NSNumber, observing: Bool) {
+        Self.lock.lock()
+        let session = Self.sessions[token as String]
+        Self.lock.unlock()
+        session?.imageSubtitleChanges.watch(streamIndex.intValue, observing: observing)
+    }
+
     /// Moves a subtitle track's cues in the running session: the next body served carries the offset.
     @objc func setSubtitleTimeOffset(
         _ token: NSString,
@@ -945,6 +961,18 @@ class LocalRemuxer: RCTEventEmitter {
         Self.lock.unlock()
         session?.setLivePriority(LiveConnectionBroker.Priority(name: priority as String))
         resolve(session != nil)
+    }
+
+    @objc func reserveRelay(_ key: NSString, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter _: @escaping RCTPromiseRejectBlock) {
+        // Keep the module queue free to stop the preview while the broker waits for its slot.
+        DispatchQueue.global(qos: .userInitiated).async {
+            resolve(LiveConnectionBroker.shared.reserveRelay(key: key as String))
+        }
+    }
+
+    @objc func closeRelay(_ token: NSString, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter _: @escaping RCTPromiseRejectBlock) {
+        LiveConnectionBroker.shared.closeRelay(token as String)
+        resolve(nil)
     }
 
     /// How many connections a provider allows this device at once, for the reads that name it as their

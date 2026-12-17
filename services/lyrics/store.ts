@@ -52,7 +52,7 @@ export function writeLyricsEntry(key: string, entry: Omit<LyricsEntry, "version"
   try {
     const directory = new Directory(Paths.cache, DIRECTORY);
     if (!directory.exists) directory.create({ intermediates: true, idempotent: true });
-    entryFile(key).write(JSON.stringify({ ...entry, version: VERSION, savedAt: now }));
+    entryFile(key).writeSync(JSON.stringify({ ...entry, version: VERSION, savedAt: now }));
   } catch (error) {
     logger.warn("Lyrics cache write failed", error, { service: "Lyrics" });
   }

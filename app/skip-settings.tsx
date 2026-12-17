@@ -1,7 +1,6 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { ListRow } from "@/components/settings/ListRow";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
@@ -43,12 +42,11 @@ export default function SkipSettingsScreen() {
                 key={kind}
                 icon="play-skip-forward-outline"
                 title={t(ROW_TITLES[kind])}
-                trailingIcon={autoSkip[kind] ? tick : undefined}
+                switchedOn={autoSkip[kind]}
                 onPress={() => toggle(kind)}
                 hasTVPreferredFocus={index === 0}
                 isFirst={index === 0}
                 isLast={index === AUTO_SKIP_KINDS.length - 1}
-                accessibilityState={{ checked: autoSkip[kind] }}
               />
             ))}
             <SectionFooter>

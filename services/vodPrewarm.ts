@@ -98,12 +98,12 @@ export async function openingChoices(item: JellyfinVideoItem): Promise<PrewarmCh
 }
 
 /** Why `item` gets no prewarm, or null when it does. */
-export async function prewarmRefusal(item: JellyfinVideoItem, choices: PrewarmChoices): Promise<string | null> {
+export async function prewarmRefusal(item: JellyfinVideoItem): Promise<string | null> {
   if (item.Type === "TvChannel" || isLiveSource(item) || isAudioItem(item) || playsFromDisk(item.Id)) return "not a streamed video";
   if (!(item.MediaStreams ?? []).some((stream) => stream.Type === "Video")) return "no video";
   if (isPlaybackHeld()) return "playback holds the link";
   if ((await predictPlaybackLane(item)).lane !== "copy") return "not a copy";
-  if (offeredTierRungs(item, choices.audioIndex).length === 0) return "no ladder";
+  if (offeredTierRungs(item).length === 0) return "no ladder";
   const link = await rememberedBitrate();
   if (link === null || link < sourceBandwidthForItem(item) * COPY_MARGIN) return "link not known to carry the copy";
   return null;
@@ -113,7 +113,7 @@ async function start(itemId: string, mine: number): Promise<void> {
   const item = await fetchVideoDetails(itemId).catch(() => null);
   if (!item || mine !== generation) return;
   const choices = await openingChoices(item);
-  const refusal = await prewarmRefusal(item, choices);
+  const refusal = await prewarmRefusal(item);
   if (mine !== generation) return;
   if (refusal) {
     logger.debug("No prewarm", { service: "VodPrewarm", itemId, why: refusal });

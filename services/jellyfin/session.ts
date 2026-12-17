@@ -362,8 +362,8 @@ export async function clearContentCaches(context: string): Promise<void> {
     // Dynamic import, like libraryManager above: nextUp imports its fetchers from this module.
     const { clearNextUpDismissals } = await import("@/services/nextUp");
     const { resetExternalGuide } = await import("@/services/externalGuide");
+    const { resetLiveNetwork } = await import("./liveNetwork");
     const { resetTunerCache } = await import("@/services/jellyfin/tunerGroups");
-    const { resetLiveInput } = await import("@/services/jellyfin/liveInput");
     const { updateLiveTvPreferences } = await import("@/services/liveTvPreferences");
     libraryManager.clearCache();
     clearFolderContentsCache();
@@ -372,8 +372,8 @@ export async function clearContentCaches(context: string): Promise<void> {
     clearRequestCache();
     clearNextUpDismissals();
     resetExternalGuide();
+    resetLiveNetwork();
     resetTunerCache();
-    resetLiveInput();
     // A filter names the last account's channels or groups. Written on every change: the write is also
     // what repaints mounted screens with the signed-in user's own favorites and groups.
     updateLiveTvPreferences({ filter: "all" });

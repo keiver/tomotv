@@ -25,7 +25,7 @@ jest.mock("expo-file-system", () => {
       create() {
         store.set(this.key, "");
       }
-      write(text: string) {
+      writeSync(text: string) {
         store.set(this.key, text);
       }
     },

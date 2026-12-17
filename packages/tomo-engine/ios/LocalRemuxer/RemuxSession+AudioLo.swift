@@ -158,7 +158,7 @@ extension RemuxSession {
         guard let playlist = audioLoPlaylist(position: position) else {
             return supplierResponseDeferral(.audio(position)) ?? .temporarilyUnavailable
         }
-        return .data(Data(playlist.utf8), contentType: "application/vnd.apple.mpegurl")
+        return .mediaPlaylist(playlist)
     }
 
     /// Fetch + rewrap audio-lo segment n for track `position` (blocking; runs

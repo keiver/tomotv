@@ -2,7 +2,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { Ionicons } from "@expo/vector-icons";
 import React, { forwardRef, useState } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 /** The HUD band's height: the group tiles and the corner tiles share it. */
@@ -27,7 +27,7 @@ interface GuideGroupCellProps {
  * so the row reads as one surface split by the grid's lines. The picked group wears a green wash and a checkmark;
  * focus draws the program cells' accent ring.
  */
-export const GuideGroupCell = forwardRef<View, GuideGroupCellProps>(function GuideGroupCell({ label, selected, onPress, favorite, bottomRightRadius }, ref) {
+export const GuideGroupCell = forwardRef<ViewInstance, GuideGroupCellProps>(function GuideGroupCell({ label, selected, onPress, favorite, bottomRightRadius }, ref) {
   const [focused, setFocused] = useState(false);
   const { accent } = useCardPalette();
   const rounded = bottomRightRadius !== undefined && { borderBottomRightRadius: bottomRightRadius };

@@ -7,6 +7,7 @@ import { resetPlaylistChannels, syncPlaylistSources, type PlaylistChannel } from
 import { fetchChannelsByIds, fetchItemDetails, fetchVideoDetails, refreshConfig, resolveChannelOrigin, resolveChannelWithoutOpen } from "../jellyfinApi";
 import { pendingChannelsAfter, pendingPlaylistItemsPage, playlistPlayable, playlistStandIn, playlistStandInsAllowed, policyHidesNoChannel, standInItem } from "../jellyfin/playlistItems";
 import { resetTunerCache, tunerDataSettled } from "../jellyfin/tunerGroups";
+import { subscribeProviderResolved } from "../jellyfin/providerOrigins";
 import { posterSource } from "../itemArtwork";
 import { clearRequestCache } from "../requestCache";
 
@@ -138,10 +139,31 @@ describe("fetchChannelsByIds", () => {
 });
 
 describe("tuning fallbacks", () => {
+  it("never hands a remote loopback playlist row to a player or frame grab", async () => {
+    await seed([row("local", { streamUrl: "http://127.0.0.1:9101/live.ts" })]);
+    expect(await playlistPlayable("local")).toBeNull();
+    await expect(resolveChannelOrigin("local")).rejects.toThrow("404");
+  });
+
   it("resolves a pending channel without a server open when the item 404s", async () => {
     await seed([row("p1")]);
     const playable = await resolveChannelWithoutOpen("p1");
     expect(playable).toMatchObject({ Id: "p1", liveStreamUrl: "http://h/p1.ts", playlistPending: true });
+  });
+
+  it.each([200, 404])("checks recording protection for a loaded row when PlaybackInfo returns %i", async (status) => {
+    await seed([row("p1")]);
+    const source = { Path: "http://h/p1.ts", Protocol: "Http", SupportsDirectPlay: true, RequiresOpening: false };
+    serve(OPEN_POLICY, () => (status === 404 ? NOT_FOUND : { ok: true, json: async () => ({ MediaSources: [source] }) }));
+    const check = jest.fn().mockRejectedValue(new Error("recording unresolved"));
+    const unsubscribe = subscribeProviderResolved(check);
+    try {
+      await expect(resolveChannelOrigin("p1")).rejects.toThrow("recording unresolved");
+      await expect(resolveChannelWithoutOpen("p1")).rejects.toThrow("recording unresolved");
+      expect(check.mock.calls).toEqual([["h"], ["h"]]);
+    } finally {
+      unsubscribe();
+    }
   });
 
   it("gives a frame grab the playlist origin when PlaybackInfo 404s, and still throws for unknown ids", async () => {

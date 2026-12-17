@@ -1,5 +1,7 @@
 export interface JellyfinMediaStream {
   Codec: string;
+  /** The container's sample entry tag ("hev1", "hvc1", "avc1"), as Jellyfin's probe reads it. */
+  CodecTag?: string;
   Type: string;
   Width?: number;
   Height?: number;
@@ -50,6 +52,7 @@ export interface JellyfinMediaSource {
   MediaStreams?: JellyfinMediaStream[];
   // Live TV: an opened channel stream. Path carries the server's own bind address.
   IsInfiniteStream?: boolean;
+  IsRemote?: boolean;
   LiveStreamId?: string | null;
   RequiresOpening?: boolean;
   RequiresClosing?: boolean;
@@ -152,6 +155,8 @@ export interface JellyfinVideoItem {
   liveHttpHeaders?: Record<string, string>;
   // A raw TS channel read without a server open: its provider's connection budget.
   liveOriginKey?: string;
+  liveRelayToken?: string;
+  liveSessionOnly?: boolean;
   // liveStreamUrl is an HLS playlist whatever its extension.
   livePlaylist?: boolean;
   // A channel built from the device's own tuner playlist parse: the server holds no item for it
@@ -220,6 +225,7 @@ export interface JellyfinVideoItem {
   ImageTags?: {
     Primary?: string;
     Logo?: string;
+    Thumb?: string;
   };
   BackdropImageTags?: string[];
   PrimaryImageAspectRatio?: number;
@@ -288,8 +294,8 @@ export type LibrarySortBy =
   | "Artist";
 export type LibrarySortOrder = "Ascending" | "Descending";
 
-// Active sort and filter selection for a library view. Any non-default filter flattens
-// the view to a recursive query (Jellyfin web behavior); the sort never does.
+// Active sort and filter selection for a library view. `flat` lists every match as one list;
+// otherwise a filtered view keeps the folders that hold a match. The sort never narrows.
 export interface LibraryFilters {
   favorite: boolean;
   played: boolean;
@@ -300,6 +306,7 @@ export interface LibraryFilters {
   shuffle: boolean;
   sortBy: LibrarySortBy;
   sortOrder: LibrarySortOrder;
+  flat: boolean;
 }
 
 export const EMPTY_FILTERS: LibraryFilters = {
@@ -312,6 +319,7 @@ export const EMPTY_FILTERS: LibraryFilters = {
   shuffle: false,
   sortBy: "SortName",
   sortOrder: "Ascending",
+  flat: false,
 };
 
 /** True when the selection asks for the server's own order: by name, ascending, not shuffled. */

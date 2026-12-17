@@ -14,9 +14,10 @@ jest.mock("@/components/loading-row", () => ({ LoadingRow: () => null }));
 jest.mock("@/hooks/useCardPalette", () => ({ useCardPalette: () => ({ accent: "#fff" }) }));
 jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));
 jest.mock("@/utils/logger", () => ({ logger: { warn: jest.fn() } }));
+let mockFlatOnly: string | undefined;
 jest.mock("expo-router", () => ({
   Stack: { Screen: () => null },
-  useLocalSearchParams: () => ({ folderId: "lib-1", name: "Movies" }),
+  useLocalSearchParams: () => ({ folderId: "lib-1", name: "Movies", flatOnly: mockFlatOnly }),
   useRouter: () => ({ back: jest.fn() }),
 }));
 jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 0 }));
@@ -53,6 +54,7 @@ describe("Sort & Filter sort section", () => {
     mockSet.mockClear();
     mockFilters = EMPTY_FILTERS;
     mockCollectionType = "movies";
+    mockFlatOnly = undefined;
   });
 
   it("offers the movie sorts, Name selected, Ascending selected, and Shuffle off", async () => {
@@ -74,8 +76,28 @@ describe("Sort & Filter sort section", () => {
       "filters.shuffle",
       "sort.ascending",
       "sort.descending",
+      "filters.inFolders",
+      "filters.allTogether",
     ]);
-    expect(list.filter((chip) => chip.selected).map((chip) => chip.label)).toEqual(["sort.name", "sort.ascending"]);
+    expect(list.filter((chip) => chip.selected).map((chip) => chip.label)).toEqual(["sort.name", "sort.ascending", "filters.inFolders"]);
+  });
+
+  it("the last two chips save whether matches stay in their folders", async () => {
+    (await chips()).find((chip) => chip.label === "filters.allTogether")!.onToggle();
+    expect(mockSet).toHaveBeenLastCalledWith("lib-1", { ...EMPTY_FILTERS, flat: true });
+
+    mockFilters = { ...EMPTY_FILTERS, flat: true };
+    const list = await chips();
+    expect(list.find((chip) => chip.label === "filters.allTogether")?.selected).toBe(true);
+    list.find((chip) => chip.label === "filters.inFolders")!.onToggle();
+    expect(mockSet).toHaveBeenLastCalledWith("lib-1", EMPTY_FILTERS);
+  });
+
+  it("leaves those two chips out for a screen that is one flat list", async () => {
+    mockFlatOnly = "true";
+    const list = labels(await chips());
+    expect(list).not.toContain("filters.inFolders");
+    expect(list).not.toContain("filters.allTogether");
   });
 
   it("offers the show sorts for a shows library", async () => {

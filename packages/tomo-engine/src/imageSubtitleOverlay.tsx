@@ -3,10 +3,12 @@ import React, { useEffect, useMemo, useState } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 
 import { engineLog } from "./config";
+import { subscribeImageSubtitles } from "./events";
+import { localRemuxToken } from "./session";
 import { fetchImageSubtitleTrack, imageSubtitleUrl, imagesAt, type ImageSubtitleImage, type ImageSubtitleTrack } from "./subtitles";
 
 /**
- * Draws bitmap subtitles (PGS, DVD/VobSub, DVB, XSUB) over the video, since
+ * Draws bitmap subtitles (PGS, DVD/VobSub, DVB, teletext, XSUB) over the video, since
  * AVPlayer has no renderer for them.
  *
  * Rendered as a CHILD of <Video>, which react-native-video inserts into the
@@ -50,18 +52,7 @@ type Props = {
   unobscuredBottom: number | null;
 };
 
-/**
- * The manifest is empty when a track is first selected (selection happens as
- * the player loads, before the engine has demuxed anything), so it is refetched
- * while the engine is still reading.
- *
- * There is deliberately no "we already hold enough" shortcut. The obvious one,
- * comparing how far the engine has read against the playhead, cannot fire:
- * `Remuxer.aheadWindow` is 5 segments of 6s, so the read head is never more than
- * about 30 seconds in front, and any threshold small enough to trigger would be
- * a constant tuned to another module's internals. Publishing is skipped instead
- * when a response carries nothing new, which costs a fetch but no render.
- */
+// Notifications drive live changes. Polling covers dropped notifications and older engines.
 const MANIFEST_REFRESH_MS = 3_000;
 
 /**
@@ -77,6 +68,7 @@ const COMPLETE_REFRESH_MS = 60_000;
 
 /** Clock sample rate. Only a change in the visible set costs a render. */
 const IMAGE_TICK_MS = 250;
+const EMPTY_IMAGES: ImageSubtitleImage[] = [];
 
 /**
  * Fallback for the lowest an image may sit while the controls are up, as a
@@ -89,44 +81,58 @@ const IMAGE_TICK_MS = 250;
  */
 const CONTROLS_SAFE_BOTTOM = 0.74;
 
-export function ImageSubtitleOverlay({ sessionUrl, streamIndex, currentTimeRef, videoWidth, videoHeight, fills = false, controlsVisible, unobscuredBottom }: Props) {
-  // The loaded manifest is stamped with the selection it belongs to, and read
-  // back only for the selection currently in force. Deselecting therefore drops
-  // the bitmaps during render rather than in an effect, so the previous track's
-  // images can never be painted for a frame after the viewer switched away.
-  const [loaded, setLoaded] = useState<{ key: string; track: ImageSubtitleTrack } | null>(null);
-  const [images, setImages] = useState<ImageSubtitleImage[]>([]);
+export function ImageSubtitleOverlay(props: Props) {
+  const { sessionUrl, streamIndex } = props;
+  if (!sessionUrl || streamIndex === null) return null;
+  // A new selection gets its own clock, request queue and visible images, even
+  // when the viewer switches off and then reselects the same track.
+  return <SelectedImageSubtitleOverlay key={`${sessionUrl}#${streamIndex}`} {...props} sessionUrl={sessionUrl} streamIndex={streamIndex} />;
+}
+
+type Selection = Props & { sessionUrl: string; streamIndex: number };
+
+function SelectedImageSubtitleOverlay({ sessionUrl, streamIndex, currentTimeRef, videoWidth, videoHeight, fills = false, controlsVisible, unobscuredBottom }: Selection) {
+  const [visible, setVisible] = useState<{ track: ImageSubtitleTrack; images: ImageSubtitleImage[] } | null>(null);
+  const track = visible?.track;
+  const images = visible?.images ?? EMPTY_IMAGES;
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
-  const trackKey = sessionUrl && streamIndex !== null ? `${sessionUrl}#${streamIndex}` : null;
-  const track = trackKey !== null && loaded?.key === trackKey ? loaded.track : null;
-
-  // Fetch the manifest on selection, then keep refreshing: the engine decodes
-  // display sets as it demuxes, so the track is empty when first selected.
   useEffect(() => {
-    if (!sessionUrl || streamIndex === null || trackKey === null) return;
-
-    // Per selection, so switching tracks starts clean without any reset step.
     let cancelled = false;
-    let lastSignature = "";
-    let complete = false;
+    let current: ImageSubtitleTrack | null = null;
+    let legacySignature = "";
+    let shown: ImageSubtitleImage[] | null = null;
+    let inFlight: AbortController | null = null;
+    let pending = false;
     let lastFetchAt = 0;
 
-    const load = async () => {
-      const now = Date.now();
-      if (complete && now - lastFetchAt < COMPLETE_REFRESH_MS) return;
-      lastFetchAt = now;
+    const tick = () => {
+      if (!current || cancelled) return;
+      const now = currentTimeRef.current ?? 0;
+      const next = imagesAt(current.events, now);
+      if (next === shown || (shown?.length === 0 && next.length === 0)) return;
+      shown = next;
+      engineLog().debug("Image subtitle set changed", {
+        service: "ImageSubtitles",
+        position: Number(now.toFixed(2)),
+        showing: next.length,
+        files: next.map((image) => image.file).join(","),
+      });
+      setVisible({ track: current, images: next });
+    };
 
-      const next = await fetchImageSubtitleTrack(sessionUrl, streamIndex);
-      if (cancelled || !next) return;
-      complete = next.complete;
-
-      // Nothing new decoded and nothing further read. Publishing it anyway
-      // would re-render the overlay every few seconds for the length of a film.
-      const signature = `${next.events.length}:${next.demuxedUpTo}:${next.complete}`;
-      if (signature === lastSignature) return;
-      lastSignature = signature;
-
+    const accept = (next: ImageSubtitleTrack) => {
+      if (next.decoderId && typeof next.revision === "number") {
+        if (current?.decoderId === next.decoderId && current.revision !== undefined && next.revision <= current.revision) return;
+        legacySignature = "";
+      } else {
+        // Old downloads and native builds have no revision. Compare the actual
+        // display data, including same-count edits and geometry changes.
+        const signature = JSON.stringify([next.canvasWidth, next.canvasHeight, next.isTeletext, next.complete, next.events]);
+        if (signature === legacySignature) return;
+        legacySignature = signature;
+      }
+      current = next;
       engineLog().debug("Image subtitle sets", {
         service: "ImageSubtitles",
         streamIndex,
@@ -135,44 +141,51 @@ export function ImageSubtitleOverlay({ sessionUrl, streamIndex, currentTimeRef, 
         readUpTo: Number(next.demuxedUpTo.toFixed(2)),
         complete: next.complete,
         canvas: `${next.canvasWidth}x${next.canvasHeight}`,
+        revision: next.revision,
       });
-      setLoaded({ key: trackKey, track: next });
+      tick();
     };
 
-    load();
-    const timer = setInterval(load, MANIFEST_REFRESH_MS);
+    // A change during a fetch needs one trailing fetch, even if this request
+    // reports EOF. Native notifications always bypass the slower EOF poll.
+    const refresh = async () => {
+      if (cancelled) return;
+      if (inFlight) {
+        pending = true;
+        return;
+      }
+      const request = new AbortController();
+      inFlight = request;
+      lastFetchAt = Date.now();
+      const deadline = setTimeout(() => request.abort(), MANIFEST_REFRESH_MS);
+      try {
+        const next = await fetchImageSubtitleTrack(sessionUrl, streamIndex, request.signal);
+        if (!cancelled && !request.signal.aborted && next) accept(next);
+      } finally {
+        clearTimeout(deadline);
+        inFlight = null;
+        if (pending && !cancelled) {
+          pending = false;
+          void refresh();
+        }
+      }
+    };
+
+    const token = sessionUrl.startsWith("file://") ? null : localRemuxToken(sessionUrl);
+    const unsubscribe = token ? subscribeImageSubtitles(token, streamIndex, refresh) : null;
+    void refresh();
+    const poll = setInterval(() => {
+      if (!current?.complete || Date.now() - lastFetchAt >= COMPLETE_REFRESH_MS) void refresh();
+    }, MANIFEST_REFRESH_MS);
+    const timer = setInterval(tick, IMAGE_TICK_MS);
     return () => {
       cancelled = true;
+      unsubscribe?.();
+      inFlight?.abort();
+      clearInterval(poll);
       clearInterval(timer);
     };
-  }, [sessionUrl, streamIndex, trackKey, currentTimeRef]);
-
-  // Sample the clock and publish only when what is on screen changes. Rendering
-  // is therefore driven by the subtitles themselves, not by the frame rate.
-  useEffect(() => {
-    if (!track) return;
-    // Null rather than "", so the first tick always publishes: a new track whose
-    // first display set is an erase would otherwise match the initial signature
-    // and leave the previous track's images in state.
-    let signature: string | null = null;
-    const tick = () => {
-      const now = currentTimeRef.current ?? 0;
-      const next = imagesAt(track.events, now);
-      const nextSignature = next.map((image) => image.file).join("|");
-      if (nextSignature === signature) return;
-      signature = nextSignature;
-      engineLog().debug("Image subtitle set changed", {
-        service: "ImageSubtitles",
-        position: Number(now.toFixed(2)),
-        showing: next.length,
-        files: next.map((image) => image.file).join(","),
-      });
-      setImages(next);
-    };
-    tick();
-    const timer = setInterval(tick, IMAGE_TICK_MS);
-    return () => clearInterval(timer);
-  }, [track, currentTimeRef]);
+  }, [sessionUrl, streamIndex, currentTimeRef]);
 
   // PGS coordinates are absolute in the SUBTITLE canvas, which is not always
   // the video's size: T43 declares a 1280x720 canvas over a 720x480 picture.
@@ -189,6 +202,21 @@ export function ImageSubtitleOverlay({ sessionUrl, streamIndex, currentTimeRef, 
     const videoScale = fills ? Math.max(fitScale, otherScale) : Math.min(fitScale, otherScale);
     const displayedWidth = intrinsicWidth * videoScale;
     const displayedHeight = intrinsicHeight * videoScale;
+
+    if (track.isTeletext) {
+      // The decoder rasterizes a 25-row page. Size a normal row to 2.4% of
+      // the visible picture (4.8% for double height), preserving the grid.
+      const visibleWidth = Math.min(windowWidth, displayedWidth);
+      const visibleHeight = Math.min(windowHeight, displayedHeight);
+      const scale = Math.min((visibleHeight * 0.6) / track.canvasHeight, (visibleWidth * 0.9) / track.canvasWidth);
+      const bottom = (windowHeight + visibleHeight) / 2 - visibleHeight * 0.04;
+      return {
+        scaleX: scale,
+        scaleY: scale,
+        offsetX: (windowWidth - track.canvasWidth * scale) / 2,
+        offsetY: bottom - track.canvasHeight * scale,
+      };
+    }
 
     return {
       scaleX: displayedWidth / track.canvasWidth,

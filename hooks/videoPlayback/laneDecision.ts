@@ -10,6 +10,9 @@ import { audioNeedsRewrap, getBurnInSubtitleStream, getTextSubtitleStreams, isAu
 import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import type { PlaybackMode } from "./machine";
 
+/** The message classifyPlaybackError reads as DOWNLOAD_UNPLAYABLE. */
+export const DOWNLOAD_UNPLAYABLE = "Downloaded file has no lane on this device";
+
 export interface LaneGatesInput {
   details: JellyfinVideoItem;
   /** What this device's decoders answer for; null while unknown. */
@@ -161,6 +164,10 @@ export function selectLane(gates: LaneGates, input: LanePickInput): LaneDecision
 
   if (!gates.cannotDirectPlay && !gates.networkVideo) {
     return { mode: "direct", burnInSubtitleIndex: burnInFromStream, unplayable: null };
+  }
+
+  if (gates.heldOnDisk) {
+    return { mode: "direct", burnInSubtitleIndex: null, unplayable: DOWNLOAD_UNPLAYABLE };
   }
 
   // A text track never burns in: Jellyfin extracts every subtitle track from the whole file first.

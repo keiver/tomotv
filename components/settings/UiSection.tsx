@@ -1,7 +1,6 @@
 import { ListRow } from "@/components/settings/ListRow";
 import { hasMoreBelow } from "@/components/settings/MoreBelowHint";
 import { settingsStyles } from "@/components/settings/styles";
-import { tick } from "@/components/settings/tick";
 import { useLanguageChoice } from "@/hooks/useLocale";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { themeName } from "@/components/theme/theme-name";
@@ -9,7 +8,7 @@ import { LANGUAGE_NAMES, t } from "@/services/i18n";
 import { updateUiPreferences } from "@/services/uiPreferences";
 import { useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -27,7 +26,7 @@ export function UiSection({ signedIn }: UiSectionProps) {
   const openLanguage = useCallback(() => router.push("/language"), [router]);
   const openAppearance = useCallback(() => router.push("/appearance"), [router]);
   // tvOS moves focus out of a scroller only at the matching end, so the end rows pin it.
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const [listCap, setListCap] = useState<number>();
   const [scrollY, setScrollY] = useState(0);
   const [contentHeight, setContentHeight] = useState(0);
@@ -91,11 +90,10 @@ export function UiSection({ signedIn }: UiSectionProps) {
               icon="image"
               title={t("settings.devicePosters")}
               subtitle={t("settings.devicePostersHint")}
-              trailingIcon={devicePosters ? tick : undefined}
+              switchedOn={devicePosters}
               onPress={toggleDevicePosters}
               onFocus={IS_TV ? pinListToBottom : undefined}
               onBlur={IS_TV ? leave : undefined}
-              accessibilityState={{ checked: devicePosters }}
               isLast
             />
           )}

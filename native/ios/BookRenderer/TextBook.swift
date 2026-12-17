@@ -10,6 +10,17 @@ import CoreGraphics
 import CoreText
 import Foundation
 
+/// A place in the chapter text, independent of font size and page geometry.
+struct TextPosition {
+    let chapter: Int
+    let offset: Int
+    let progress: Double
+
+    var dictionary: [String: Any] {
+        ["chapter": chapter, "offset": offset, "progress": progress]
+    }
+}
+
 final class TextBook: BookSource {
     let kind = BookKind.text
     private let source: TextChapters
@@ -77,6 +88,31 @@ final class TextBook: BookSource {
     func anchor(forPage index: Int) -> (chapter: Int, offset: Int) {
         guard pages.indices.contains(index) else { return (0, 0) }
         return (pages[index].chapter, pages[index].range.location)
+    }
+
+    /// Character offsets use CoreText's UTF-16 indexing, including image placeholders.
+    /// The text is identical at every font size, even though its page boundaries move.
+    var readingPositions: [TextPosition] {
+        var starts: [Int] = []
+        var total = 0
+        for chapter in chapters {
+            starts.append(total)
+            total += chapter?.length ?? 0
+        }
+        return pages.map { page in
+            TextPosition(chapter: page.chapter, offset: page.range.location,
+                         progress: total > 0 ? Double(starts[page.chapter] + page.range.location) / Double(total) : 0)
+        }
+    }
+
+    func position(forAnchor anchor: (chapter: Int, offset: Int)) -> TextPosition {
+        guard !chapters.isEmpty else { return TextPosition(chapter: 0, offset: 0, progress: 0) }
+        let chapter = min(max(0, anchor.chapter), chapters.count - 1)
+        let lengths = chapters.map { $0?.length ?? 0 }
+        let offset = min(max(0, anchor.offset), lengths[chapter])
+        let total = lengths.reduce(0, +)
+        let before = lengths.prefix(chapter).reduce(0, +)
+        return TextPosition(chapter: chapter, offset: offset, progress: total > 0 ? Double(before + offset) / Double(total) : 0)
     }
 
     /// New page size or font size; returns the page holding the anchor in the new layout.

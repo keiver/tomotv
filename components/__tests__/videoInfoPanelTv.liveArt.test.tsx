@@ -45,7 +45,6 @@ jest.mock("@/components/info-focus-row", () => ({ InfoFocusRow: () => null }));
 jest.mock("@/components/FocusableButton", () => ({ FocusableButton: () => null }));
 jest.mock("@/components/progress-button", () => ({ ProgressButton: () => null }));
 jest.mock("@/components/live-tv/channel-group-band", () => ({ ChannelGroupBand: () => null }));
-jest.mock("@/components/live-tv/channel-group-section", () => ({ ChannelGroupSection: () => null }));
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
 jest.mock("expo-image", () => ({ Image: Object.assign(() => null, { loadAsync: async () => ({ width: 16, height: 9 }) }) }));
 jest.mock("@expo/vector-icons", () => ({ Ionicons: () => null }));
@@ -111,7 +110,7 @@ describe("Video info panel on Apple TV: a channel's live picture", () => {
     expect(tree.root.findAllByType(LiveClip)).toHaveLength(0);
   });
 
-  it("keeps the brand face when no picture was grabbed", async () => {
+  it("shows no picture when none was grabbed", async () => {
     mockFrame = undefined;
     mockClip = undefined;
     const tree = await mount();

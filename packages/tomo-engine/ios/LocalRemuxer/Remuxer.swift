@@ -200,8 +200,12 @@ final class RemuxSession {
     /// the producer would stay throttled and freshly written segments would be
     /// pruned the instant they landed.
     var lastRequestedSegment = 0
+    /// The segment each track was asked for most recently, by rendition prefix (under stateLock).
+    var newestRequest: [String: Int] = [:]
     /// Set by the first primary, audio or rung request; until then the playhead is the start offset's segment.
     var firstMediaRequestSeen = false
+    /// Once the first local VOD picture is served, AVPlayer owns subsequent audio picks.
+    var servedOpeningVideo = false
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
     /// index the playlist declares when the container runs slightly shorter
@@ -232,6 +236,8 @@ final class RemuxSession {
     /// concurrently). The producer refuses to throttle while one of these sits
     /// inside its production window.
     var activeWaiters: [Int: Int] = [:]
+    /// The same waiting requests, counted by track (rendition prefix) and then by segment (under stateLock).
+    var trackWaiters: [String: [Int: Int]] = [:]
     var cancelled = false
     var failed = false
     /// True while the pipeline is retrying a failed input read. Segment waiters
@@ -278,6 +284,8 @@ final class RemuxSession {
     var announcedCopyBandwidth: Int?
     /// The pull since the pipeline started, for the app's pre-flight (progress(); under stateLock).
     var pulledBytes: Int64 = 0
+    /// Packet reads are timed only after the input has opened and the muxers are ready.
+    var readWindowStartedAt: Date?
     var pulledReadSeconds: Double = 0
     /// The input context from its open until its close, pipeline thread only: the interrupt callback
     /// reads its IO byte count for `pulledBytes` while the open, the probe and the keyframe hunt run.
@@ -311,6 +319,7 @@ final class RemuxSession {
     /// open. Written on the pipeline thread, read on the HTTP queue when the app
     /// asks for a cue manifest, so every touch goes through `stateLock`.
     var imageSubtitles: [Int32: ImageSubtitleDecoder] = [:]
+    let imageSubtitleChanges = ImageSubtitleChanges()
     /// PGS tracks decoded from the server's raw stream, by source index, and how far each has read.
     var serverImageSubtitles: [Int32: ImageSubtitleDecoder] = [:]
     var serverImageReadUpTo: [Int32: Double] = [:]
@@ -338,16 +347,47 @@ final class RemuxSession {
     // Live state. Written on the pipeline thread, read by the playlist under stateLock.
     /// Real length of each closed live segment; cuts land on keyframes, so EXTINF is measured.
     var liveDurations: [Int: Double] = [:]
-    /// Wall time each live segment started, for EXT-X-PROGRAM-DATE-TIME.
+    /// Actual local cut times.
     var liveDates: [Int: Date] = [:]
     /// Output second each live segment starts at, where its subtitle window opens.
     var liveSegmentStarts: [Int: Double] = [:]
+    /// One clock for every rendition, even when a burst of input produces several segments at once.
+    private var liveProgramOrigin: Date?
+    var liveProgramDates: [Int: Date] = [:]
+
+    func recordLiveStartLocked(_ segment: Int, seconds: Double, now: Date = Date()) {
+        let origin = liveProgramOrigin ?? now.addingTimeInterval(-seconds)
+        liveProgramOrigin = origin
+        liveProgramDates[segment] = origin.addingTimeInterval(seconds)
+        liveDates[segment] = now
+        liveSegmentStarts[segment] = seconds
+        if !liveSubtitleURIs.isEmpty, let anchor = sessionAnchorSeconds {
+            liveSubtitleDates[segment] = liveHlsFeed?.videoDate(at: anchor + seconds)
+        }
+        // Drain before a completed segment becomes visible to the subtitle route.
+        if !pendingLiveCues.isEmpty { placePendingLiveCuesLocked(through: seconds, now: now) }
+    }
+
+    /// Provider time at output zero for live subtitles. The generation anchor less the video
+    /// re-stamp offset, or nil to use sessionAnchorSeconds when the feed passes timestamps through.
+    var liveSourceAnchorSeconds: Double?
+    /// Live: the engine's own HLS client, set for a channel served from a master playlist. It parses
+    /// and re-stamps a rendition that carries a discontinuity, and serves the rest through.
+    var liveHlsFeed: LiveHlsFeed?
     /// Live: the trimmed master's SUBTITLES renditions (attribute lists), kept out of what FFmpeg opens.
     var liveSubtitleRenditions: [String] = []
     /// Live text subtitle track -> the playlist URI of its rendition.
     var liveSubtitleURIs: [Int: String] = [:]
-    /// Live text subtitle track -> when its last completed read of the rendition playlist began.
-    var liveSubtitlePolledAt: [Int32: Date] = [:]
+    /// Provider dates, separate from the locally generated HLS presentation dates.
+    var liveSubtitleDates: [Int: Date] = [:]
+    var liveSubtitleCoverage: [Int32: [DateInterval]] = [:]
+    /// Provider-clock cues awaiting the video cut that establishes their output window.
+    var pendingLiveCues: [Int32: [TextSubtitleCue: Date]] = [:]
+    /// Do not charge the wait again for every segment during a continuous outage.
+    var liveSubtitleLastRead: [Int32: DispatchTime] = [:]
+    var liveSubtitleOutages = Set<Int32>()
+    /// Segment -> track -> when its captions were first asked for and not ready.
+    var liveSubtitleFirstAsked: [Int: [Int32: DispatchTime]] = [:]
     /// Segment index -> generation that opened there. Every entry after segment 0 is a splice.
     var liveGenerationStarts: [Int: Int] = [0: 0]
     /// Splices whose bookkeeping the prune dropped; DISCONTINUITY-SEQUENCE counts them still.
@@ -356,8 +396,14 @@ final class RemuxSession {
     var firstRetainedSegment = 0
     /// The live TARGETDURATION served so far: it never falls, and rises only for a segment longer than it.
     var liveTargetDuration: Int?
+    /// Last segment first advertised on each plain HLS rendition, under stateLock.
+    var livePlaylistEdges: [String: (segment: Int, since: TimeInterval)] = [:]
     /// EXT-X-START's distance behind the newest segment, fixed by the first live playlist.
     var liveStartSeconds: Double?
+    /// Split live HLS may start with video-only cuts. Keep them out of every rendition's opening window.
+    var liveOpeningFloor: Int?
+    var liveOpeningVideoPublished = false
+    var liveAudioWaitStarted: Date?
     /// A live read past this time is aborted by the interrupt callback and the input reopened. Pipeline thread only.
     var liveReadDeadline: Date?
     var liveReadStalled = false
@@ -547,8 +593,9 @@ final class RemuxSession {
     var onTier: (([String: Any]) -> Void)?
     /// Once, on the pipeline thread, with the first failure's message; JS ends its pre-flight on it.
     var onFailed: (([String: Any]) -> Void)?
-    /// One startup step done (`mark`), on the pipeline thread: the loading screen narrates it.
+    /// Startup steps from the pipeline and the first live segment from the writer.
     var onStage: (([String: Any]) -> Void)?
+    var reportedFirstLiveSegment = false
     /// The measured link rate, whenever it moves materially: the app caps AVPlayer's variant choice
     /// with it (the loopback tells the player nothing about the link behind the engine).
     var onLink: (([String: Any]) -> Void)?

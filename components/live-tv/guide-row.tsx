@@ -6,7 +6,7 @@ import { isFavoriteChannel } from "@/services/liveTvPreferences";
 import type { JellyfinItem, JellyfinProgram, JellyfinTimer } from "@/types/jellyfin";
 import { cellGeometry, cellInSpan, NO_GUIDE_PREFIX, programTimes, type CanvasSpan, type GuideMetrics } from "@/utils/guide";
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Platform, type Animated, StyleSheet, View } from "react-native";
+import { Platform, type Animated, StyleSheet, View, type ViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
@@ -46,7 +46,7 @@ interface GuideRowProps {
   onProgramPress: (program: JellyfinProgram, channel: JellyfinItem) => void;
   onProgramLongPress: (program: JellyfinProgram, channel: JellyfinItem) => void;
   onCellFocus?: (program: JellyfinProgram, channel: JellyfinItem) => void;
-  onCellHandle?: (programId: string, handle: number | undefined, node: View | null) => void;
+  onCellHandle?: (programId: string, handle: number | undefined, node: ViewInstance | null) => void;
 }
 
 /** A window-wide stand-in cell; select tunes the channel, and it has no program panel. */

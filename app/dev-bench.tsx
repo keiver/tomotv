@@ -28,7 +28,7 @@ function writeRecord(record: BenchRecord): void {
     const file = new File(Paths.cache, BENCH_FILENAME);
     if (file.exists) file.delete();
     file.create();
-    file.write(JSON.stringify(record));
+    file.writeSync(JSON.stringify(record));
   } catch (error) {
     logger.warn("Bench record write failed", error, { service: "DevBench" });
   }

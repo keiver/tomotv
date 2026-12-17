@@ -97,6 +97,8 @@ let canRetry = false;
 let loadingOverlay = false;
 /** The item details the hook has fetched. */
 let details: { Id: string; Name: string; Type?: string } | null = null;
+/** The hook's terminal-live flag: a channel that ended with no reopen left. */
+let liveEnded = false;
 const hookCalls: { videoId: string; skip?: boolean }[] = [];
 /** Stable across renders, so a test can assert the bridge never reached it. */
 const hookPause = jest.fn();
@@ -123,6 +125,7 @@ function hookResult() {
     maxBitRate: null,
     videoCallbacks,
     state: stateType === "ERROR" ? { type: "ERROR", error: "failed", canRetryWithTranscode: canRetry } : { type: stateType ?? (sourceUri ? "PLAYING" : "IDLE") },
+    liveEnded,
     showLoadingOverlay: loadingOverlay,
     pause: hookPause,
     retry: jest.fn(),
@@ -190,6 +193,7 @@ describe("PlayerHost", () => {
     canRetry = false;
     loadingOverlay = false;
     details = null;
+    liveEnded = false;
     mockVideoMounts.count = 0;
     mockQueue.queue = [];
     mockQueue.currentIndex = -1;
@@ -520,6 +524,86 @@ describe("PlayerHost", () => {
     });
   });
 
+  describe("tvOS Menu while the player closes", () => {
+    const rn = require("react-native");
+    const { notifyScreenAppeared } = require("@/services/screenAppeared");
+    const onRequestBack = jest.fn();
+    let enable: jest.SpyInstance;
+    let disable: jest.SpyInstance;
+    let pressMenu: () => void;
+
+    beforeEach(async () => {
+      Object.defineProperty(rn.Platform, "isTV", { configurable: true, value: true });
+      onRequestBack.mockClear();
+      enable = jest.spyOn(rn.TVEventControl, "enableTVMenuKey").mockImplementation(() => {});
+      disable = jest.spyOn(rn.TVEventControl, "disableTVMenuKey").mockImplementation(() => {});
+      // One effect, the hook count of the hook it stands in for.
+      jest.spyOn(rn, "useTVEventHandler").mockImplementation((handler: unknown) => {
+        pressMenu = () => (handler as (event: { eventType: string }) => void)({ eventType: "menu" });
+        React.useEffect(() => {}, [handler]);
+      });
+      await act(async () => {
+        bridge().requestSession({ videoId: "movie-1", sessionKey: "key-1" });
+      });
+      handlersRef.current = { onPlaybackEnd: jest.fn(), onRequestBack };
+      sourceUri = "http://stream/1";
+      await act(async () => {
+        renderer.update(<PlayerHost />);
+      });
+    });
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+      Object.defineProperty(rn.Platform, "isTV", { configurable: true, value: false });
+    });
+
+    async function closePlayer() {
+      await act(async () => {
+        bridge().stopSession();
+      });
+    }
+
+    it("catches Menu while the player is on screen and sends it to the route", () => {
+      expect(enable).toHaveBeenCalledTimes(1);
+      pressMenu();
+      expect(onRequestBack).toHaveBeenCalledTimes(1);
+    });
+
+    it("keeps catching Menu after the session ends, until a screen has appeared", async () => {
+      await closePlayer();
+      expect(disable).not.toHaveBeenCalled();
+      await act(async () => {
+        notifyScreenAppeared();
+      });
+      expect(disable).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignores a Menu press between the close and the screen appearing", async () => {
+      await closePlayer();
+      pressMenu();
+      expect(onRequestBack).not.toHaveBeenCalled();
+    });
+
+    it("stops catching Menu 3 s after the close when no screen reports it appeared", async () => {
+      jest.useFakeTimers();
+      await closePlayer();
+      await act(async () => {
+        jest.advanceTimersByTime(2999);
+      });
+      expect(disable).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.advanceTimersByTime(1);
+      });
+      expect(disable).toHaveBeenCalledTimes(1);
+    });
+
+    it("stops catching Menu at once when the session ends with no route attached", async () => {
+      handlersRef.current = null;
+      await closePlayer();
+      expect(disable).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("starts the requested item", async () => {
     await act(async () => {
       bridge().requestSession({ videoId: "movie-1", sessionKey: "key-1" });
@@ -737,6 +821,67 @@ describe("PlayerHost", () => {
 
     expect(videoCallbacks.onError).not.toHaveBeenCalled();
     expect(requestedVideoId()).toBeNull();
+  });
+
+  it("keeps a routeless live window on a stream error, forwarding it to the controller to reopen", async () => {
+    await act(async () => {
+      bridge().requestSession({ videoId: "ch-1", sessionKey: "key-1", isLive: true });
+    });
+    sourceUri = "http://stream/ch1";
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    await act(async () => {
+      renderer.root.findByType(Video).props.onPictureInPictureStatusChanged({ isActive: true });
+    });
+    await act(async () => {
+      bridge().stopSession();
+      bridge().releaseRoute({ videoId: "ch-1", sessionKey: "key-1" });
+    });
+
+    await act(async () => {
+      renderer.root.findByType(Video).props.onError({ error: { errorString: "-12888" } });
+    });
+
+    expect(videoCallbacks.onError).toHaveBeenCalledTimes(1);
+    expect(requestedVideoId()).toBe("ch-1");
+  });
+
+  it("ends a detached live window once the channel ends with no reopen left", async () => {
+    await act(async () => {
+      bridge().requestSession({ videoId: "ch-1", sessionKey: "key-1", isLive: true });
+    });
+    sourceUri = "http://stream/ch1";
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    await act(async () => {
+      renderer.root.findByType(Video).props.onPictureInPictureStatusChanged({ isActive: true });
+    });
+    await act(async () => {
+      bridge().stopSession();
+      bridge().releaseRoute({ videoId: "ch-1", sessionKey: "key-1" });
+    });
+    expect(requestedVideoId()).toBe("ch-1");
+
+    liveEnded = true;
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    expect(requestedVideoId()).toBeNull();
+  });
+
+  it("keeps a live session the terminal flag reports ended while a route is still attached", async () => {
+    handlersRef.current = { onPlaybackEnd: jest.fn() };
+    await act(async () => {
+      bridge().requestSession({ videoId: "ch-1", sessionKey: "key-1", isLive: true });
+    });
+    sourceUri = "http://stream/ch1";
+    liveEnded = true;
+    await act(async () => {
+      renderer.update(<PlayerHost />);
+    });
+    expect(requestedVideoId()).toBe("ch-1");
   });
 
   it("carries a PiP window into the next queue item instead of remounting its player", async () => {
@@ -1050,6 +1195,122 @@ describe("PlayerHost", () => {
       expect(videoRef.current.setFullScreen).toHaveBeenCalledWith(true);
       expect(covered(macRenderer)).toBe(true);
       await act(async () => macRenderer.unmount());
+    });
+  });
+
+  describe("a live channel under AVKit's presentation", () => {
+    const videoRef = { current: { setFullScreen: jest.fn() } };
+    const video = () => renderer.root.findByType(Video);
+    const stageOnScreen = () => renderer.root.findByType(DismissPan).props.pointerEvents === "auto";
+    const render = async (next: { uri: string | null; state: string | null; retryable?: boolean; loading?: boolean }) => {
+      sourceUri = next.uri;
+      stateType = next.state;
+      canRetry = next.retryable ?? false;
+      loadingOverlay = next.loading ?? false;
+      await act(async () => {
+        renderer.update(<PlayerHost />);
+      });
+    };
+    const load = async () => {
+      await act(async () => {
+        video().props.onLoad({ naturalSize: { width: 1280, height: 720 } });
+      });
+    };
+    const fail = async () => {
+      await act(async () => {
+        video().props.onError({ error: { code: -12889, domain: "CoreMediaErrorDomain" } });
+      });
+    };
+
+    async function playPresented({ played = true } = {}) {
+      mockUseVideoPlayback.mockImplementation((config: { videoId: string; skip?: boolean }) => {
+        hookCalls.push({ videoId: config.videoId, skip: config.skip });
+        return { ...hookResult(), videoRef };
+      });
+      handlersRef.current = { onPlaybackEnd: jest.fn(), onRequestBack: jest.fn() };
+      await act(async () => {
+        bridge().requestSession({ videoId: "ch-1", sessionKey: "k1", isLive: true });
+      });
+      await render({ uri: "http://stream/1", state: played ? "PLAYING" : "READY", loading: !played });
+      await load();
+      await act(async () => {
+        video().props.onFullscreenPlayerDidPresent();
+      });
+      videoRef.current.setFullScreen.mockClear();
+    }
+
+    it("keeps the presented player up through a failure the channel reopens from", async () => {
+      await playPresented();
+      await fail();
+      expect(videoCallbacks.onError).toHaveBeenCalledTimes(1);
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      await render({ uri: "http://stream/2", state: "PLAYING" });
+
+      expect(videoRef.current.setFullScreen).not.toHaveBeenCalled();
+      expect(mockVideoMounts.count).toBe(1);
+    });
+
+    it("closes the presented player once a reopened channel fails for good", async () => {
+      await playPresented();
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      await render({ uri: "http://stream/2", state: "PLAYING" });
+      videoRef.current.setFullScreen.mockClear();
+      await fail();
+      await render({ uri: "http://stream/2", state: "ERROR" });
+
+      expect(videoRef.current.setFullScreen.mock.calls).toEqual([[false]]);
+      expect(stageOnScreen()).toBe(false);
+    });
+
+    it("presents the player again after a reopen that failed for good took it down", async () => {
+      await playPresented();
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: null, state: "ERROR" });
+      expect(renderer.root.findAllByType(Video)).toHaveLength(0);
+      videoRef.current.setFullScreen.mockClear();
+
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      expect(videoRef.current.setFullScreen.mock.calls).toEqual([[true]]);
+    });
+
+    it("presents the player again when the channel failed before it ever played", async () => {
+      await playPresented({ played: false });
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      expect(renderer.root.findAllByType(Video)).toHaveLength(0);
+
+      await render({ uri: "http://stream/2", state: "INITIALIZING_PLAYER", loading: true });
+      await load();
+      expect(videoRef.current.setFullScreen.mock.calls).toEqual([[true]]);
+    });
+
+    it("ends the session at once when the route leaves a reopen that failed for good", async () => {
+      await playPresented();
+      await fail();
+      await render({ uri: null, state: "ERROR", retryable: true, loading: true });
+      await render({ uri: null, state: "ERROR" });
+      await act(async () => {
+        bridge().releaseRoute({ videoId: "ch-1", sessionKey: "k1" });
+      });
+      expect(requestedVideoId()).toBeNull();
+    });
+
+    it.each([
+      ["while it reopens", { uri: null, state: "ERROR", retryable: true, loading: true }],
+      ["while a retry opens it again", { uri: null, state: "FETCHING_METADATA", loading: true }],
+    ])("leaves the loading screen uncovered %s", async (_when, opening) => {
+      await playPresented();
+      await fail();
+      await render(opening);
+
+      expect(stageOnScreen()).toBe(false);
     });
   });
 

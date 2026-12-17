@@ -5,13 +5,13 @@
  * Usage:
  *   node scripts/appstore-attach-build.mjs <buildNumber> [--platform MAC_OS]
  */
-import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { attachBuild, listingPlatforms } from "./appstore/platforms.mjs";
+import { ATTACH_BUILD_REQUESTS, appRecord, attachBuild, listingPlatforms, selectedPlatforms } from "./appstore/platforms.mjs";
 
 import { ascEnv, client } from "./appstore/asc.mjs";
+import { appVersion, failureText, commandOptions } from "./appstore/cli.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const BUNDLE_ID = "dev.keiver.tomotv";
@@ -22,18 +22,23 @@ function fail(msg) {
 }
 
 async function main() {
-  const buildNumber = process.argv[2];
-  if (!/^\d+$/.test(buildNumber ?? "")) fail("Usage: node scripts/appstore-attach-build.mjs <buildNumber>");
-  const version = JSON.parse(fs.readFileSync(path.join(ROOT, "app.json"), "utf8")).expo.version;
+  const usage = "Usage: node scripts/appstore-attach-build.mjs <buildNumber> [--platform MAC_OS]";
+  const options = commandOptions({ values: ["--platform"], positionals: 1 }, fail, usage);
+  const buildNumber = options.positionals[0];
+  if (!/^\d+$/.test(buildNumber)) fail(usage);
+  const requested = options.opt("--platform");
+  selectedPlatforms(requested);
+  const version = appVersion(ROOT);
   const api = client(ascEnv(ROOT));
-  const app = (await api.get(`/v1/apps?filter[bundleId]=${BUNDLE_ID}`)).data[0];
-  if (!app) fail(`No app with bundle id ${BUNDLE_ID} on this account`);
+  process.on("exit", () => console.log(api.usage()));
+  const app = await appRecord(api, BUNDLE_ID);
 
-  const platformArg = process.argv.indexOf("--platform");
-  for (const { platform } of await listingPlatforms(api, app.id, version, platformArg > 0 ? process.argv[platformArg + 1] : null)) {
-    await attachBuild(api, app.id, platform, version, buildNumber);
+  const targets = await listingPlatforms(api, app.id, version, requested);
+  api.requireRequests(targets.length * ATTACH_BUILD_REQUESTS, "Selecting the build");
+  for (const { platform, version: draft } of targets) {
+    await attachBuild(api, app.id, platform, version, buildNumber, draft);
     console.log(`  ${platform} ${version}: build ${buildNumber} selected`);
   }
 }
 
-main().catch((e) => fail(e.message));
+main().catch((e) => fail(failureText(e)));

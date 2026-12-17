@@ -22,7 +22,7 @@ import { SavedAccount, SavedServer } from "@/types/jellyfin";
 import { logger } from "@/utils/logger";
 import { useFocusEffect, useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
-import { Alert, Keyboard, TextInput } from "react-native";
+import { Alert, Keyboard, type TextInputInstance } from "react-native";
 import { t } from "@/services/i18n";
 
 interface ServerConnectFlowProps {
@@ -59,7 +59,7 @@ export function ServerConnectFlow({ onConnected, footer }: ServerConnectFlowProp
   const [connected, setConnected] = useState<ConnectedDestination | null>(null);
 
   const scan = useNetworkScan();
-  const serverUrlRef = useRef<TextInput>(null);
+  const serverUrlRef = useRef<TextInputInstance>(null);
   const { continueAs, signIn, accountOptions, activatingServerId, activatingUserId } = useSelectSavedServer(onConnected);
 
   const reloadSavedServers = async () => {

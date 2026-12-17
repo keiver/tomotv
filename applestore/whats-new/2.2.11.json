@@ -1,0 +1,94 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.11",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- Add a channel to any group from its info panel",
+        "- Multi-episode files show the full range, like S01E01-E02",
+        "- Live channels that played with flickering lines look right",
+        "- Your theme colors the background; pick artwork or a plain backdrop",
+        "- Search shows Live TV matches first",
+        "- Channel cards show LIVE only while their picture is fresh",
+        "- Original files download in several parts at once"
+      ],
+      "macOS": ["- Tomo TV is now available on Mac with Apple Silicon and Intel processors"],
+      "tvOS": [
+        "- Add a channel to any group from its info panel",
+        "- Multi-episode files show the full range, like S01E01-E02",
+        "- Live channels that played with flickering lines look right",
+        "- Your theme colors the background; pick artwork or a plain backdrop",
+        "- Search shows Live TV matches first",
+        "- Channel cards show LIVE only while their picture is fresh",
+        "- Swiping left in the Live TV guide always reaches the channels",
+        "- Back from a program, the guide keeps your place"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- Füge einen Kanal über seinen Info-Bereich jeder Gruppe hinzu",
+        "- Dateien mit mehreren Folgen zeigen den ganzen Bereich, etwa S01E01-E02",
+        "- Live-Kanäle, die mit flimmernden Streifen liefen, sehen richtig aus",
+        "- Dein Thema färbt den Hintergrund; wähle Artwork oder einen schlichten Hintergrund",
+        "- Die Suche zeigt Live-TV-Treffer zuerst",
+        "- Kanalkarten zeigen LIVE nur, solange ihr Bild frisch ist",
+        "- Originaldateien werden in mehreren Teilen gleichzeitig geladen"
+      ],
+      "macOS": ["- Tomo TV ist jetzt auf Macs mit Apple Silicon und Intel-Prozessoren verfügbar"],
+      "tvOS": [
+        "- Füge einen Kanal über seinen Info-Bereich jeder Gruppe hinzu",
+        "- Dateien mit mehreren Folgen zeigen den ganzen Bereich, etwa S01E01-E02",
+        "- Live-Kanäle, die mit flimmernden Streifen liefen, sehen richtig aus",
+        "- Dein Thema färbt den Hintergrund; wähle Artwork oder einen schlichten Hintergrund",
+        "- Die Suche zeigt Live-TV-Treffer zuerst",
+        "- Kanalkarten zeigen LIVE nur, solange ihr Bild frisch ist",
+        "- Nach links gelangst du im Live-TV-Guide immer zu den Kanälen",
+        "- Zurück von einer Sendung behält der Guide deine Position"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- Ajoutez une chaîne à n'importe quel groupe depuis son panneau d'informations",
+        "- Les fichiers à plusieurs épisodes affichent toute la plage, comme S01E01-E02",
+        "- Les chaînes en direct qui s'affichaient avec des lignes scintillantes sont nettes",
+        "- Votre thème colore l'arrière-plan ; choisissez l'illustration ou un fond sobre",
+        "- La recherche affiche d'abord les résultats de TV en direct",
+        "- Les cartes des chaînes affichent DIRECT seulement tant que leur image est récente",
+        "- Les fichiers d'origine se téléchargent en plusieurs parties à la fois"
+      ],
+      "macOS": ["- Tomo TV est maintenant disponible sur les Mac avec processeur Apple Silicon ou Intel"],
+      "tvOS": [
+        "- Ajoutez une chaîne à n'importe quel groupe depuis son panneau d'informations",
+        "- Les fichiers à plusieurs épisodes affichent toute la plage, comme S01E01-E02",
+        "- Les chaînes en direct qui s'affichaient avec des lignes scintillantes sont nettes",
+        "- Votre thème colore l'arrière-plan ; choisissez l'illustration ou un fond sobre",
+        "- La recherche affiche d'abord les résultats de TV en direct",
+        "- Les cartes des chaînes affichent DIRECT seulement tant que leur image est récente",
+        "- Vers la gauche, le guide de TV en direct mène toujours aux chaînes",
+        "- De retour d'un programme, le guide garde votre place"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- Añade un canal a cualquier grupo desde su panel de información",
+        "- Los archivos con varios episodios muestran el rango completo, como S01E01-E02",
+        "- Los canales en vivo que se veían con líneas parpadeantes se ven bien",
+        "- Tu tema tiñe el fondo; elige la ilustración o un fondo liso",
+        "- La búsqueda muestra primero los resultados de Televisión en vivo",
+        "- Las tarjetas de los canales muestran EN VIVO solo mientras su imagen es reciente",
+        "- Los archivos originales se descargan en varias partes a la vez"
+      ],
+      "macOS": ["- Tomo TV ya está disponible en Mac con procesadores Apple Silicon e Intel"],
+      "tvOS": [
+        "- Añade un canal a cualquier grupo desde su panel de información",
+        "- Los archivos con varios episodios muestran el rango completo, como S01E01-E02",
+        "- Los canales en vivo que se veían con líneas parpadeantes se ven bien",
+        "- Tu tema tiñe el fondo; elige la ilustración o un fondo liso",
+        "- La búsqueda muestra primero los resultados de Televisión en vivo",
+        "- Las tarjetas de los canales muestran EN VIVO solo mientras su imagen es reciente",
+        "- Hacia la izquierda, la guía de Televisión en vivo siempre llega a los canales",
+        "- Al volver de un programa, la guía conserva tu lugar"
+      ]
+    }
+  }
+}

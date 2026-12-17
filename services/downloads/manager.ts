@@ -39,6 +39,7 @@ import {
   removeItemDirectory,
   repackagedFile,
   resolveItemFile,
+  retaggedFile,
 } from "./paths";
 import { cancelRepackage, containerOf, needsRepackage, repackageDownload, rewrapLeftNothingPlayable } from "./repackage";
 
@@ -125,6 +126,7 @@ class DownloadManager {
           // so the screen offers a re-download instead of the row failing at play time.
           if (!file.exists) patchEntry(entry.itemId, { state: "failed", error: "No longer on this device" });
           else {
+            if (entry.replacedFileUri) this.dropReplacedSource(entry.itemId, resolveItemFile(entry.itemId, entry.replacedFileUri));
             this.queueSide("subs", entry.itemId, () => this.cacheSubtitles(entry.item));
             this.queueSide("subs", entry.itemId, () => this.cacheLyrics(entry.item));
             if (!entry.artworkUri) this.queueSide("art", entry.itemId, () => this.cacheArtwork(entry.item));
@@ -134,8 +136,8 @@ class DownloadManager {
         // A repackage never survives the app dying, and its output is incomplete. The
         // source it was reading is still whole, so the row goes ready on that.
         if (entry.state === "repackaging") {
-          const target = repackagedFile(entry.itemId);
-          if (target.exists && target.uri !== file.uri) {
+          for (const target of [repackagedFile(entry.itemId), retaggedFile(entry.itemId)]) {
+            if (!target.exists || target.uri === file.uri) continue;
             try {
               target.delete();
             } catch (error) {
@@ -409,6 +411,7 @@ class DownloadManager {
     patchEntry(entry.itemId, { state: "repackaging" });
     this.notify();
     const outcome = await repackageDownload(entry, file);
+    const replaced = outcome.repackaged && outcome.file.uri !== file.uri;
     patchEntry(entry.itemId, {
       state: "ready",
       fileUri: outcome.file.uri,
@@ -419,8 +422,22 @@ class DownloadManager {
       repackageAttempts: outcome.repackaged ? undefined : outcome.skipped ? entry.repackageAttempts : (entry.repackageAttempts ?? 0) + 1,
       subtitleStreamIndices: outcome.subtitleStreamIndices,
       imageSubtitleIndices: outcome.imageSubtitleIndices,
+      replacedFileUri: replaced ? file.uri : undefined,
     });
     this.notify();
+    if (!replaced) return;
+    if (await flushManifest()) this.dropReplacedSource(entry.itemId, file);
+    else logger.warn("Kept the source after repackaging, the manifest write failed", { service: "Downloads", itemId: entry.itemId });
+  }
+
+  /** Deletes the source a rewrap replaced, once the manifest on disk names the rewrap. */
+  private dropReplacedSource(itemId: string, source: File): void {
+    try {
+      if (source.exists) source.delete();
+      patchEntry(itemId, { replacedFileUri: undefined });
+    } catch (error) {
+      logger.warn("Could not remove the source after repackaging", error, { service: "Downloads", itemId });
+    }
   }
 
   /**
@@ -560,7 +577,7 @@ class DownloadManager {
     if (!lyrics) return;
     try {
       ensureItemDirectory(item.Id);
-      lyricsFile(item.Id).write(JSON.stringify(lyrics));
+      lyricsFile(item.Id).writeSync(JSON.stringify(lyrics));
     } catch (error) {
       logger.warn("Could not cache a download's lyrics", error, { service: "Downloads", itemId: item.Id });
     }

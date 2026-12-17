@@ -65,7 +65,7 @@ export function useItemDownload(item: JellyfinItem | null): ItemDownload {
   const toggle = useCallback(async (): Promise<boolean> => {
     if (!itemId) return false;
     // Dismiss first: this panel is a presented modal on phone, and navigating out of one is
-    // the same trap Show in Folder documents. The item rides along so the tab can mark its row.
+    // the same trap Show in folder documents. The item rides along so the tab can mark its row.
     const leave = () => {
       router.back();
       router.push({ pathname: "/downloads", params: { highlight: itemId } });

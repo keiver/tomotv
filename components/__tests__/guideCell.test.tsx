@@ -17,6 +17,8 @@ jest.mock("expo-image", () => ({ Image: (props: { testID?: string }) => require(
 const T0 = Date.UTC(2026, 8, 12, 4, 0, 0);
 const program = { Id: "p1", Name: "Evening News", EpisodeTitle: "Episode 9", StartDate: new Date(T0).toISOString(), EndDate: new Date(T0 + 60 * MINUTE_MS).toISOString(), IsNews: true };
 const scrollX = new Animated.Value(0);
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+afterEach(() => act(() => mounted.splice(0).forEach((tree) => tree.unmount())));
 
 function render(overrides: Partial<React.ComponentProps<typeof GuideCell>> = {}) {
   let tree: TestRenderer.ReactTestRenderer | undefined;
@@ -40,6 +42,7 @@ function render(overrides: Partial<React.ComponentProps<typeof GuideCell>> = {})
       />,
     );
   });
+  mounted.push(tree!);
   return tree!;
 }
 

@@ -13,6 +13,7 @@ import { API_TIMEOUTS } from "./constants";
 import { notifyFavoriteChange, notifyPlayedChange } from "./events";
 import { invalidateFavoriteReads, invalidatePlayedReads } from "./cacheKeys";
 import { fetchWithTimeout } from "./http";
+import { updateUserItemData } from "./playback";
 import { getAuthHeader, getCachedConfig, getConfig, throwRequestError, type JellyfinConfig } from "./session";
 
 /**
@@ -72,15 +73,25 @@ export async function setVideoFavorite(itemId: string, favorite: boolean, accoun
 
 /**
  * Mark or unmark an item as played for the current user.
- * POST adds, DELETE removes (same endpoint). Notifies played subscribers on success.
- * NOTE: DELETE also resets PlaybackPositionTicks — Jellyfin has no "unwatch without
- * clearing resume" path, the same trade-off clearResumePosition already makes.
+ * With `resumeTicks`, the flag and that position are written together as user data, so the
+ * resume point stays. Without it, POST adds and DELETE removes on /UserPlayedItems, which
+ * for a folder covers every item under it; that DELETE also resets PlaybackPositionTicks.
+ * Notifies played subscribers on success.
  */
-export async function setVideoPlayed(itemId: string, played: boolean): Promise<void> {
+export async function setVideoPlayed(itemId: string, played: boolean, resumeTicks?: number): Promise<void> {
   const config = await getConfig();
 
   if (!config.server || !config.apiKey || !config.userId) {
     throw new Error("Jellyfin server not configured.");
+  }
+
+  if (resumeTicks !== undefined) {
+    const result = await updateUserItemData(itemId, { Played: played, PlaybackPositionTicks: resumeTicks });
+    if (result !== "ok") throw new Error(`Failed to ${played ? "mark" : "unmark"} played: ${result}`);
+    markPlayed(itemId, played);
+    notifyPlayedChange(itemId, played);
+    invalidatePlayedReads(config.userId, itemId, played);
+    return;
   }
 
   await retryWithBackoff(

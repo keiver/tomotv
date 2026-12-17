@@ -87,7 +87,7 @@ function flush(): void {
     // directory, so on an Apple TV this wrote nothing at all and every device
     // run of the regression suite read an empty file.
     const file = new File(Paths.cache, PROBE_FILENAME);
-    file.write(lines.join("\n") + "\n");
+    file.writeSync(lines.join("\n") + "\n");
   } catch (error) {
     logger.warn("Playback probe write failed", error, { service: "PlaybackProbe" });
   }

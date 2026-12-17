@@ -98,6 +98,16 @@ describe("Video info: delete", () => {
   });
   afterEach(() => jest.restoreAllMocks());
 
+  it("labels the delete circle Delete folder on a folder", async () => {
+    let tree!: TestRenderer.ReactTestRenderer;
+    await act(async () => {
+      tree = TestRenderer.create(<VideoInfoScreen />);
+    });
+    await act(async () => {});
+    const extras = tree.root.findByType(InfoActionRow).props.extras as { key: string; label: string }[];
+    expect(extras.find((extra) => extra.key === "delete")!.label).toBe("Delete folder");
+  });
+
   it("goes back once the delete finishes on an open panel", async () => {
     (deleteItem as jest.Mock).mockResolvedValue(undefined);
     await confirmDelete();

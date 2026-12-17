@@ -28,4 +28,14 @@ final class JellyfinChannelIdTests: XCTestCase {
         XCTAssertNotEqual(JellyfinChannelId.forM3u(tunerUrl: "http://example.com/a.m3u", streamUrl: stream),
                           JellyfinChannelId.forM3u(tunerUrl: "http://example.com/b.m3u", streamUrl: stream))
     }
+
+    func testMatchingTunerUsesTheOriginalPlaylistAndFullEntry() {
+        let first = "http://localhost:8080/one.m3u"
+        let second = "http://localhost:8080/two.m3u"
+        let path = "http://localhost:9137/news.ts|User-Agent=x"
+        let id = JellyfinChannelId.forM3u(tunerUrl: second, streamUrl: path)
+        XCTAssertEqual(JellyfinChannelId.matchingTuner(channelId: id, streamUrl: path, tunerUrls: [first, second]), second)
+        XCTAssertNil(JellyfinChannelId.matchingTuner(channelId: id, streamUrl: path, tunerUrls: [first]))
+        XCTAssertNil(JellyfinChannelId.matchingTuner(channelId: id, streamUrl: "http://localhost:9137/news.ts", tunerUrls: [second]))
+    }
 }

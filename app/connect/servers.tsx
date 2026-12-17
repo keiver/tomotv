@@ -22,6 +22,7 @@ import { t } from "@/services/i18n";
  */
 export default function ServersScreen() {
   const [signedIn, setSignedIn] = useState(isAuthenticated);
+  const [signingOut, setSigningOut] = useState(false);
   const [userName, setUserName] = useState<string | null>(null);
 
   useFocusEffect(
@@ -46,6 +47,7 @@ export default function ServersScreen() {
         text: t("connect.signOut"),
         style: "destructive",
         onPress: async () => {
+          setSigningOut(true);
           try {
             await signOut();
             setSignedIn(false);
@@ -56,6 +58,8 @@ export default function ServersScreen() {
           } catch (error) {
             logger.error("Error signing out", error);
             Alert.alert(t("common.error"), t("connect.signOutFailed"));
+          } finally {
+            setSigningOut(false);
           }
         },
       },
@@ -71,6 +75,7 @@ export default function ServersScreen() {
               icon="log-out-outline"
               label={userName ? t("connect.signOutUser").replace("{user}", userName) : t("connect.signOut")}
               onPress={confirmSignOut}
+              isLoading={signingOut}
               hint={t("connect.signOutHint")}
             />
           ) : undefined
@@ -83,7 +88,9 @@ export default function ServersScreen() {
             tone="destructive"
             title={t("connect.signOut")}
             subtitle={userName ?? undefined}
-            onPress={confirmSignOut}
+            onPress={signingOut ? () => {} : confirmSignOut}
+            isLoading={signingOut}
+            accessibilityState={{ disabled: signingOut, busy: signingOut }}
             isFirst
             isLast
             accessibilityHint={t("connect.signOutHint")}

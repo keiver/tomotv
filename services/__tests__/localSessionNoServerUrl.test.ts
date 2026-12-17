@@ -10,6 +10,7 @@
 jest.mock("expo-file-system", () => require("./fakeFileSystem"));
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios", isTV: false },
   Settings: { get: jest.fn(), set: jest.fn() },
   NativeModules: {

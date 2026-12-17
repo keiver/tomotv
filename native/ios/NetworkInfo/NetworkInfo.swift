@@ -265,23 +265,18 @@ class NetworkInfo: RCTEventEmitter {
 
     /// Touched only on `pathQueue`.
     private var pathMonitor: NWPathMonitor?
-    private var lastAvailable: Bool?
 
     // RCTEventEmitter.h carries no nullability audit, so the imported Swift
     // signature is the implicitly-unwrapped [String]!.
     override func supportedEvents() -> [String]! { ["onNetworkPath"] }
 
-    /// `{ available }` for NWPathMonitor's first path, then on every change of `.satisfied`.
+    /// Forward each path update. Switching networks can change the route while both paths are satisfied.
     override func startObserving() {
         Self.pathQueue.async { [self] in
             guard pathMonitor == nil else { return }
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { [weak self] path in
-                guard let self else { return }
-                let available = path.status == .satisfied
-                guard available != self.lastAvailable else { return }
-                self.lastAvailable = available
-                self.sendEvent(withName: "onNetworkPath", body: ["available": available])
+                self?.sendEvent(withName: "onNetworkPath", body: ["available": path.status == .satisfied])
             }
             pathMonitor = monitor
             monitor.start(queue: Self.pathQueue)
@@ -292,7 +287,6 @@ class NetworkInfo: RCTEventEmitter {
         Self.pathQueue.async {
             self.pathMonitor?.cancel()
             self.pathMonitor = nil
-            self.lastAvailable = nil
         }
     }
 

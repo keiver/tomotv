@@ -3,7 +3,7 @@
 //  TomoTV
 //
 //  One keyframe per library item that has no poster, made on demand for the cards
-//  and kept in the chapter frame pool as poster.jpg. Jobs run one at a time on a
+//  and kept in the chapter frame pool as poster-2.jpg. Jobs run one at a time on a
 //  low-priority queue, newest request first: a grid mounts cards in scroll order,
 //  so the cards on screen are the latest to ask and decode ahead of the ones
 //  mounted behind them. A card that leaves the screen cancels its job.
@@ -12,7 +12,7 @@
 import Foundation
 
 final class PosterQueue {
-    static let fileName = "poster.jpg"
+    static let fileName = "poster-2.jpg"
 
     private struct Pending {
         let itemId: String

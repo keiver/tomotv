@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.6.1
+
+### Adaptive live start buffer
+
+- `stepLiveStartBuffer(channelId)` steps a channel's start buffer up one step of `LIVE_START_STEPS` (capped at the top) and marks it confirmed, so a later clean start no longer steps it back down (`noteLiveCleanStart` leaves a confirmed channel). For a channel that under-delivers past its first minute, where the poor-start ladder no longer acts. `resetLiveStartBuffersForTests` clears the confirmed set too.
+- `LivePlayback.rebuffer()` reopens the bound session in place onto the channel's deeper start buffer, with a new `onRebuffer` handler on `LivePlayHandlers`. It counts no drop and makes no recovery decision, so backoff does not grow and no error is raised: a channel stepped above `LIVE_BUFFER_SECONDS` reopens off the low-latency edge onto a plain-HLS cushion. Guarded like `fail` (no-op while attempting or waiting). The app calls it on sustained under-delivery; the trigger and its guards stay in the app.
+
+### Multiview tiles
+
+- Tiles open up to each provider's connection limit, the main counted first. A tile refused for capacity waits and is tried again when a slot frees; a failed tile retries after 5, 15 and 45 s (`LIVE_TILE_MAIN_RETRY_MS`).
+- `setMultiviewFrameHold(held)` pauses frame grabs while tiles are set.
+- `LiveChannels.resolve` takes an optional `allowOpen(originKey)`, asked before the source is opened.
+
 ## 1.6.0
 
 - Requires `@keiver/tomo-engine` 1.8.0 or later, whose `LIVE_BUFFER_SECONDS` (2) is the first start step.

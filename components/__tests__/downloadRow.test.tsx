@@ -59,6 +59,19 @@ describe("DownloadRow", () => {
     expect(mark.props.uri).toBe("file:///doc/downloads/a/poster.jpg");
   });
 
+  it("shows how far a started episode was watched", () => {
+    const item = { Id: "a", Name: "Bloom", RunTimeTicks: 1000, UserData: { PlaybackPositionTicks: 250, Played: false } };
+    const tree = render(ENTRY("ready", { item } as never), () => {});
+    // A thin bar under the labels, not on the poster: the ListRow meter carries the fraction.
+    expect(actionTarget(tree).props.meter).toBe(0.25);
+  });
+
+  it("shows no bar on a watched episode", () => {
+    const item = { Id: "a", Name: "Bloom", RunTimeTicks: 1000, UserData: { PlaybackPositionTicks: 250, Played: true } };
+    const tree = render(ENTRY("ready", { item } as never), () => {});
+    expect(actionTarget(tree).props.meter).toBeUndefined();
+  });
+
   it("offers Remove as a named action, which is the only route a screen reader has to it", () => {
     const onRemove = jest.fn();
     const target = actionTarget(render(ENTRY("ready"), onRemove));

@@ -1,0 +1,74 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.0",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- Downloads: keep an item or a whole folder on the device and play it without the server; offline progress syncs back",
+        "- Dolby Vision plays as Dolby Vision, dual-layer discs included",
+        "- A mini player keeps music going while you browse, and songs show disc and track instead of S1E1 (#68)",
+        "- Folders open in a real navigation bar",
+        "- Long-press a search result for its info panel and play it with your place and a queue",
+        "- Better handling of playlists with more than 500 items"
+      ],
+      "tvOS": [
+        "- Dolby Vision plays as Dolby Vision, dual-layer discs included",
+        "- Music keeps playing when you leave the player, and songs show disc and track instead of S1E1 (#68)",
+        "- Long-press a search result for its info panel and play it with your place and a queue",
+        "- Library tiles say what they count: episodes, tracks, photos",
+        "- Better handling of playlists with more than 500 items"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- Downloads: Behalte ein Objekt oder einen ganzen Ordner auf dem Gerät und spiel es ohne den Server ab; der Fortschritt offline wird danach synchronisiert",
+        "- Dolby Vision läuft als Dolby Vision, auch von Discs mit zwei Ebenen",
+        "- Ein Mini-Player hält die Musik am Laufen, während du stöberst, und Titel zeigen Disc und Track statt S1E1 (#68)",
+        "- Ordner öffnen sich in einer echten Navigationsleiste",
+        "- Drücke lange auf ein Suchergebnis für seinen Info-Bereich und spiel es mit deiner Position und einer Warteschlange ab",
+        "- Bessere Handhabung von Wiedergabelisten mit mehr als 500 Einträgen"
+      ],
+      "tvOS": [
+        "- Dolby Vision läuft als Dolby Vision, auch von Discs mit zwei Ebenen",
+        "- Musik spielt weiter, wenn du den Player verlässt, und Titel zeigen Disc und Track statt S1E1 (#68)",
+        "- Drücke lange auf ein Suchergebnis für seinen Info-Bereich und spiel es mit deiner Position und einer Warteschlange ab",
+        "- Mediathek-Kacheln sagen, was sie zählen: Episoden, Titel, Fotos",
+        "- Bessere Handhabung von Wiedergabelisten mit mehr als 500 Einträgen"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- Téléchargements : gardez un élément ou un dossier entier sur l'appareil et lisez-le sans le serveur ; la progression hors ligne se synchronise ensuite",
+        "- Dolby Vision se lit en Dolby Vision, disques double couche compris",
+        "- Un mini-lecteur garde la musique pendant que vous naviguez, et les morceaux affichent le disque et la piste au lieu de S1E1 (#68)",
+        "- Les dossiers s'ouvrent dans une vraie barre de navigation",
+        "- Appuyez longuement sur un résultat de recherche pour ouvrir son panneau d'informations et lisez-le avec votre position et une file d'attente",
+        "- Meilleure gestion des listes de lecture de plus de 500 éléments"
+      ],
+      "tvOS": [
+        "- Dolby Vision se lit en Dolby Vision, disques double couche compris",
+        "- La musique continue quand vous quittez le lecteur, et les morceaux affichent le disque et la piste au lieu de S1E1 (#68)",
+        "- Appuyez longuement sur un résultat de recherche pour ouvrir son panneau d'informations et lisez-le avec votre position et une file d'attente",
+        "- Les tuiles de bibliothèque indiquent ce qu'elles comptent : épisodes, morceaux, photos",
+        "- Meilleure gestion des listes de lecture de plus de 500 éléments"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- Descargas: guarda un elemento o una carpeta entera en el dispositivo y reprodúcelo sin el servidor; el progreso sin conexión se sincroniza después",
+        "- Dolby Vision se reproduce como Dolby Vision, discos de doble capa incluidos",
+        "- Un minirreproductor mantiene la música mientras navegas, y las canciones muestran disco y pista en lugar de S1E1 (#68)",
+        "- Las carpetas se abren en una barra de navegación de verdad",
+        "- Mantén pulsado un resultado de búsqueda para ver su panel de información y reprodúcelo con tu posición y una cola",
+        "- Mejor manejo de listas de reproducción con más de 500 elementos"
+      ],
+      "tvOS": [
+        "- Dolby Vision se reproduce como Dolby Vision, discos de doble capa incluidos",
+        "- La música sigue sonando al salir del reproductor, y las canciones muestran disco y pista en lugar de S1E1 (#68)",
+        "- Mantén pulsado un resultado de búsqueda para ver su panel de información y reprodúcelo con tu posición y una cola",
+        "- Los mosaicos de la biblioteca dicen lo que cuentan: episodios, pistas, fotos",
+        "- Mejor manejo de listas de reproducción con más de 500 elementos"
+      ]
+    }
+  }
+}

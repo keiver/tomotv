@@ -198,6 +198,16 @@ describe("lane selection", () => {
       expect(pick(converted, { heldOnDisk: true, heldConverted: true, heldAsMp4: true }).mode).toBe("localRemux");
       expect(pick(mp4Item([]), { heldOnDisk: true, heldConverted: true }).mode).toBe("direct");
     });
+
+    it("never sends a downloaded file to the server when the engine declines and direct play failed", () => {
+      const result = pick(mkvItem(), { heldOnDisk: true, directPlayFailed: true, heldEngineSpent: true });
+      expect(result.mode).not.toBe("transcode");
+    });
+
+    it("refuses a downloaded file the device cannot open", () => {
+      expect(pick(mkvItem(), { heldOnDisk: true, engineAccepts: false }).unplayable).not.toBeNull();
+      expect(pick(mp4Item([]), { heldOnDisk: true, directPlayFailed: true, heldEngineSpent: true }).unplayable).not.toBeNull();
+    });
   });
 
   describe("live channels", () => {

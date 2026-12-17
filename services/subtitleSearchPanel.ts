@@ -129,16 +129,25 @@ export async function dismissSubtitlePanel(): Promise<void> {
   }
 }
 
+type PanelEvents = {
+  onSubtitlePanelQueryChanged: [{ jobId: string; query: string }];
+  onSubtitlePanelLanguageChanged: [{ code: string }];
+  onSubtitlePanelPick: [{ jobId: string; id: string }];
+  onSubtitlePanelShift: [{ trackId: number; deltaMs: number | null }];
+  onSubtitlePanelSync: [{ trackId: number }];
+  onSubtitlePanelDismissed: [];
+};
+
 /** Listens to the panel's events until the returned function is called. */
 export function listenToSubtitlePanel(handlers: PanelHandlers): () => void {
   if (!native) return () => undefined;
-  const emitter = new NativeEventEmitter(native as unknown as ConstructorParameters<typeof NativeEventEmitter>[0]);
+  const emitter = new NativeEventEmitter<PanelEvents>(native as unknown as ConstructorParameters<typeof NativeEventEmitter>[0]);
   const subscriptions = [
-    emitter.addListener("onSubtitlePanelQueryChanged", (event: { jobId: string; query: string }) => handlers.onQueryChanged(event.jobId, event.query)),
-    emitter.addListener("onSubtitlePanelLanguageChanged", (event: { code: string }) => handlers.onLanguageChanged(event.code)),
-    emitter.addListener("onSubtitlePanelPick", (event: { jobId: string; id: string }) => handlers.onPick(event.jobId, event.id)),
-    emitter.addListener("onSubtitlePanelShift", (event: { trackId: number; deltaMs: number | null }) => handlers.onShift(event.trackId, typeof event.deltaMs === "number" ? event.deltaMs : null)),
-    emitter.addListener("onSubtitlePanelSync", (event: { trackId: number }) => handlers.onSync(event.trackId)),
+    emitter.addListener("onSubtitlePanelQueryChanged", (event) => handlers.onQueryChanged(event.jobId, event.query)),
+    emitter.addListener("onSubtitlePanelLanguageChanged", (event) => handlers.onLanguageChanged(event.code)),
+    emitter.addListener("onSubtitlePanelPick", (event) => handlers.onPick(event.jobId, event.id)),
+    emitter.addListener("onSubtitlePanelShift", (event) => handlers.onShift(event.trackId, typeof event.deltaMs === "number" ? event.deltaMs : null)),
+    emitter.addListener("onSubtitlePanelSync", (event) => handlers.onSync(event.trackId)),
     emitter.addListener("onSubtitlePanelDismissed", () => handlers.onDismissed()),
   ];
   return () => subscriptions.forEach((subscription) => subscription.remove());

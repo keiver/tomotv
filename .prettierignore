@@ -31,3 +31,6 @@ docs/playback-fixtures.html
 test/playback/provenance.json
 native/ios/.build/
 packages/tomo-engine/.build/
+
+# Git worktrees: whole copies of the repo on other branches.
+.claude/worktrees

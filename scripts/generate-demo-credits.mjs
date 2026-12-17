@@ -4,12 +4,12 @@
  *
  * The demo box builds https://tomotv.cubita.studio/credits.json from the same lists
  * that place its media, one item per clip, album, book, photo, show and Live TV
- * source, each with its maker, licence and source page. The app ships a copy so the
+ * source, each with its maker, license and source page. The app ships a copy so the
  * Credits screen opens with the full list and refreshes it from the server only when
  * the server's copy is newer.
  *
  * What it refuses to do: accept a manifest that is not the full shape. An item
- * without a title, maker, licence, licence link or source page fails the run, so a
+ * without a title, maker, license, license link or source page fails the run, so a
  * half-written manifest never ships.
  *
  * Usage:
@@ -25,11 +25,13 @@ const OUTPUT_REL = path.join("constants", "demo-credits.json");
 const OUTPUT = path.join(ROOT, OUTPUT_REL);
 const URL = "https://tomotv.cubita.studio/credits.json";
 const CHECK = process.argv.includes("--check");
-const FIELDS = ["library", "title", "by", "licence", "licenceUrl", "source"];
+const FIELDS = ["library", "title", "by", "license", "licenseUrl", "source"];
+const OTHER_SPELLING = { license: "licence", licenseUrl: "licenceUrl" };
+const read = (item, field) => item?.[field] ?? item?.[OTHER_SPELLING[field]];
 
 function validate(manifest) {
   if (typeof manifest?.generated !== "string" || !Array.isArray(manifest.items)) throw new Error(`${URL}: not a manifest with generated and items`);
-  const incomplete = manifest.items.filter((item) => FIELDS.some((field) => typeof item?.[field] !== "string" || item[field].length === 0));
+  const incomplete = manifest.items.filter((item) => FIELDS.some((field) => typeof read(item, field) !== "string" || read(item, field).length === 0));
   if (incomplete.length) throw new Error(`${URL}: ${incomplete.length} items without a ${FIELDS.join(", ")}: ${incomplete.map((item) => item?.title).join("; ")}`);
   const badImage = manifest.items.filter((item) => !(item.image === null || item.image === undefined || (typeof item.image === "string" && item.image.length > 0)));
   if (badImage.length) throw new Error(`${URL}: ${badImage.length} items whose image is neither a URL nor null: ${badImage.map((item) => item.title).join("; ")}`);

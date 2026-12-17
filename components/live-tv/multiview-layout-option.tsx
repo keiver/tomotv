@@ -10,7 +10,6 @@ import { Platform, StyleSheet, TouchableOpacity, View } from "react-native";
 
 const IS_TV = Platform.isTV;
 const LINE = IS_TV ? 3 : 2;
-const SPEAKER = 26;
 const SCREEN_RADIUS = IS_TV ? 24 : 14;
 const CHECK = 26;
 const SNAP = IS_TV ? 16 : 8;
@@ -70,9 +69,7 @@ function MultiviewLayoutOptionComponent({ layout, width: outer, stage, current, 
     return (
       <View style={[styles.screen, shape]} testID="multiview-layout-shape">
         {spots.map((rect, spot) => (
-          <View key={spot} style={[lined, lineBox(rect, shape)]} testID="multiview-layout-spot">
-            {IS_TV && spot === 0 ? <Ionicons name="volume-high" size={SPEAKER} color={COLORS.TEXT_PRIMARY} style={styles.speaker} testID="multiview-layout-sound" /> : null}
-          </View>
+          <View key={spot} style={[lined, lineBox(rect, shape)]} testID="multiview-layout-spot" />
         ))}
         {Array.from({ length: shown }, (_, rest) => {
           const card = multiviewGroupCard(rest, group, 0);
@@ -123,12 +120,6 @@ const styles = StyleSheet.create({
     borderWidth: LINE,
     borderRadius: SCREEN_RADIUS,
     borderCurve: "continuous",
-  },
-  // Apple TV marks the spot with the sound with its speaker, as Multiview's label does.
-  speaker: {
-    position: "absolute",
-    top: 8,
-    left: 10,
   },
   check: {
     height: CHECK,

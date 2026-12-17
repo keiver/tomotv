@@ -1,7 +1,7 @@
 /**
  * The live frame sampler: one grab at a time, a burst per open looped at a fixed dwell, frames streamed to the
  * card as the grab writes them, a refresh that backs off while a live edge stands still, the oldest first, a
- * manifest channel read at its origin and a tuner channel opened on the server for its burst and closed after,
+ * a direct origin, separate frame input or existing player session,
  * backoff on failure, and standing down for the screen, the app and playback.
  */
 const mockLiveFrame = jest.fn();
@@ -40,6 +40,7 @@ jest.mock("react-native", () => {
   return {
     Platform: { OS: "ios", isTV: true, select: (spec: { ios?: unknown; default?: unknown }) => spec.ios ?? spec.default },
     AppState,
+    NativeComponentRegistry: { get: (name: string) => name },
     NativeEventEmitter,
     NativeModules: {
       LocalRemuxer: {
@@ -119,7 +120,7 @@ import {
 import { healthFor } from "@/services/channelHealth";
 import { setOriginRecording } from "@keiver/tomo-engine";
 import { MULTIVIEW_PLAYBACK_OWNER, setPlaybackHold } from "@/services/playbackHold";
-import { noteTunerChannel } from "@keiver/tomo-live";
+import { noteTunerChannel, requiresSession, setMultiviewFrameHold, stopLivePreview } from "@keiver/tomo-live";
 import { AppState } from "react-native";
 
 const flush = async () => {
@@ -151,7 +152,9 @@ describe("live frames", () => {
     mockLiveFrame.mockReset().mockImplementation(async ({ channelId }: { channelId: string }) => ({ ...frames({ channelId }), pts: Date.now() }));
     mockOnDisk.mockReset().mockResolvedValue({});
     mockCancel.mockReset().mockResolvedValue(undefined);
-    mockResolveOrigin.mockReset().mockImplementation(async (id: string) => (id.startsWith("m") ? { url: `https://origin/${id}.m3u8`, headers: { "User-Agent": "Tuner" } } : null));
+    mockResolveOrigin
+      .mockReset()
+      .mockImplementation(async (id: string) => (id.startsWith("m") ? { url: `https://origin/${id}.m3u8`, headers: { "User-Agent": "Tuner" } } : { url: `https://origin/${id}.ts` }));
     mockOpenChannel.mockReset().mockImplementation(async (id: string) => ({ Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/LiveTv/LiveStreamFiles/${id}/stream.ts` }));
     mockCloseLiveStream.mockReset().mockResolvedValue(undefined);
     mockOpenRecentlyFailed.mockReset().mockReturnValue(false);
@@ -355,19 +358,50 @@ describe("live frames", () => {
     expect(grabs()).toEqual(["m1", "m1", "m2", "m1"]);
   });
 
-  it("keeps reading while only multiview's own player holds the link, and stands down when other playback takes it", async () => {
+  it("cancels wall reads and keeps multiview on disk previews even during a quick return", async () => {
+    let finish!: () => void;
+    mockLiveFrame.mockImplementationOnce(() => new Promise<void>((resolve) => (finish = resolve)));
+    setLiveFramesActive("wall", true);
+    setLiveFrameViewable("wall", ["m1", "m2"]);
+    await advance(0);
+    expect(grabs()).toEqual(["m1"]);
+    setMultiviewFrameHold(true);
+    expect(mockCancel).toHaveBeenCalledWith("m1");
+    expect(stopLivePreview).toHaveBeenCalled();
+    finish();
+    await flush();
     setPlaybackHold(MULTIVIEW_PLAYBACK_OWNER, true);
+    mockOnDisk.mockResolvedValue({ m3: onDisk("m3", Date.now()) });
     setLiveFramesActive("multiview", true);
-    setLiveFrameViewable("multiview", ["m1", "m2"]);
+    setLiveFrameViewable("multiview", ["m3", "m4"]);
     await advance(0);
-    expect(grabs()).toEqual(["m1"]);
-    setPlaybackHold("video", true);
-    await advance(LIVE_FRAME_SPACING_MS * 3);
-    expect(grabs()).toEqual(["m1"]);
-    setPlaybackHold("video", false);
-    await advance(0);
-    expect(grabs()).toEqual(["m1", "m2"]);
+    expect(liveFrameFor("m3")).toBeDefined();
     setPlaybackHold(MULTIVIEW_PLAYBACK_OWNER, false);
+    setLiveFramesActive("wall", true);
+    await advance(60_000);
+    expect(grabs()).toEqual(["m1"]);
+    setMultiviewFrameHold(false);
+    await advance(1_200);
+    setMultiviewFrameHold(true);
+    await advance(10_000);
+    expect(grabs()).toEqual(["m1"]);
+    setMultiviewFrameHold(false);
+    await advance(2_000);
+    expect(grabs()).toHaveLength(2);
+  });
+
+  it("prevents a pending origin lookup from starting a grab after multiview takes priority", async () => {
+    let finish!: () => void;
+    mockResolveOrigin.mockImplementationOnce(() => new Promise((resolve) => (finish = () => resolve({ url: "https://origin/m1.ts" }))));
+    setLiveFramesActive("wall", true);
+    setLiveFrameViewable("wall", ["m1"]);
+    await advance(0);
+    setMultiviewFrameHold(true);
+    finish();
+    await advance(10_000);
+    expect(grabs()).toEqual([]);
+    setMultiviewFrameHold(false);
+    await advance(2_000);
   });
 
   it("a grab that brings the clip clears the failures its clipless grabs counted", async () => {
@@ -800,6 +834,105 @@ describe("live frames", () => {
     stop();
   });
 
+  it("skips session-only cards without blocking direct cards or starting focus previews", async () => {
+    mockResolveOrigin.mockImplementation(async (id) => (id === "relay" ? "session" : { url: "https://origin/news.ts" }));
+    setLiveFramesActive("guide", true);
+    setLiveFrameViewable("guide", ["relay"], ["news"]);
+    await advance(0);
+    await advance(LIVE_FRAME_SPACING_MS);
+    setLiveFrameFocus("relay");
+    await advance(LIVE_FRAME_FOCUS_DWELL_MS);
+    expect(grabs()).toEqual(["news"]);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
+  it("fills an idle wall from explicit frame inputs without warming or opening the channels", async () => {
+    const ids = Array.from({ length: 8 }, (_, n) => `buffered-${n}`);
+    mockResolveOrigin.mockImplementation(async (id) => {
+      if (id === "private") return "session";
+      if (id === "hardware") return "tuner";
+      return { frame: { url: `https://server/frames/${id}`, headers: { Authorization: "test" }, originKey: "buffer" } };
+    });
+    setLiveFrameViewable("wall", [...ids, "private", "hardware"]);
+    setLiveFramesActive("wall", true);
+    setLiveFrameFocus(ids[0]);
+    await advance(0);
+    for (let i = 0; i < 10; ++i) await advance(LIVE_FRAME_SPACING_MS);
+    expect(grabs()).toEqual(ids);
+    for (const [i, id] of ids.entries()) {
+      expect(mockLiveFrame.mock.calls[i][0]).toMatchObject({ inputUrl: `https://server/frames/${id}`, httpHeaders: { Authorization: "test" }, originKey: "buffer", viaProxy: true });
+      expect(liveFrameFor(id)).toBeDefined();
+      expect(liveClipFor(id)).toBeDefined();
+      expect(requiresSession(id)).toBe(true);
+    }
+    await advance(LIVE_FRAME_FOCUS_REFRESH_MS);
+    expect(grabs()).toEqual([...ids, ids[0]]);
+    expect(mockShowLivePreview).not.toHaveBeenCalledWith(ids[0]);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
+  it("does not judge a channel down from a frame service failure", async () => {
+    mockResolveOrigin.mockResolvedValue({ frame: { url: "https://server/frames/one" } });
+    mockLiveFrame.mockResolvedValue({ reason: "open", failure: "HTTP 404" });
+    setLiveFrameViewable("wall", ["one"]);
+    setLiveFramesActive("wall", true);
+    await advance(0);
+    await advance(LIVE_FRAME_SPACING_MS);
+    expect(grabs()).toEqual(["one", "one"]);
+    expect(healthFor("one")).toBe("unknown");
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
+  it("respects a recording hold discovered while resolving a frame input for the first time", async () => {
+    mockResolveOrigin.mockResolvedValue({ frame: { url: "https://server/frames/one", originKey: "buffer" } });
+    await setOriginRecording("buffer", true);
+    try {
+      setLiveFrameViewable("wall", ["one"]);
+      setLiveFramesActive("wall", true);
+      await advance(0);
+      await advance(LIVE_FRAME_SPACING_MS);
+      expect(mockResolveOrigin).toHaveBeenCalledTimes(1);
+      expect(grabs()).toEqual([]);
+    } finally {
+      await setOriginRecording("buffer", false);
+    }
+    await advance(0);
+    expect(grabs()).toEqual(["one"]);
+  });
+
+  it("retries a cold local playlist once without opening a stream", async () => {
+    setPlaybackHold("video", true);
+    mockLiveFrame.mockResolvedValue({ reason: "empty" });
+    const session = "http://127.0.0.1:51000/slow/master.m3u8";
+    const stop = refreshLiveFrameWhilePlaying("slow", session, true);
+    await advance(0);
+    await advance(LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    await advance(LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    expect(mockLiveFrame.mock.calls.map(([config]) => config.inputUrl)).toEqual([session, session]);
+    expect(mockResolveOrigin).not.toHaveBeenCalled();
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+    stop();
+    await advance(LIVE_FRAME_REFRESH_MS);
+    expect(grabs()).toHaveLength(2);
+  });
+
+  it("samples a relay from local playback even before the wall sees it, never through the provider", async () => {
+    setPlaybackHold("video", true);
+    const session = "http://127.0.0.1:51000/tok/master.m3u8";
+    const stop = refreshLiveFrameWhilePlaying("relay", session, true);
+    await advance(0);
+    expect(mockLiveFrame.mock.calls[0][0].inputUrl).toBe(session);
+    expect(liveFrameFor("relay")).toBeDefined();
+    setMultiviewFrameHold(true);
+    await advance(LIVE_FRAME_REFRESH_MS);
+    stop();
+    setMultiviewFrameHold(false);
+    await advance(LIVE_FRAME_REFRESH_MS);
+    expect(grabs()).toEqual(["relay"]);
+    expect(mockResolveOrigin).not.toHaveBeenCalled();
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+  });
+
   it("takes a playing hardware tuner channel's picture off the player's session while playback holds the link, never off the tuner", async () => {
     mockResolveOrigin.mockImplementation(async (id: string) => (id.startsWith("hd") ? "tuner" : null));
     setLiveFramesActive("guide", true);
@@ -825,18 +958,16 @@ describe("live frames", () => {
     expect(mockOpenChannel).not.toHaveBeenCalled();
   });
 
-  it("opens a tuner channel on the server for its burst and closes it as soon as the burst is read", async () => {
+  it.each([null, "untuned"])("skips %s without opening a stream or blocking the next card", async (origin) => {
+    mockResolveOrigin.mockResolvedValueOnce(origin);
     setLiveFramesActive("guide", true);
-    setLiveFrameViewable("guide", ["t1"]);
+    setLiveFrameViewable("guide", ["t1", "m1"]);
     await advance(0);
-    expect(mockOpenChannel).toHaveBeenCalledWith("t1", undefined, { quiet: true });
-    expect(mockLiveFrame.mock.calls[0][0]).toMatchObject({ channelId: "t1", inputUrl: "https://jf/LiveTv/LiveStreamFiles/t1/stream.ts", httpHeaders: {} });
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t1");
-    expect(mockCloseLiveStream.mock.invocationCallOrder[0]).toBeGreaterThan(mockLiveFrame.mock.invocationCallOrder[0]);
-    await advance(LIVE_FRAME_REFRESH_MS + LIVE_FRAME_SPACING_MS);
-    expect(grabs()).toEqual(["t1", "t1"]);
-    expect(mockOpenChannel).toHaveBeenCalledTimes(2);
-    expect(mockCloseLiveStream).toHaveBeenCalledTimes(2);
+    await advance(LIVE_FRAME_SPACING_MS);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
+    expect(mockCloseLiveStream).not.toHaveBeenCalled();
+    expect(grabs()).toEqual(["m1"]);
+    expect(healthFor("t1")).toBe("unknown");
   });
 
   it("never opens a channel only a hardware tuner carries, in view or focused past the dwell, and reads its origin once", async () => {
@@ -855,30 +986,13 @@ describe("live frames", () => {
     expect(mockShowLivePreview).not.toHaveBeenCalledWith("hd1");
   });
 
-  it("closes a server open the burst could not read, and one whose grab threw", async () => {
-    mockOpenChannel.mockResolvedValueOnce({ Id: "t1", LiveStreamId: "ls-t1" });
+  it("never opens a server stream after an origin read throws", async () => {
+    mockLiveFrame.mockRejectedValueOnce(new Error("engine gone"));
     setLiveFramesActive("guide", true);
     setLiveFrameViewable("guide", ["t1"]);
     await advance(0);
-    expect(grabs()).toEqual([]);
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t1");
-
-    mockLiveFrame.mockRejectedValueOnce(new Error("engine gone"));
-    setLiveFrameViewable("guide", ["t2"]);
-    await advance(LIVE_FRAME_SPACING_MS);
-    expect(grabs()).toEqual(["t2"]);
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t2");
-  });
-
-  it("holds nothing open across channels: the next tuner channel opens only after the last closed", async () => {
-    const many = ["t0", "t1", "t2"];
-    setLiveFramesActive("guide", true);
-    setLiveFrameViewable("guide", many);
-    for (let i = 0; i < many.length; i += 1) {
-      await advance(i === 0 ? 0 : LIVE_FRAME_SPACING_MS);
-      expect(mockOpenChannel).toHaveBeenCalledTimes(i + 1);
-      expect(mockCloseLiveStream).toHaveBeenCalledTimes(i + 1);
-    }
+    expect(grabs()).toEqual(["t1"]);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
   });
 
   it("backs off a channel that gives no frame: no wait after the first failure, the long ladder from the second", async () => {
@@ -1145,17 +1259,17 @@ describe("live frames", () => {
       expect(healthFor("m2")).toBe("down");
     });
 
-    it("a refusal through the server parks nothing either: the next server channel opens at once", async () => {
+    it("a refused raw stream leaves the next channel eligible", async () => {
       mockLiveFrame.mockResolvedValue(refused);
       setLiveFramesActive("guide", true);
       setLiveFrameViewable("guide", ["t1", "t2"]);
       await advance(0);
       expect(grabs()).toEqual(["t1"]);
-      expect(mockOpenChannel).toHaveBeenCalledTimes(1);
-      expect(mockCloseLiveStream).toHaveBeenCalledTimes(1);
+      expect(mockOpenChannel).not.toHaveBeenCalled();
+      expect(mockCloseLiveStream).not.toHaveBeenCalled();
       await advance(LIVE_FRAME_SPACING_MS);
       expect(grabs()).toEqual(["t1", "t2"]);
-      expect(mockOpenChannel).toHaveBeenCalledTimes(2);
+      expect(mockOpenChannel).not.toHaveBeenCalled();
     });
 
     it("a group pick clears every refusal", async () => {
@@ -1224,7 +1338,7 @@ describe("live frames", () => {
     expect(grabs()).toEqual(["m1"]);
   });
 
-  it("stops the grab reading when the guide leaves, so its server open closes at once", async () => {
+  it("stops the grab reading when the guide leaves", async () => {
     let answer: (() => void) | undefined;
     mockLiveFrame.mockImplementation(() => new Promise((resolve) => (answer = () => resolve({ uris: [], cancelled: true }))));
     setLiveFramesActive("guide", true);
@@ -1237,7 +1351,7 @@ describe("live frames", () => {
     expect(mockCancel.mock.calls).toEqual([["t1"]]);
     answer?.();
     await flush();
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t1");
+    expect(mockCloseLiveStream).not.toHaveBeenCalled();
   });
 
   it("samples the surface that took over, whichever order the two report in, and plays the guide's set back on return", async () => {
@@ -1306,42 +1420,42 @@ describe("live frames", () => {
     expect(grabs()).toEqual(["m1", "m1", "m2"]);
   });
 
-  it("starts no read for a grab whose server open lands after playback took the link, and closes that open", async () => {
+  it("starts no read for a grab whose origin lookup finishes after playback took the link", async () => {
     let opened: (() => void) | undefined;
-    mockOpenChannel.mockImplementation((id: string) => new Promise((resolve) => (opened = () => resolve({ Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/${id}.ts` }))));
+    mockResolveOrigin.mockImplementationOnce((id: string) => new Promise((resolve) => (opened = () => resolve({ url: `https://origin/${id}.ts` }))));
     setLiveFramesActive("guide", true);
     setLiveFrameViewable("guide", ["t1"]);
     await advance(0);
-    expect(mockOpenChannel).toHaveBeenCalledWith("t1", undefined, { quiet: true });
+    expect(mockResolveOrigin).toHaveBeenCalledWith("t1");
 
     setPlaybackHold("video", true);
     expect(mockCancel.mock.calls).toEqual([["t1"]]);
     opened?.();
     await flush();
     expect(grabs()).toEqual([]);
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t1");
+    expect(mockCloseLiveStream).not.toHaveBeenCalled();
     setPlaybackHold("video", false);
   });
 
-  it("starts no read for a grab whose server open lands after the guide left, and closes that open", async () => {
+  it("starts no read for a grab whose origin lookup finishes after the guide left", async () => {
     let opened: (() => void) | undefined;
-    mockOpenChannel.mockImplementation((id: string) => new Promise((resolve) => (opened = () => resolve({ Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/${id}.ts` }))));
+    mockResolveOrigin.mockImplementationOnce((id: string) => new Promise((resolve) => (opened = () => resolve({ url: `https://origin/${id}.ts` }))));
     setLiveFramesActive("guide", true);
     setLiveFrameViewable("guide", ["t1"]);
     await advance(0);
-    expect(mockOpenChannel).toHaveBeenCalledWith("t1", undefined, { quiet: true });
+    expect(mockResolveOrigin).toHaveBeenCalledWith("t1");
 
     setLiveFramesActive("guide", false);
     expect(mockCancel.mock.calls).toEqual([["t1"]]);
     opened?.();
     await flush();
     expect(grabs()).toEqual([]);
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t1");
+    expect(mockCloseLiveStream).not.toHaveBeenCalled();
   });
 
-  it("starts no read for a grab whose card scrolled away while its server open ran, and asks it again when it returns", async () => {
+  it("starts no read for a grab whose card scrolled away while its origin lookup ran, and asks it again when it returns", async () => {
     let opened: (() => void) | undefined;
-    mockOpenChannel.mockImplementation((id: string) => new Promise((resolve) => (opened = () => resolve({ Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/${id}.ts` }))));
+    mockResolveOrigin.mockImplementationOnce((id: string) => new Promise((resolve) => (opened = () => resolve({ url: `https://origin/${id}.ts` }))));
     setLiveFramesActive("guide", true);
     setLiveFrameViewable("guide", ["t1"]);
     await advance(0);
@@ -1351,11 +1465,10 @@ describe("live frames", () => {
     opened?.();
     await flush();
     expect(grabs()).toEqual([]);
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t1");
+    expect(mockCloseLiveStream).not.toHaveBeenCalled();
 
     await advance(LIVE_FRAME_SPACING_MS);
     expect(grabs()).toEqual(["m2"]);
-    mockOpenChannel.mockImplementation(async (id: string) => ({ Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/${id}.ts` }));
     setLiveFrameViewable("guide", ["t1"]);
     await advance(LIVE_FRAME_SPACING_MS);
     expect(grabs()).toEqual(["m2", "t1"]);
@@ -1363,7 +1476,9 @@ describe("live frames", () => {
 
   it("stops every grab on a group pick, the one still opening included", async () => {
     let opened: (() => void) | undefined;
-    mockOpenChannel.mockImplementation((id: string) => new Promise((resolve) => (opened = () => resolve({ Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/${id}.ts` }))));
+    mockResolveOrigin
+      .mockResolvedValueOnce({ url: "https://origin/m1.m3u8" })
+      .mockImplementationOnce((id: string) => new Promise((resolve) => (opened = () => resolve({ url: `https://origin/${id}.ts` }))));
     let answer: ((result: unknown) => void) | undefined;
     mockLiveFrame.mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     setLiveFramesActive("guide", true);
@@ -1371,14 +1486,14 @@ describe("live frames", () => {
     await advance(0);
     await advance(LIVE_FRAME_SPACING_MS);
     expect(grabs()).toEqual(["m1"]);
-    expect(mockOpenChannel).toHaveBeenCalledWith("t2", undefined, { quiet: true });
+    expect(mockResolveOrigin).toHaveBeenCalledWith("t2");
 
     pickGroup("favorites");
     expect(mockCancel.mock.calls).toEqual([["m1"], ["t2"]]);
     opened?.();
     await flush();
     expect(grabs()).toEqual(["m1"]);
-    expect(mockCloseLiveStream).toHaveBeenCalledWith("ls-t2");
+    expect(mockCloseLiveStream).not.toHaveBeenCalled();
     pickGroup("favorites");
     expect(mockCancel).toHaveBeenCalledTimes(2);
     answer?.({ uris: [], cancelled: true });
@@ -1542,42 +1657,17 @@ describe("live frames", () => {
     pickGroup("all");
   });
 
-  it("judges channels no tuner carries down at once, without resting the sampler for the rest", async () => {
-    mockResolveOrigin.mockImplementation(async (id: string) => (id.startsWith("g") ? "untuned" : null));
-    mockOpenChannel.mockImplementation(async (id: string) => {
-      if (id.startsWith("g")) throw new Error("Failed to open channel: 500");
-      return { Id: id, LiveStreamId: `ls-${id}`, liveStreamUrl: `https://jf/LiveTv/LiveStreamFiles/${id}/stream.ts` };
-    });
-    setLiveFramesActive("guide", true);
-    setLiveFrameViewable("guide", ["g1", "g2", "g3", "t1"]);
-    await advance(0);
-    await advance(LIVE_FRAME_SPACING_MS);
-    await advance(LIVE_FRAME_SPACING_MS);
-    await advance(LIVE_FRAME_SPACING_MS);
-    expect(["g1", "g2", "g3"].map(healthFor)).toEqual(["down", "down", "down"]);
-    expect(grabs()).toEqual(["t1"]);
-  });
-
-  it("asks the server every grab, so a channel re-keyed under a live picture drops it and goes down", async () => {
+  it("drops stale pictures when a channel becomes untuned without opening it or declaring playback broken", async () => {
     setLiveFramesActive("guide", true);
     setLiveFrameViewable("guide", ["m1"]);
     await advance(0);
     expect(liveFrameFor("m1")).toBeDefined();
-    mockResolveOrigin.mockImplementation(async () => "untuned");
-    mockOpenChannel.mockRejectedValue(new Error("Failed to open channel: 500"));
+    mockResolveOrigin.mockResolvedValue("untuned");
     await advance(LIVE_FRAME_REFRESH_MS + LIVE_FRAME_SPACING_MS);
     expect(mockResolveOrigin).toHaveBeenCalledTimes(2);
+    expect(mockOpenChannel).not.toHaveBeenCalled();
     expect(liveFrameFor("m1")).toBeUndefined();
-    expect(healthFor("m1")).toBe("down");
-  });
-
-  it("keeps a channel listed with no tuner whose open still plays", async () => {
-    mockResolveOrigin.mockImplementation(async () => "untuned");
-    setLiveFramesActive("guide", true);
-    setLiveFrameViewable("guide", ["t1"]);
-    await advance(0);
-    expect(grabs()).toEqual(["t1"]);
-    expect(healthFor("t1")).toBe("up");
+    expect(healthFor("m1")).not.toBe("down");
   });
 
   it("leaves a stale burst on disk off screen and asks that channel at once", async () => {

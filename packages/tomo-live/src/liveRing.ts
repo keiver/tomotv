@@ -10,7 +10,7 @@ import {
   subscribeEngineThroughput,
 } from "@keiver/tomo-engine";
 import { AppState } from "react-native";
-import { isTunerChannel, noteTunerChannel, tunerChannelKnown } from "./channelOrigin";
+import { requiresSession, resolveLiveAccess, tunerChannelKnown } from "./channelOrigin";
 import { liveChannels } from "./config";
 import { noteOpenFailed, openRecentlyFailed } from "./openFailures";
 import { playlistChannelById } from "./playlistChannels";
@@ -118,9 +118,10 @@ export function ringAround(ring: readonly string[], centerId: string, radius: nu
   return ids;
 }
 
-/** Whether the channel's provider, read off its playlist row, is set to one connection: a read beside the playing channel can only take its slot. */
+/** A read beside the playing channel would take the provider's only slot. */
 export function channelOnOneConnection(channelId: string): boolean {
-  return originConnectionLimit(playlistChannelById(channelId)?.originKey) === 1;
+  const key = liveChannels().providerOrigin?.(channelId) ?? playlistChannelById(channelId)?.originKey;
+  return originConnectionLimit(key) === 1;
 }
 
 function coldOnly(channelId: string): boolean {
@@ -180,28 +181,35 @@ async function heat(channelId: string): Promise<void> {
   const mine = ++generation;
   starting.set(channelId, mine);
   // The center counts: a flip recenters before its player asks, and trim() keeps the center for it.
-  const current = () => active && starting.get(channelId) === mine && (claims.has(channelId) || center === channelId || (wanted.has(channelId) && surfing()));
+  // Access and playback resolution can each be the first to identify a provider.
+  const current = () => active && starting.get(channelId) === mine && (claims.has(channelId) || center === channelId || (wanted.has(channelId) && surfing())) && !channelOnOneConnection(channelId);
   const channels = liveChannels();
   let details: unknown = null;
   let token: string | null = null;
   try {
-    if (!tunerChannelKnown(channelId)) noteTunerChannel(channelId, (await channels.resolveOrigin(channelId)) === "tuner");
-    // A hardware tuner is the household's: only the viewer playing the channel opens it.
-    if (isTunerChannel(channelId)) {
-      coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
-      return;
-    }
+    if (!tunerChannelKnown(channelId)) await resolveLiveAccess(channelId);
     if (!current()) return;
-    details = await channels.resolve(channelId, { quiet: true });
-    // A manifest resolve holds nothing open, so it keeps for a flip after the ring cooled.
-    if (channels.streamUrl(details) && !channels.holdsOpen(details)) warm.set(channelId, { details, at: Date.now() });
-    if (!current()) {
-      void channels.close(details);
+    // A hardware tuner is the household's: only the viewer playing the channel opens it.
+    if (requiresSession(channelId)) {
+      coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
       return;
     }
-    if (!channels.streamUrl(details) || !(await channels.canPlayOnDevice(details))) {
-      // Nothing for the engine to hold: the server is its lane, opened when it plays.
+    details = await channels.resolveWithoutOpen(channelId);
+    if (!current()) {
+      if (details) void channels.close(details);
+      return;
+    }
+    if (!details) {
       coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
+      return;
+    }
+    // A manifest resolve holds nothing open, so it keeps for a flip after the ring cooled.
+    const stream = channels.streamUrl(details);
+    if (stream && !channels.holdsOpen(details)) warm.set(channelId, { details, at: Date.now() });
+    const playable = stream && (await channels.canPlayOnDevice(details));
+    if (!playable || !current()) {
+      // Nothing for the engine to hold: the server is its lane, opened when it plays.
+      if (!playable && current()) coldUntil.set(channelId, Date.now() + COLD_ONLY_MS);
       void channels.close(details);
       return;
     }
@@ -227,7 +235,7 @@ async function heat(channelId: string): Promise<void> {
     trim();
     engineLog().info("Live ring: neighbour started", { service: "LiveRing", channel: channels.name(details) });
   } catch (error) {
-    noteOpenFailed(channelId);
+    if (current()) noteOpenFailed(channelId);
     void stopLocalRemux(token);
     if (details) void channels.close(details);
     engineLog().info("Live ring: neighbour did not open, left out", { service: "LiveRing", channelId, error: String(error) });
@@ -250,10 +258,9 @@ function wireMemoryWarning(): void {
   AppState.addEventListener("memoryWarning", () => coolDown("memory warning"));
 }
 
-function learnTuner(channelId: string): void {
+function learnAccess(channelId: string): void {
   void Promise.resolve()
-    .then(() => liveChannels().resolveOrigin(channelId))
-    .then((resolved) => noteTunerChannel(channelId, resolved === "tuner"))
+    .then(() => resolveLiveAccess(channelId))
     .catch((error) => engineLog().debug("Live ring: channel origin unread", { service: "LiveRing", channelId, error: String(error) }));
 }
 
@@ -268,8 +275,8 @@ export function recenterLiveRing(ring: readonly string[], centerId: string, play
   if (center !== centerId) armSurfWindow();
   center = centerId;
   // Known before the viewer leaves it, so a tuner channel is never kept hot behind them.
-  if (!tunerChannelKnown(centerId)) learnTuner(centerId);
-  wanted = new Set(ringAround(ring, centerId, HOT_RADIUS).filter((id) => !coldOnly(id) && !isTunerChannel(id)));
+  if (!tunerChannelKnown(centerId)) learnAccess(centerId);
+  wanted = new Set(ringAround(ring, centerId, HOT_RADIUS).filter((id) => !coldOnly(id) && !requiresSession(id)));
   trim();
   if (playing && surfing()) {
     for (const id of wanted) {
@@ -310,7 +317,8 @@ export function takeRingSession<Item = unknown>(channelId: string): Promise<Ring
 
 /** Keeps a channel the player left mid-surf, still cutting segments, so flipping back is instant. False: stop it. */
 export function retainLiveSession<Item = unknown>(channel: HotChannel<Item>): boolean {
-  if (!active || !surfing() || hot.has(channel.channelId) || channelOnOneConnection(channel.channelId) || isTunerChannel(channel.channelId)) return false;
+  if (!active || !surfing() || liveChannels().sessionOnly?.(channel.details) || hot.has(channel.channelId) || channelOnOneConnection(channel.channelId) || requiresSession(channel.channelId))
+    return false;
   const entry: HotEntry = { ...channel, segmentsCut: READY_SEGMENTS, ready: true, unsubscribe: () => {} };
   watch(entry);
   hot.set(channel.channelId, entry);

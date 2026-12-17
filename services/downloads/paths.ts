@@ -79,6 +79,11 @@ export function repackagedFile(itemId: string): File {
   return new File(itemDirectory(itemId), "media.mp4");
 }
 
+/** Where an MP4 source is rewritten: its own name, since the source already is media.mp4. */
+export function retaggedFile(itemId: string): File {
+  return new File(itemDirectory(itemId), "media.hvc1.mp4");
+}
+
 /** The native side takes a filesystem path, not a `file://` URI. */
 export function filePath(uri: string): string {
   return decodeURIComponent(uri.replace(/^file:\/\//, ""));

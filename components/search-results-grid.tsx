@@ -2,11 +2,12 @@ import { CardZoomPinch } from "@/components/card-zoom-pinch";
 import { VideoGridItem } from "@/components/video-grid-item";
 import { gridEdgePadding, itemSlotRatio, itemSlotShape, slotCardPadding, slotRowHeights } from "@/constants/app";
 import { useCardZoom } from "@/hooks/useCardZoom";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { isStrandedAboveLastRow, packArtworkRows, PackedRow } from "@/utils/artworkRows";
 import { cardResumeProgress } from "@/utils/resumeProgress";
 import React, { useCallback, useImperativeHandle, useMemo, useState } from "react";
-import { findNodeHandle, FlatList, Platform, StyleSheet, useWindowDimensions, View } from "react-native";
+import { findNodeHandle, FlatList, Platform, StyleSheet, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 // The card components' own outer padding, which the packer needs to size rows.
@@ -39,7 +40,7 @@ interface SearchResultsGridProps {
   /** Reports the first card's native handle so a search field can name it as its Down target. */
   onFirstCardHandleChange?: (handle: number | undefined) => void;
   onEndReached?: () => void;
-  ListFooterComponent?: React.ComponentType<unknown> | React.ReactElement | null;
+  ListFooterComponent?: React.ComponentType<unknown> | React.ReactElement;
   /**
    * Width the rows are packed against. Defaults to the window minus its edge padding; the native
    * search view passes the results region it measured, which is already inset.
@@ -62,10 +63,11 @@ export const SearchResultsGrid = React.forwardRef<SearchResultsGridHandle, Searc
 ) {
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
+  const miniPlayerInset = useMiniPlayerInset();
 
-  const firstCardNodeRef = React.useRef<View | null>(null);
+  const firstCardNodeRef = React.useRef<ViewInstance | null>(null);
   const firstCardRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       firstCardNodeRef.current = node;
       onFirstCardHandleChange?.(getNativeHandle(node));
     },
@@ -73,10 +75,10 @@ export const SearchResultsGrid = React.forwardRef<SearchResultsGridHandle, Searc
   );
   // Last card's native node: the Down target for cards stranded above a partial last row.
   const [lastCardHandle, setLastCardHandle] = useState<number | undefined>(undefined);
-  const lastCardRef = useCallback((node: View | null) => setLastCardHandle(getNativeHandle(node)), []);
+  const lastCardRef = useCallback((node: ViewInstance | null) => setLastCardHandle(getNativeHandle(node)), []);
   // A single result is both the first and the last card; each role needs its own node.
   const firstAndLastCardRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       firstCardRef(node);
       lastCardRef(node);
     },
@@ -172,7 +174,11 @@ export const SearchResultsGrid = React.forwardRef<SearchResultsGridHandle, Searc
         renderItem={renderRow}
         keyExtractor={(row) => row.cards[0].item.Id}
         style={styles.list}
-        contentContainerStyle={[styles.gridContent, { paddingLeft: edgeLeft + GLOW_PAD, paddingRight: edgeRight + GLOW_PAD }]}
+        contentContainerStyle={[
+          styles.gridContent,
+          { paddingLeft: edgeLeft + GLOW_PAD, paddingRight: edgeRight + GLOW_PAD },
+          { paddingBottom: miniPlayerPadding(styles.gridContent.paddingBottom, miniPlayerInset, insets.bottom) },
+        ]}
         // A merge the viewer asked for (pill, keyboard flush) can land while they sit mid-list;
         // the anchor keeps the rows still under the card in hand, and near the top it scrolls up
         // so the merged live cards are seen.

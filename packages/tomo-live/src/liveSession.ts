@@ -93,8 +93,8 @@ export interface LivePlaybackDeps<Item> {
   retain?: (channel: HotChannel<Item>) => boolean;
   stopSession?: (token: string) => void | Promise<void>;
   now?: () => number;
-  /** Opens the channel when no ring session or resolve has it; `open` and `play` need it. */
-  openChannel?: (channelId: string) => Promise<Item | null>;
+  /** Check `current` before reserving a connection and before opening the tuner. */
+  openChannel?: (channelId: string, current: () => boolean) => Promise<Item | null>;
   /** Starts the engine session for an opened channel and resolves its URL; `play` needs it. */
   startSession?: (item: Item) => Promise<string>;
   /** Whether an item holds a channel to close; every item does when absent. */
@@ -122,6 +122,8 @@ export interface LivePlayHandlers<Item> {
   onEnded?: (message: string, cause: unknown) => void;
   onReopening?: (event: EngineLiveEvent) => void;
   onReopened?: (event: EngineLiveEvent) => void;
+  /** A deliberate reopen to pick up a deeper start buffer, not a drop: keep the picture, raise no error. */
+  onRebuffer?: () => void;
 }
 
 /** A ring or preview session taken for the channel: bound as it is when `ready`, timed like a fresh start when not. */
@@ -162,12 +164,13 @@ export class LivePlayback<Item> {
    * `openChannel`. Null when the viewer left (`current` false), with nothing left open.
    */
   async open(channelId: string, current: () => boolean): Promise<Item | null> {
+    if (!current()) return null;
     const { item: taken, token } = await this.take(channelId, current);
     if (!current()) {
       this.abandonTaken(taken, token);
       return null;
     }
-    const item = taken ?? (await this.required("openChannel")(channelId));
+    const item = taken ?? (await this.required("openChannel")(channelId, current));
     if (!current()) {
       this.abandonTaken(item, token);
       return null;
@@ -206,6 +209,30 @@ export class LivePlayback<Item> {
   fail(message: string, permanent: boolean, decided?: LiveRecoveryDecision, cause?: unknown): void {
     if (this.attempting || this.wait !== null) return;
     this.dropPlay(message, permanent, decided, cause);
+  }
+
+  /**
+   * Reopen the bound session in place to pick up the channel's deeper start buffer, after the app stepped
+   * it up for sustained under-delivery. Not a failure: no drop is counted and no recovery decision is made,
+   * so backoff does not grow and no error is raised. Ignored unless a play is bound and settled; the brief
+   * gap while the deeper session builds is the cost. True when the reopen was started.
+   */
+  rebuffer(): boolean {
+    const play = this.play_;
+    if (!play || this.attempting || this.wait !== null) return false;
+    const token = this.session?.token;
+    // Let go of the channel and the watch as a drop does, but count no drop and make no recovery
+    // decision: this is deliberate, so backoff does not grow.
+    this.endWatch();
+    this.session = null;
+    if (this.item !== null) this.deps.closeChannel(this.item);
+    this.item = null;
+    if (token) this.stopSession(token);
+    this.setState("reopening");
+    play.handlers.onRebuffer?.();
+    this.delayMs = 0;
+    this.reopenAfterWait(() => void this.playOnce(play.id));
+    return true;
   }
 
   private dropPlay(message: string, permanent: boolean, decided?: LiveRecoveryDecision, cause?: unknown): void {

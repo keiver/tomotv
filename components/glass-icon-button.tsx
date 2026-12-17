@@ -1,10 +1,25 @@
-import { GlassSurface } from "@/components/glass-surface";
+import { GlassSurface, LIQUID_GLASS } from "@/components/glass-surface";
+import { SystemGlassButton, type SystemSymbol } from "@/components/system-glass-button";
 import { COLORS } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import React from "react";
-import { Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, type StyleProp, type ViewStyle } from "react-native";
 
 const SIZE = 44;
+
+type IconName = React.ComponentProps<typeof Ionicons>["name"];
+
+/** The SF Symbol the system button draws for each glyph; a glyph with none keeps the glass view. */
+const SYSTEM_SYMBOL: Partial<Record<IconName, SystemSymbol>> = {
+  close: "xmark",
+  "close-circle-outline": "xmark.circle",
+  "contract-outline": "arrow.down.right.and.arrow.up.left",
+  "expand-outline": "arrow.up.left.and.arrow.down.right",
+  "radio-button-on": "record.circle",
+  stop: "stop.fill",
+  "volume-high-outline": "speaker.wave.2",
+  "volume-mute-outline": "speaker.slash",
+};
 
 /**
  * Light enough that the photo still reads through the material. GlassSurface's default floor is
@@ -14,7 +29,7 @@ const SIZE = 44;
 export const CONTROL_TINT = "rgba(18, 18, 20, 0.30)";
 
 interface GlassIconButtonProps {
-  icon: React.ComponentProps<typeof Ionicons>["name"];
+  icon: IconName;
   onPress: () => void;
   accessibilityLabel: string;
   accessibilityHint?: string;
@@ -30,11 +45,14 @@ interface GlassIconButtonProps {
 }
 
 /**
- * Circular Liquid Glass control for floating over full-screen media, which is the case Apple
- * built the material for: chrome that sits on content the viewer still needs to see. Below
- * iOS 26 GlassSurface renders the dark blur instead, so the shape is identical everywhere.
+ * Circular glass control for floating over full-screen media. On iOS 26 it is the system's
+ * glass button with an SF Symbol; elsewhere GlassSurface draws it with the Ionicons glyph.
  */
 export function GlassIconButton({ icon, onPress, accessibilityLabel, accessibilityHint, style, iconSize = 24, size = SIZE, color = COLORS.TEXT_PRIMARY, label }: GlassIconButtonProps) {
+  const symbol = LIQUID_GLASS && !Platform.isTV ? SYSTEM_SYMBOL[icon] : undefined;
+  if (symbol) {
+    return <SystemGlassButton symbol={symbol} onPress={onPress} accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} style={style} size={size} color={color} label={label} />;
+  }
   const shape = label ? [styles.capsule, { height: size, paddingHorizontal: Math.round(size * 0.36) }] : [styles.circle, { width: size, height: size }];
   return (
     <Pressable style={style} onPress={onPress} accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityHint={accessibilityHint} hitSlop={10 + (SIZE - size) / 2}>

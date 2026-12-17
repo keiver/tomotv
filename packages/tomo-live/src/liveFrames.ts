@@ -1,10 +1,4 @@
-/**
- * A burst of frames for every channel card in view, one channel at a time. A manifest channel is
- * read at its origin; a channel the server carries is opened on the server for the burst and closed
- * right after, since an open the server counts outlives any app that dies and writes the channel to
- * the server's disk while it lasts. Stands down while the screen is away, the app is in the
- * background or playback holds the link.
- */
+/** Card frames come from an origin, an explicit frame input or an existing player. A grab never tunes a channel. */
 import {
   canReadLiveFramesOnDisk,
   cancelLiveFrame,
@@ -18,11 +12,10 @@ import {
   subscribeOriginHolds,
 } from "@keiver/tomo-engine";
 import { AppState } from "react-native";
-import { clearTunerChannels, isTunerChannel, noteTunerChannel, tunerChannelKnown, type ChannelOrigin } from "./channelOrigin";
-import { clearChannelHealth, healthFor, noteChannelAlive, noteChannelEmpty, noteChannelGone, noteChannelOpenFailure } from "./channelHealth";
+import { canSampleChannel, clearTunerChannels, requiresSession, resolveLiveAccess, tunerChannelKnown, type ChannelAccess } from "./channelOrigin";
+import { clearChannelHealth, healthFor, noteChannelAlive, noteChannelEmpty, noteChannelOpenFailure } from "./channelHealth";
 import { liveChannels } from "./config";
 import { showLivePreview, stopLivePreview } from "./livePreview";
-import { openRecentlyFailed } from "./openFailures";
 import { isPlaybackHeldBesides, MULTIVIEW_PLAYBACK_OWNER, onPlaybackHoldChange } from "./playbackHold";
 import { playlistChannelById } from "./playlistChannels";
 
@@ -96,25 +89,21 @@ interface Entry {
   pts?: number;
   /** The frame pool was asked for this channel's last burst: a reload keeps the pictures it had. */
   seeded?: boolean;
-  lane?: "origin" | "server";
   /** The provider the last grab read: its admitted grabs bring back the cards it turned away. */
   originKey?: string;
-  /** The last grab found the channel listed with no tuner and its open refused. */
-  gone?: boolean;
   /** `refused`: the provider turned the grab away, which a later admitted grab on it undoes; `at` 0 once undone. */
   failure?: { at: number; attempts: number; refused: boolean };
 }
 
 const entries = new Map<string, Entry>();
-/** The key of the channels read through the server, which opens them all on one account. */
-const SERVER_ORIGIN = "server";
 const listeners = new Map<string, Set<() => void>>();
 /** A seed from disk in flight; a viewable set that changes while it runs waits for it. */
 let seeding: Promise<void> | null = null;
-/** The guide's channel column, the channel wall or multiview's tiles not playing live: whichever is the screen feeds the sampler. */
+/** The guide and wall sample live channels. Multiview reads cached pictures only. */
 export type LiveFrameSurface = "guide" | "wall" | "multiview";
-/** Providers whose only connection a multiview main is playing on: their channels wait until it lets go. */
-const mainHeldOrigins = new Set<string>();
+/** A quick exit and return must not start another provider read between tile sessions. */
+let multiviewHeld = false;
+let resumeFrames: ReturnType<typeof setTimeout> | null = null;
 
 /** Channels in view on the active surface: the rows wholly on screen in order, the lookahead row, then the rows partly shown. */
 let viewable: string[] = [];
@@ -127,7 +116,7 @@ let activeSurface: LiveFrameSurface | null = null;
 const MAX_INFLIGHT = 2;
 /** Channels grabs are reading now, each with the generation it started in. */
 const grabbing = new Map<string, number>();
-/** Grabs a cancel reached, a server open still in flight included: their read never starts. */
+/** Grabs a cancel reached, an origin lookup still in flight included: their read never starts. */
 const stopped = new Set<string>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 /** Walks every burst on screen; runs while a surface shows one still to walk or still to expire. */
@@ -175,12 +164,12 @@ function wire(): void {
     if (state === "active") schedule(0);
     else {
       stop();
+      cancelGrabs();
       stopLivePreview();
     }
   });
   subscribeOriginHolds(() => schedule(0));
-  // A channel opening needs the whole link: the grab reading now is stopped, not waited out. Multiview's own player
-  // plays beside the sampler.
+  // A player opening needs the whole link. Multiview also holds the sampler before its player opens.
   let held = linkHeld();
   onPlaybackHoldChange(() => {
     const now = linkHeld();
@@ -213,7 +202,7 @@ function linkHeld(): boolean {
 }
 
 function running(): boolean {
-  return activeSurface !== null && appActive() && !linkHeld() && viewable.length > 0 && isLocalRemuxAvailable();
+  return !multiviewHeld && activeSurface !== null && activeSurface !== "multiview" && appActive() && !linkHeld() && viewable.length > 0 && isLocalRemuxAvailable();
 }
 
 function stop(): void {
@@ -223,7 +212,7 @@ function stop(): void {
 
 function cancelGrabs(keep?: readonly string[]): void {
   for (const channelId of grabbing.keys()) {
-    if (keep?.includes(channelId)) continue;
+    if (stopped.has(channelId) || keep?.includes(channelId)) continue;
     stopped.add(channelId);
     cancelLiveFrame(channelId);
   }
@@ -351,7 +340,7 @@ function waitingUntil(item: Entry): number {
 
 /** The provider a read names, else its host: what a refusal rests. */
 function hostOf(url: string): string {
-  return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[/?#].*$/, "");
+  return url.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").split(/[/?#]/, 1)[0];
 }
 
 /** A card in view still missing its picture or its clip: due at once, whatever its refresh says. */
@@ -390,10 +379,10 @@ function byFocus(): string[] {
 function nextDue(now: number): { channelId: string; waitMs: number } | null {
   // The focused card first: while it reads, only a card known to read another provider reads beside it; nothing
   // else does while it is stale, except while it waits out a failure.
-  // A recording or a multiview main holding a card's one-connection provider leaves it out until it lets go.
+  // Recordings can hold a provider even while the wall is active.
   const free = (channelId: string) => {
     const originKey = playlistChannelById(channelId)?.originKey ?? entries.get(channelId)?.originKey;
-    return !isTunerChannel(channelId) && !originHeld(originKey) && !(originKey !== undefined && mainHeldOrigins.has(originKey));
+    return canSampleChannel(channelId) && !originHeld(originKey);
   };
   const focused = focusedStale(now);
   const stale = focused && free(focused) ? focused : null;
@@ -476,7 +465,7 @@ export function setLiveFrameFocus(channelId: string | null): void {
  * has a picture, so a channel that never serves costs one connection, its grab's, not a second one beside it.
  */
 function warmPreview(channelId: string): void {
-  if (priority !== channelId || !running() || down(channelId) || isTunerChannel(channelId) || !validBurst(channelId, Date.now())) return;
+  if (priority !== channelId || !running() || down(channelId) || requiresSession(channelId) || !validBurst(channelId, Date.now())) return;
   showLivePreview(channelId);
 }
 
@@ -502,7 +491,9 @@ async function pump(): Promise<void> {
   const now = Date.now();
   const due = nextDue(now);
   if (!due || due.waitMs > 0) {
-    if (due) schedule(due.waitMs);
+    // A session-only route can become direct after a network change with the wall still visible.
+    if (due) schedule(Math.min(due.waitMs, LIVE_FRAME_REFRESH_MS));
+    else if (viewable.some(requiresSession)) schedule(LIVE_FRAME_REFRESH_MS);
     return;
   }
   grabbing.set(due.channelId, generation);
@@ -513,48 +504,6 @@ async function pump(): Promise<void> {
   });
   // The next slot, a breath later, so grab starts never land as a burst of opens.
   schedule(LIVE_FRAME_SPACING_MS);
-}
-
-interface GrabInput {
-  url: string;
-  headers?: Record<string, string>;
-  /** Releases the server's open once the burst is read; nothing for an origin read. */
-  close?: () => void;
-  /** A raw TS origin: the provider budget the grab spends, and the server's pass-through read when it will not open. */
-  originKey?: string;
-  fallbackUrl?: string;
-}
-
-/** The stream a grab reads for the channel, null when nothing can be read now. */
-async function inputFor(channelId: string, item: Entry): Promise<GrabInput | null> {
-  // Asked every grab: a guide refresh on the server can re-key the channel or move its origin.
-  const channels = liveChannels();
-  const resolved = await channels.resolveOrigin(channelId);
-  // A hardware tuner is the household's: no picture is worth taking one.
-  noteTunerChannel(channelId, resolved === "tuner");
-  if (resolved === "tuner") return null;
-  const origin: ChannelOrigin | null = resolved === "untuned" ? null : resolved;
-  item.lane = origin ? "origin" : "server";
-  item.gone = false;
-  item.originKey = origin ? (origin.originKey ?? hostOf(origin.url)) : SERVER_ORIGIN;
-  if (origin) return origin;
-  // The server carries this channel: opened for this burst alone, closed the moment it is read.
-  if (openRecentlyFailed(channelId)) return null;
-  let opened: unknown;
-  try {
-    opened = await channels.open(channelId, { quiet: true });
-  } catch (error) {
-    if (resolved !== "untuned") throw error;
-    item.gone = true;
-    return null;
-  }
-  const close = () => void channels.close(opened);
-  const url = channels.streamUrl(opened);
-  if (!url) {
-    close();
-    return null;
-  }
-  return { url, close };
 }
 
 /** `playing`: the channel's own engine session the player reads, read instead of the channel, the short profile only. */
@@ -568,32 +517,40 @@ async function grab(channelId: string, playing?: string): Promise<void> {
   const shown = validBurst(channelId, now);
   const cold = !shown || playing !== undefined;
   const needsClip = !!shown && !shown.clip;
-  let input: GrabInput | null = null;
   try {
-    input = playing !== undefined ? { url: playing } : await inputFor(channelId, item);
-    // A cancel sent while the open ran met no read: the open closes here and the channel stays due.
-    if (gen !== generation || (playing === undefined && (linkHeld() || activeSurface === null)) || stopped.has(channelId)) {
+    const access: ChannelAccess = playing !== undefined ? { url: playing } : await resolveLiveAccess(channelId);
+    if (gen !== generation || multiviewHeld || (playing === undefined && !running()) || stopped.has(channelId)) {
       item.lastAt = wasDueAt;
       return;
     }
-    if (!input && isTunerChannel(channelId)) {
+    if (access === "session" || access === "tuner") {
       item.lastAt = wasDueAt;
+      engineLog().debug("Live frame waiting for playback", { service: "LiveFrames", channelId, access, surface: activeSurface });
       notify(channelId);
       return;
     }
-    if (!input) {
-      recordFailure(item, now, true);
-      // A channel no tuner carries loses its old pictures with its tuner.
-      if (item.gone) {
-        if (item.burst) dropBurst(channelId, item);
-        noteChannelGone(channelId);
-      }
+    if (!access || access === "untuned") {
+      // Playback may still succeed on a viewer-initiated open. Missing metadata alone cannot judge the channel down.
+      recordFailure(item, now);
+      if (access === "untuned" && item.burst) dropBurst(channelId, item);
       return;
+    }
+    const frameOnly = "frame" in access;
+    const input = frameOnly ? access.frame : access;
+    const direct = playing === undefined && !frameOnly;
+    if (playing === undefined) {
+      item.originKey = input.originKey ?? hostOf(input.url);
+      // On the first grab we may only learn the provider after resolving the card.
+      if (originHeld(item.originKey)) {
+        item.lastAt = wasDueAt;
+        return;
+      }
     }
     const result = await liveFrame({
       channelId,
       inputUrl: input.url,
       httpHeaders: input.headers ?? {},
+      ...(frameOnly ? { viaProxy: true } : {}),
       ...(input.originKey ? { originKey: input.originKey } : {}),
       ...(input.fallbackUrl ? { fallbackUrl: input.fallbackUrl } : {}),
       deadline: LIVE_FRAME_DEADLINE_S,
@@ -620,7 +577,7 @@ async function grab(channelId: string, playing?: string): Promise<void> {
       return;
     }
     // Only the origin's own body proves it has room; fallback success or missing native evidence does not.
-    if (result?.originServed === true) admitOrigin(item.originKey);
+    if (direct && result?.originServed === true) admitOrigin(item.originKey);
     if (result?.unchanged && result.missing) {
       // The shown files are gone from disk: the burst goes and the channel is due for a fresh one.
       if (item.burst) dropBurst(channelId, item);
@@ -652,15 +609,13 @@ async function grab(channelId: string, playing?: string): Promise<void> {
       recordFailure(item, now);
       // "open" failed at the source: its own HTTP words, or its own end of an open it admitted, judge the channel;
       // "empty" opened with no streams.
-      if (item.lane === "origin" && result?.reason === "open") noteChannelOpenFailure(channelId, result.failure ?? undefined, result.ended === true);
-      if (item.lane === "origin" && result?.reason === "empty") noteChannelEmpty(channelId);
+      if (direct && result?.reason === "open") noteChannelOpenFailure(channelId, result.failure ?? undefined, result.ended === true);
+      if (direct && result?.reason === "empty") noteChannelEmpty(channelId);
     }
   } catch (error) {
     if (gen !== generation) return;
     recordFailure(item, now, true);
     engineLog().debug("Live frame failed", { service: "LiveFrames", channelId, error: String(error) });
-  } finally {
-    input?.close?.();
   }
 }
 
@@ -668,7 +623,8 @@ function applyViewable(rows: { whole: string[]; partly: string[] }): void {
   viewable = rows.whole.concat(rows.partly);
   partlyShown = new Set(rows.partly);
   // Grabs for cards that scrolled away free their slots; frames they already wrote stay.
-  cancelGrabs(viewable);
+  cancelGrabs(activeSurface === "multiview" ? undefined : viewable);
+  if (activeSurface === "multiview") void seedFromDisk();
   if (running()) schedule(0);
   else stop();
 }
@@ -685,6 +641,7 @@ export function setLiveFramesActive(surface: LiveFrameSurface, active: boolean):
   wire();
   if (active) {
     activeSurface = surface;
+    if (surface === "multiview" && !multiviewHeld) stopLivePreview();
     applyViewable(viewableBySurface.get(surface) ?? { whole: [], partly: [] });
     startTicker();
     return;
@@ -694,50 +651,64 @@ export function setLiveFramesActive(surface: LiveFrameSurface, active: boolean):
   setLiveFrameFocus(null);
   stop();
   stopTicker();
-  // The reads in flight are stopped, so their server opens close now rather than at their deadlines.
+  // The reads in flight are stopped, so their connections close now rather than at their deadlines.
   cancelGrabs();
 }
 
-/** A playing tuner channel's card picture, read off the player's own engine session, never a second tuner open: now and on
+/** A playing tuner or session-only channel's card picture, read off the player's own engine session, never a second tuner open: now and on
  *  every refresh while it plays. The returned function stops it. */
-export function refreshLiveFrameWhilePlaying(channelId: string, sessionUrl: string): () => void {
+export function refreshLiveFrameWhilePlaying(channelId: string, sessionUrl: string, sessionOnly = false): () => void {
+  if (sessionOnly && !/^http:\/\/127\.0\.0\.1:\d+\/[^/]+\/master\.m3u8(?:\?|$)/.test(sessionUrl)) return () => {};
   wire();
+  const gen = generation;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let ended = false;
+  let startupRetry = sessionOnly;
   const run = () => {
+    if (ended || gen !== generation) return;
     // A channel not yet known to be a tuner is asked again soon, so its card does not wait a whole refresh for its first picture.
-    timer = setTimeout(run, tunerChannelKnown(channelId) ? LIVE_FRAME_REFRESH_MS : LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
-    if (ended || !isTunerChannel(channelId) || grabbing.has(channelId) || !appActive()) return;
+    timer = setTimeout(run, sessionOnly || tunerChannelKnown(channelId) ? LIVE_FRAME_REFRESH_MS : LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    if (multiviewHeld || activeSurface === "multiview" || (!sessionOnly && !requiresSession(channelId)) || grabbing.has(channelId) || !appActive()) return;
     grabbing.set(channelId, generation);
     stopped.delete(channelId);
-    void grab(channelId, sessionUrl).finally(() => grabbing.delete(channelId));
+    const before = entries.get(channelId)?.burst?.at;
+    void grab(channelId, sessionUrl).finally(() => {
+      grabbing.delete(channelId);
+      // At startup the local playlist can still lack a decodable frame. Retry once on this same session.
+      if (!startupRetry || ended || gen !== generation || stopped.has(channelId) || !appActive() || multiviewHeld) return;
+      startupRetry = false;
+      if (entries.get(channelId)?.burst?.at !== before) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(run, LIVE_FRAME_TUNER_UNKNOWN_RETRY_MS);
+    });
   };
   run();
   return () => {
     ended = true;
     if (timer) clearTimeout(timer);
-    if (grabbing.has(channelId)) {
+    if (gen === generation && grabbing.has(channelId)) {
       stopped.add(channelId);
       cancelLiveFrame(channelId);
     }
   };
 }
 
-/** A multiview main plays on the provider's only connection (`held`), or has let it go. */
-export function setLiveFrameOriginHold(originKey: string, held: boolean): void {
+/** Multiview uses cached pictures. Stop even a preview waiting for a player handoff. */
+export function setMultiviewFrameHold(held: boolean): void {
+  if (resumeFrames) clearTimeout(resumeFrames);
+  resumeFrames = null;
   if (held) {
-    mainHeldOrigins.add(originKey);
-    for (const channelId of grabbing.keys()) {
-      const key = playlistChannelById(channelId)?.originKey ?? entries.get(channelId)?.originKey;
-      if (key === originKey) {
-        stopped.add(channelId);
-        cancelLiveFrame(channelId);
-      }
-    }
+    multiviewHeld = true;
+    stop();
+    cancelGrabs();
+    if (activeSurface !== "multiview") stopLivePreview();
     return;
   }
-  if (!mainHeldOrigins.delete(originKey)) return;
-  schedule(0);
+  resumeFrames = setTimeout(() => {
+    resumeFrames = null;
+    multiviewHeld = false;
+    void pump();
+  }, 2_000);
 }
 
 /** The card's picture: the newest valid frame, held until a grab brings a newer one. */
@@ -777,7 +748,7 @@ export function subscribeLiveFrame(channelId: string, listener: () => void): () 
   };
 }
 
-/** Channel ids repeat across servers: a switch drops every frame and the lanes they were read on. */
+/** Channel ids repeat across servers: a switch drops every frame and its provider key. */
 export function clearLiveFrames(): void {
   generation += 1;
   const cleared = [...entries.keys()];

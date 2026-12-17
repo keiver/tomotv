@@ -19,6 +19,15 @@ class TunerGroupsModule: NSObject {
 
     @objc static func requiresMainQueueSetup() -> Bool { false }
 
+    @objc func matchingTuner(_ config: NSDictionary, resolver resolve: RCTPromiseResolveBlock, rejecter reject: RCTPromiseRejectBlock) {
+        guard let channelId = config["channelId"] as? String, let streamUrl = config["streamUrl"] as? String,
+              let tunerUrls = config["tunerUrls"] as? [String] else {
+            reject("invalid_config", "matchingTuner needs channelId, streamUrl and tunerUrls", nil)
+            return
+        }
+        resolve(JellyfinChannelId.matchingTuner(channelId: channelId, streamUrl: streamUrl, tunerUrls: tunerUrls))
+    }
+
     @objc func loadTunerGroups(_ config: NSDictionary, resolver resolve: @escaping RCTPromiseResolveBlock, rejecter reject: @escaping RCTPromiseRejectBlock) {
         guard let requestId = config["requestId"] as? String, let text = config["url"] as? String,
               let url = URL(string: config["fetchUrl"] as? String ?? text) else {

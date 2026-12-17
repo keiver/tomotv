@@ -36,7 +36,7 @@ function publish(): void {
   if (document === lastWritten) return;
   try {
     new Directory(file.uri.slice(0, file.uri.lastIndexOf("/"))).create({ intermediates: true, idempotent: true });
-    file.write(document);
+    file.writeSync(document);
     lastWritten = document;
     Promise.resolve(NativeModules.TopShelfReload.reload()).catch((error: unknown) => logger.warn("Top Shelf reload failed", error, { service: "TopShelfChannelEdits" }));
   } catch (error) {

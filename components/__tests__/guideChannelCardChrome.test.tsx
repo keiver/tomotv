@@ -9,7 +9,7 @@ jest.mock("@/components/MarqueeText", () => {
   return { MarqueeText: ({ children, style }: { children: React.ReactNode; style: object }) => <Text style={style}>{children}</Text> };
 });
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 let mockPoster: { uri: string } | undefined;
 jest.mock("@/hooks/useItemPoster", () => ({ useItemPoster: () => mockPoster }));
 jest.mock("@/hooks/useMinuteClock", () => ({ useMinuteClock: () => 0 }));
@@ -28,8 +28,10 @@ jest.mock("@/services/jellyfinApi", () => ({ isAudioItem: () => false, isBook: (
 
 import { CardBadge } from "@/components/card-badge";
 import { CardCornerNotch } from "@/components/card-corner-notch";
+import { GRID_LINE } from "@/components/live-tv/guide-cell";
+import { MultiviewFreshnessBadge } from "@/components/live-tv/multiview-freshness";
 import { VideoGridItem } from "@/components/video-grid-item";
-import { DESIGN } from "@/constants/app";
+import { DESIGN, RAISED_EDGE } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { cardPalette } from "@/services/cardTheme";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
@@ -76,7 +78,7 @@ describe("guide channel card without a title bar", () => {
     expect(render({ liveFrame: frame }).names).toBe(1);
   });
 
-  it("marks a channel card with no picture NOW for its airing programme, leaving LIVE to live pictures", () => {
+  it("marks a channel card with no picture NOW for its airing programme, leaving the freshness pill to live pictures", () => {
     const airing = { ...channel, CurrentProgram: { Name: "Evening News" } } as JellyfinVideoItem;
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
@@ -138,6 +140,14 @@ describe("channel wall stand", () => {
     expect(nameColor()).toBe(cardPalette(COLORS.ACCENT).ink);
     expect(style().height).toBe(resting.height);
     act(() => tree.unmount());
+  });
+
+  it("marks the picture with the NOW or EARLIER pill on the wall and on a guide card", () => {
+    for (const props of [{ stand: true }, {}]) {
+      const tree = mountCard(props);
+      expect(tree.root.findAllByType(MultiviewFreshnessBadge).map((b) => b.props.channelId)).toEqual(["c1"]);
+      act(() => tree.unmount());
+    }
   });
 
   it("wears the channel mark in the picture's corner, never on the stand, and no Offline pill over the grey stand", () => {
@@ -216,6 +226,20 @@ describe("guide channel card picture", () => {
     };
     expect(slotStyle(false)).toMatchObject({ aspectRatio: 16 / 9, borderRadius: DESIGN.BORDER_RADIUS_CARD });
     expect(slotStyle(true)).toMatchObject({ aspectRatio: 16 / 9, borderRadius: 0 });
+  });
+
+  it("draws the lit edge on a wall card and only the program grid's left line on a square guide card", () => {
+    const edges = (square: boolean) => {
+      let tree!: TestRenderer.ReactTestRenderer;
+      act(() => {
+        tree = TestRenderer.create(<VideoGridItem video={channel} onPress={jest.fn()} index={0} liveCard square={square} liveFrame={frame} />);
+      });
+      const styles = tree.root.findAll((n) => typeof n.type === "string").map((n) => StyleSheet.flatten(n.props.style) ?? {});
+      act(() => tree.unmount());
+      return { lit: styles.filter((s) => s.boxShadow === RAISED_EDGE).length, grid: styles.filter((s) => s.borderLeftWidth === 1 && s.borderColor === GRID_LINE).length };
+    };
+    expect(edges(false)).toEqual({ lit: 1, grid: 0 });
+    expect(edges(true)).toEqual({ lit: 0, grid: 1 });
   });
 
   it("fills the card with the live picture cropped to it: one image, no blurred copy, no load handler", () => {

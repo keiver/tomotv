@@ -58,6 +58,7 @@ export function parseLibraryFilters(raw: unknown): LibraryFilters {
     shuffle: source.shuffle === true,
     sortBy: SORT_BY_VALUES.includes(source.sortBy as LibrarySortBy) ? (source.sortBy as LibrarySortBy) : EMPTY_FILTERS.sortBy,
     sortOrder: source.sortOrder === "Descending" ? "Descending" : "Ascending",
+    flat: source.flat === true,
   };
 }
 

@@ -22,7 +22,7 @@ extension RemuxSession {
             return .data(Data(masterPlaylist().utf8), contentType: m3u8)
         case "media.m3u8":
             if config.isLive, servesParts { return lowLatencyPlaylistResponse(prefix: "", query: query) }
-            return .data(Data(mediaPlaylist().utf8), contentType: m3u8)
+            return .mediaPlaylist(mediaPlaylist())
         case "source.m3u8":
             return sourcePlaylistResponse()
         case "init.mp4":
@@ -39,17 +39,32 @@ extension RemuxSession {
            let generation = Int(name.dropFirst(6).dropLast(4)) {
             return initResponse(generation: generation)
         }
+        // Live HLS feed: the engine's own client serves the re-stamped video ("lv") and audio
+        // ("la{N}") media playlists and their segments, so FFmpeg demuxes one continuous input.
+        if name.hasPrefix("lv") || name.hasPrefix("la"), let feed = liveFeed() {
+            if name.hasSuffix(".m3u8"), let data = feed.mediaPlaylistResponse(id: String(name.dropLast(5))) {
+                return .data(data, contentType: m3u8)
+            }
+            if name.hasSuffix(".ts"), let dash = name.lastIndex(of: "-"),
+               let sequence = Int(name[name.index(after: dash)...].dropLast(3)) {
+                guard let data = feed.segmentResponse(id: String(name[..<dash]), mediaSequence: sequence) else { return .notFound }
+                return .data(data, contentType: "video/mp2t")
+            }
+        }
         // "master{N}.m3u8": the master re-served after a subtitle swap, under a name AVPlayer has not read.
         if name.hasPrefix("master"), name.hasSuffix(".m3u8"), Int(name.dropFirst(6).dropLast(5)) != nil {
             return .data(Data(masterPlaylist().utf8), contentType: m3u8)
         }
         if name.hasPrefix("sub"), name.hasSuffix(".m3u8"),
-           let index = Int(name.dropFirst(3).dropLast(5)),
-           let playlist = subtitlePlaylist(streamIndex: index) {
-            return .data(Data(playlist.utf8), contentType: m3u8)
+           let index = Int(name.dropFirst(3).dropLast(5)) {
+            if config.isLive, servesParts {
+                return lowLatencySubtitleResponse(index: index, query: query)
+            }
+            guard let playlist = subtitlePlaylist(streamIndex: index) else { return .notFound }
+            return .mediaPlaylist(playlist)
         }
         // "sub{stream}-{segment}.vtt": one window of an engine-decoded text
-        // track. Blocks on the read loop, like a media segment does.
+        // track. Pending live captions are checked asynchronously on the same request.
         if name.hasPrefix("sub"), name.hasSuffix(".vtt"), name.contains("-") {
             let parts = name.dropFirst(3).dropLast(4).split(separator: "-", omittingEmptySubsequences: false)
             guard parts.count == 2, let index = Int(parts[0]), let segment = Int(parts[1]), segment >= 0 else { return .notFound }
@@ -68,7 +83,14 @@ extension RemuxSession {
                 return .data(Data(emptySubtitleBody().utf8), contentType: "text/vtt")
             }
             if config.isLive, subtitle.isEngineText {
-                return .data(Data(liveSubtitleBody(streamIndex: index, segment: segment).utf8), contentType: "text/vtt")
+                if let body = liveSubtitleBody(streamIndex: index, segment: segment) {
+                    return .data(Data(body.utf8), contentType: "text/vtt")
+                }
+                let started = liveCaptionWaitStart(streamIndex: index, segment: segment)
+                return .pendingLiveSubtitle(deadline: started + Self.liveCaptionRetrySeconds) { [weak self] expired in
+                    guard let self, !self.isCancelled, !self.hasFailed else { return nil }
+                    return self.liveSubtitleBody(streamIndex: index, segment: segment, expiredRequestStart: expired ? started : nil).map { Data($0.utf8) }
+                }
             }
             guard subtitle.isEngineText else { return .notFound }
             if let body = subtitleSegment(streamIndex: index, segment: segment) {
@@ -172,7 +194,7 @@ extension RemuxSession {
             let rest = String(name[split...])
             if rest == ".m3u8" {
                 if config.isLive, servesParts { return lowLatencyPlaylistResponse(prefix: prefix, query: query) }
-                return .data(Data(mediaPlaylist(prefix: prefix).utf8), contentType: m3u8)
+                return .mediaPlaylist(mediaPlaylist(prefix: prefix))
             }
             if rest == "-init.mp4" {
                 return initResponse(prefix: prefix)

@@ -72,7 +72,7 @@ export function FolderLoadingBar({ active, title }: FolderLoadingBarProps) {
       <Animated.View style={[styles.fill, { backgroundColor: accent }, fillStyle]} />
       {IS_TV ? (
         <View style={styles.titleBlend}>
-          <MarqueeText active={active} style={StyleSheet.flatten([styles.title, { color: accent }])}>
+          <MarqueeText active={active} style={StyleSheet.flatten([styles.title, { color: accent }])!}>
             {title}
           </MarqueeText>
         </View>

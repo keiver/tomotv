@@ -5,6 +5,7 @@ import TestRenderer, { act } from "react-test-renderer";
 import { useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import VideoInfoScreen from "@/app/video-info";
+import { recordingProvider } from "@/services/jellyfin/providerOrigins";
 import {
   cancelSeriesTimer,
   cancelTimer,
@@ -19,6 +20,14 @@ import {
 } from "@/services/jellyfinApi";
 import { programInfoParams } from "@/utils/programInfo";
 import { formatClock } from "@/utils/guide";
+
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();
@@ -100,6 +109,8 @@ jest.mock("@/services/jellyfinApi", () => ({
   fetchCategoryChannelIds: jest.fn(async () => []),
 }));
 jest.mock("@/hooks/useTunerGroups", () => ({ useTunerGroups: () => [] }));
+// The server confirms a hardware tuner for this fixture. No HTTP provider slot is needed.
+jest.mock("@/services/jellyfin/providerOrigins", () => ({ ...jest.requireActual("@/services/jellyfin/providerOrigins"), recordingProvider: jest.fn(async () => null) }));
 
 const now = Date.now();
 const airing = {
@@ -129,7 +140,7 @@ async function mount(item: object, params = { videoId: (item as { Id: string }).
   (fetchItemDetails as jest.Mock).mockResolvedValue(item);
   let tree: TestRenderer.ReactTestRenderer | undefined;
   await act(async () => {
-    tree = TestRenderer.create(<VideoInfoScreen />);
+    tree = create(<VideoInfoScreen />);
   });
   await settle();
   return tree!;
@@ -183,6 +194,7 @@ describe("Video info: live items", () => {
     (fetchTimerDefaults as jest.Mock).mockResolvedValue({ PrePaddingSeconds: 0 });
     const tree = await mount(channel, programInfoParams(external, channel));
     await press(tree, "Record");
+    expect(recordingProvider).not.toHaveBeenCalled();
     expect(fetchTimerDefaults).toHaveBeenCalledWith();
     expect(createTimer).toHaveBeenCalledWith({ PrePaddingSeconds: 0, ChannelId: "c1", Name: external.Name, Overview: external.Overview, StartDate: external.StartDate, EndDate: external.EndDate });
     expect(buttons(tree)).toEqual(["Cancel Recording"]);
@@ -231,7 +243,7 @@ describe("Video info: live items", () => {
     expect(buttons(tree)).toEqual(["Watch", "Record"]);
   });
 
-  it("offers only Watch when the account may not manage recordings, and never Delete or Show in Folder", async () => {
+  it("offers only Watch when the account may not manage recordings, and never Delete or Show in folder", async () => {
     (fetchLiveTvManagement as jest.Mock).mockResolvedValue(false);
     (fetchTimers as jest.Mock).mockResolvedValue([]);
     const tree = await mount(airing);
@@ -300,8 +312,18 @@ describe("Video info: live items", () => {
     const tree = await mount(airing);
     expect(buttons(tree)).toEqual(["Watch", "Stop Recording", "Record Series"]);
     await press(tree, "Stop Recording");
-    expect(cancelTimer).toHaveBeenCalledWith("t4");
+    expect(cancelTimer).toHaveBeenCalledWith("t4", undefined, true);
     expect(buttons(tree)).toEqual(["Watch", "Record", "Record Series"]);
+  });
+
+  it("records at once when the provider cannot be identified and no one-connection limit is set", async () => {
+    (fetchTimers as jest.Mock).mockResolvedValue([]);
+    const tree = await mount(channel);
+    const unavailable = new Error("Recording provider unavailable");
+    jest.mocked(recordingProvider).mockRejectedValueOnce(unavailable).mockRejectedValueOnce(unavailable);
+    await press(tree, "Record");
+    expect(recordingProvider).toHaveBeenCalledTimes(2);
+    expect(createTimer).toHaveBeenCalledTimes(1);
   });
 
   it("records a manual timer on a channel", async () => {

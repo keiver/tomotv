@@ -3,7 +3,7 @@ import { COLORS } from "@/constants/colors";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { PEOPLE_PANEL_WIDTH, STRIP_INSET, settingsStyles } from "@/components/settings/styles";
 import React, { forwardRef, useCallback, useImperativeHandle, useRef, useState } from "react";
-import { Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, TVFocusGuideView, View, type ScrollViewInstance, type ViewInstance } from "react-native";
 import Animated, { FadeIn, FadeOut, LinearTransition } from "react-native-reanimated";
 import { t } from "@/services/i18n";
 
@@ -13,6 +13,8 @@ export interface StripPerson {
   /** The saved server this sign-in lives on, for filtering by the focused row. */
   serverKey: string;
   label: string;
+  /** The generated face's seed (avatarSeed); the label when absent. */
+  seed?: string;
   sublabel?: string;
   imageUri?: string;
   connected: boolean;
@@ -45,12 +47,12 @@ export interface AccountStripHandle {
  */
 export const AccountStrip = forwardRef<AccountStripHandle, AccountStripProps>(function AccountStrip({ people, disabled = false, onFocusWithin, onBlurWithin, nextFocusLeft }, ref) {
   // tvOS lets focus leave a scroll view only at its matching end; see NotConnectedSection.
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const pinToStart = useCallback(() => listRef.current?.scrollTo({ x: 0, y: 0, animated: false }), []);
   const pinToEnd = useCallback(() => listRef.current?.scrollToEnd({ animated: false }), []);
   useImperativeHandle(ref, () => ({ scrollToStart: () => listRef.current?.scrollTo({ x: 0, y: 0, animated: true }) }), []);
   // TV: the last person, for the guide in the empty panel under the column.
-  const [lastNode, setLastNode] = useState<View | null>(null);
+  const [lastNode, setLastNode] = useState<ViewInstance | null>(null);
   const { accent } = useCardPalette();
   const list = (
     <ScrollView
@@ -69,6 +71,7 @@ export const AccountStrip = forwardRef<AccountStripHandle, AccountStripProps>(fu
             ref={IS_TV && index === people.length - 1 ? setLastNode : undefined}
             nextFocusLeft={nextFocusLeft}
             label={person.label}
+            seed={person.seed}
             sublabel={person.sublabel}
             uri={person.imageUri}
             connected={person.connected}

@@ -1,7 +1,16 @@
 import { t } from "@/services/i18n";
 import { cancelSeriesTimer, cancelTimer, createSeriesTimer, createTimer, fetchSeriesTimers, fetchTimerDefaults, fetchTimers } from "@/services/jellyfinApi";
 import { getLiveTvPreferences } from "@/services/liveTvPreferences";
-import { cancelRecording, checkNewRecording, recordsOnOneConnection, reserveForRecording, stopRecordingCheck } from "@/services/recordingHold";
+import {
+  AnotherRecordingError,
+  cancelRecording,
+  checkNewRecording,
+  recordingToReplace,
+  recordsOnOneConnection,
+  reserveForRecording,
+  stopRecording,
+  stopRecordingCheck,
+} from "@/services/recordingHold";
 import { reportRecordingTimers } from "@/services/recordingStatus";
 import { showToast } from "@/services/toast";
 import type { JellyfinProgram, JellyfinSeriesTimer, JellyfinTimer } from "@/types/jellyfin";
@@ -11,12 +20,41 @@ import { logger } from "@/utils/logger";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert } from "react-native";
 
+/** Asks to stop the recording using the provider's only connection. Null when none is, else whether it was stopped. */
+async function confirmReplace(channelId: string, onStopping?: () => void): Promise<boolean | null> {
+  const current = await recordingToReplace(channelId);
+  if (!current) return null;
+  const confirmed = await new Promise<boolean>((resolve) => {
+    Alert.alert(
+      t("liveTv.anotherRecording"),
+      t("liveTv.recordReplaces").replace("{name}", () => cleanLabel(current.Name)),
+      [
+        { text: t("common.cancel"), style: "cancel", onPress: () => resolve(false) },
+        { text: t("liveTv.stopAndRecord"), style: "destructive", onPress: () => resolve(true) },
+      ],
+      { cancelable: true, onDismiss: () => resolve(false) },
+    );
+  });
+  if (!confirmed) return false;
+  onStopping?.();
+  try {
+    await stopRecording(current, channelId);
+    return true;
+  } catch (err) {
+    logger.error("Recording stop failed", err, { hook: "useRecordActions" });
+    showToast(t("liveTv.recordingFailed"), "error");
+    return false;
+  }
+}
+
 /**
  * The confirmation before a recording is made: it names what records, and a recording that starts now on a
- * one-connection provider says it takes that connection. Resolves whether the viewer chose Record.
+ * one-connection provider says it takes that connection, or which recording it stops. Resolves whether to record.
  */
-export async function confirmRecord(name: string, startsNowOn: string | null): Promise<boolean> {
+export async function confirmRecord(name: string, startsNowOn: string | null, onStopping?: () => void): Promise<boolean> {
   const takesOnlySlot = startsNowOn ? await recordsOnOneConnection(startsNowOn).catch(() => false) : false;
+  const replaced = startsNowOn && takesOnlySlot ? await confirmReplace(startsNowOn, onStopping) : null;
+  if (replaced !== null) return replaced;
   return new Promise((resolve) => {
     Alert.alert(
       t("liveTv.recordConfirm").replace("{name}", name),
@@ -109,7 +147,7 @@ export function useRecordActions(target: RecordTarget | null) {
         }
       } catch (err) {
         logger.error("Recording action failed", err, { hook: "useRecordActions", kind });
-        showToast(t("liveTv.recordingFailed"), "error");
+        showToast(t(err instanceof AnotherRecordingError ? "liveTv.anotherRecording" : "liveTv.recordingFailed"), "error");
         setBusy(null);
         return false;
       }
@@ -173,7 +211,7 @@ export function useRecordActions(target: RecordTarget | null) {
       const endMs = program ? programTimes(program).endMs : Date.now();
       return run(
         airing ? "waiting" : "record",
-        () => writeAfterReserve(airing ? channelId : null, async () => createTimer(await fetchTimerDefaults(programId)), programId, undefined, reserveOptions(endMs)),
+        () => writeAfterReserve(airing ? channelId : null, async () => createTimer(await fetchTimerDefaults(programId)), programId, reserveOptions(endMs)),
         doneToast,
         standIn(endMs, airing),
       );
@@ -206,7 +244,6 @@ export function useRecordActions(target: RecordTarget | null) {
             });
           },
           undefined,
-          undefined,
           reserveOptions(endMs),
         ),
       airing ? t("liveTv.recordingStartedFor").replace("{duration}", durationLabel(endMs - startMs)) : t("liveTv.recordingScheduled"),
@@ -217,27 +254,29 @@ export function useRecordActions(target: RecordTarget | null) {
   const record = useCallback(async () => {
     const startMs = Date.parse(program?.StartDate ?? "");
     const startsNow = !Number.isFinite(startMs) || startMs <= Date.now();
-    if (!(await confirmRecord(cleanLabel(program?.Name || channelName), startsNow && channelId ? channelId : null))) return false;
+    if (!(await confirmRecord(cleanLabel(program?.Name || channelName), startsNow && channelId ? channelId : null, () => setBusy("record")))) {
+      setBusy(null);
+      return false;
+    }
     return writeRecord();
   }, [program, channelName, channelId, writeRecord]);
-  const recordSeries = useCallback(() => {
+  const recordSeries = useCallback(async () => {
     const airing = !!program && isAiring(program, Date.now());
+    // This program's own timer already records it, and reads New until the server has the stream.
+    const startsOn = airing && timer?.ProgramId !== programId ? channelId : null;
+    if (startsOn && (await recordsOnOneConnection(startsOn).catch(() => false)) && (await confirmReplace(startsOn, () => setBusy("series"))) === false) {
+      setBusy(null);
+      return false;
+    }
     const endMs = program ? programTimes(program).endMs : Date.now();
     return run(
-      airing ? "waiting" : "series",
-      () =>
-        writeAfterReserve(
-          airing ? channelId : null,
-          async () => createSeriesTimer(await fetchTimerDefaults(programId)),
-          programId,
-          async () => createTimer(await fetchTimerDefaults(programId)),
-          { ...reserveOptions(endMs), onReserved: () => setBusy("series") },
-        ),
+      startsOn ? "waiting" : "series",
+      () => writeAfterReserve(startsOn, async () => createSeriesTimer(await fetchTimerDefaults(programId)), programId, { ...reserveOptions(endMs), onReserved: () => setBusy("series") }),
       t("liveTv.recordingScheduled"),
       standIn(endMs, airing, STAND_IN_SERIES_ID),
       STAND_IN_SERIES_ID,
     );
-  }, [run, standIn, reserveOptions, programId, program, channelId]);
+  }, [run, standIn, reserveOptions, programId, program, channelId, timer]);
   const cancel = useCallback(() => {
     if (timer && !timer.Id) return rereadStandIn();
     if (timer?.Status === "InProgress" && timer.ChannelId) stopRecordingCheck(timer.ChannelId);
@@ -269,15 +308,9 @@ export interface ReserveOptions {
 /**
  * A timer write that starts a recording now on `channelId`: on a one-connection provider it waits, with no deadline,
  * until this device has let go and the provider counts the connection free; a failed write lets it back. The new
- * recording is then checked for the stream, made again by `recreate`. Resolves whether the timer was written.
+ * recording is then checked for the stream. Resolves whether the timer was written.
  */
-export async function writeAfterReserve(
-  channelId: string | null,
-  write: () => Promise<void>,
-  programId?: string,
-  recreate: () => Promise<void> = write,
-  options: ReserveOptions = {},
-): Promise<boolean> {
+export async function writeAfterReserve(channelId: string | null, write: () => Promise<void>, programId?: string, options: ReserveOptions = {}): Promise<boolean> {
   const reservation = channelId ? await reserveForRecording(channelId, options) : null;
   if (reservation && !reservation.free) return false;
   options.onReserved?.();
@@ -287,7 +320,7 @@ export async function writeAfterReserve(
     reservation?.release();
     throw error;
   }
-  if (channelId) void checkNewRecording(channelId, programId, recreate);
+  if (channelId) void checkNewRecording(channelId, programId);
   return true;
 }
 

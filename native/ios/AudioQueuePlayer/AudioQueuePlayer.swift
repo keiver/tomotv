@@ -147,6 +147,8 @@ class AudioQueuePlayer: RCTEventEmitter {
         cache.totalCostLimit = 32 * 1024 * 1024
         return cache
     }()
+    private var artworkWaiters: [String: [(Data?) -> Void]] = [:]
+    private let artworkWaitersLock = NSLock()
     #if os(tvOS)
     private weak var upNextPanel: UpNextPanelViewController?
     private var lyricsOverlay: LyricsOverlayViewController?
@@ -652,10 +654,10 @@ class AudioQueuePlayer: RCTEventEmitter {
             elapsed: 0,
             rate: player?.rate ?? 1
         )
-        // Back to loading until this track's own bytes land, the way Now Playing
-        // drops the previous artwork above.
+        // Loading until this track's own bytes land or are known missing.
         showArtwork(artworkContent(for: entry.index))
         publishCachedArtwork(for: entry.index)
+        fetchMissingArtwork(for: entry.index)
         // The poster shows at once; this track's lyrics replace it when JS answers.
         currentLyrics = nil
         applyLyrics()
@@ -903,6 +905,7 @@ class AudioQueuePlayer: RCTEventEmitter {
             #endif
             artworkOverlay = artwork
             vc.artworkOverlay = artwork
+            fetchMissingArtwork(for: currentIndex)
         }
 
         guard let top = topViewController() else { return }
@@ -1025,37 +1028,38 @@ class AudioQueuePlayer: RCTEventEmitter {
     /// main (synchronously for cache hits). Used by player-item metadata, Now
     /// Playing, and the Up Next panel cells.
     private func fetchArtworkData(url: URL, completion: @escaping (Data?) -> Void) {
-        if let cached = artworkCache.object(forKey: url.absoluteString as NSString) {
+        let key = url.absoluteString
+        if let cached = artworkCache.object(forKey: key as NSString) {
             completion(cached as Data)
             return
+        }
+        // One request per URL: a caller that arrives while it is out waits on its answer.
+        artworkWaitersLock.lock()
+        let alreadyFetching = artworkWaiters[key] != nil
+        artworkWaiters[key, default: []].append(completion)
+        artworkWaitersLock.unlock()
+        if alreadyFetching { return }
+
+        let answer: (Data?) -> Void = { [weak self] bytes in
+            // Bytes that decode to no image are no artwork; cached, they would count as art that never draws.
+            let artwork = bytes.flatMap { UIImage(data: $0) == nil ? nil : $0 }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                // Cost is the byte count, which is what totalCostLimit bounds.
+                if let artwork { self.artworkCache.setObject(artwork as NSData, forKey: key as NSString, cost: artwork.count) }
+                self.artworkWaitersLock.lock()
+                let waiters = self.artworkWaiters.removeValue(forKey: key) ?? []
+                self.artworkWaitersLock.unlock()
+                waiters.forEach { $0(artwork) }
+            }
         }
         // A downloaded item's poster is a file in the app container, and dataTask is the HTTP
         // path. Read it directly, off the main thread, then cache it like any other.
         if url.isFileURL {
-            DispatchQueue.global(qos: .utility).async { [weak self] in
-                let data = try? Data(contentsOf: url)
-                DispatchQueue.main.async {
-                    guard let data, !data.isEmpty else {
-                        completion(nil)
-                        return
-                    }
-                    self?.artworkCache.setObject(data as NSData, forKey: url.absoluteString as NSString, cost: data.count)
-                    completion(data)
-                }
-            }
+            DispatchQueue.global(qos: .utility).async { answer(try? Data(contentsOf: url)) }
             return
         }
-        URLSession.shared.dataTask(with: url) { [weak self] data, _, _ in
-            DispatchQueue.main.async {
-                guard let data, !data.isEmpty else {
-                    completion(nil)
-                    return
-                }
-                // Cost is the byte count, which is what totalCostLimit bounds.
-                self?.artworkCache.setObject(data as NSData, forKey: url.absoluteString as NSString, cost: data.count)
-                completion(data)
-            }
-        }.resume()
+        URLSession.shared.dataTask(with: url) { data, _, _ in answer(data) }.resume()
     }
 
     private func loadArtwork(for index: Int, into item: AVPlayerItem) {
@@ -1064,7 +1068,7 @@ class AudioQueuePlayer: RCTEventEmitter {
             guard let self else { return }
             guard let data else {
                 // A poster that never arrives has to stop the poster's spinner.
-                if index == self.currentIndex { self.showArtwork(.empty) }
+                if self.isCurrentArtwork(url, at: index) { self.showArtwork(.empty) }
                 return
             }
             item?.externalMetadata.append(self.artworkMetadata(data))
@@ -1082,6 +1086,16 @@ class AudioQueuePlayer: RCTEventEmitter {
 
     private func showArtwork(_ content: AudioArtworkOverlayView.Content) {
         artworkOverlay?.show(content)
+    }
+
+    /// A poster still loading for the track on screen: fetched here, ending on the art or on the no-art glyph.
+    /// The item's own fetch may have finished while another track was current, leaving the spinner up.
+    private func fetchMissingArtwork(for index: Int) {
+        guard cachedArtworkImage(for: index) == nil, index >= 0, index < tracks.count, let url = tracks[index].artworkUrl else { return }
+        fetchArtworkData(url: url) { [weak self] data in
+            guard let self, self.isCurrentArtwork(url, at: index) else { return }
+            if data == nil { self.showArtwork(.empty) } else { self.publishCachedArtwork(for: index) }
+        }
     }
 
     // MARK: - Lyrics
@@ -1166,6 +1180,11 @@ class AudioQueuePlayer: RCTEventEmitter {
         if let image = cachedArtworkImage(for: index) { return .artwork(image) }
         guard index >= 0, index < tracks.count, tracks[index].artworkUrl != nil else { return .empty }
         return .loading
+    }
+
+    /// A replaced queue reuses indices, so a fetch answers for the track on screen only if that track still names its URL.
+    private func isCurrentArtwork(_ url: URL, at index: Int) -> Bool {
+        index == currentIndex && index >= 0 && index < tracks.count && tracks[index].artworkUrl == url
     }
 
     private func cachedArtworkImage(for index: Int) -> UIImage? {

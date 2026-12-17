@@ -5,7 +5,7 @@ import { cardPalette, type CardTheme } from "@/services/cardTheme";
 import { t } from "@/services/i18n";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback, useEffect, useRef } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 const RING = IS_TV ? 4 : 2;
@@ -40,7 +40,7 @@ interface ThemeStripProps {
  */
 export function ThemeStrip({ items, chosenId, onPick, onEdit, onRemove }: ThemeStripProps) {
   // tvOS lets focus leave a scroll view only at its matching end, so the ends pin the offset.
-  const listRef = useRef<ScrollView>(null);
+  const listRef = useRef<ScrollViewInstance>(null);
   const pinToStart = useCallback(() => listRef.current?.scrollTo({ x: 0, y: 0, animated: false }), []);
   const pinToEnd = useCallback(() => listRef.current?.scrollToEnd({ animated: false }), []);
   // The chosen disc scrolls into view: a theme saved from the editor lands at the strip's end.

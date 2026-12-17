@@ -210,7 +210,7 @@ extension RemuxSession {
             stateLock.unlock()
             return retired ? .notFound : supplierResponseDeferral(.rung(rung)) ?? .temporarilyUnavailable
         }
-        return .data(Data(playlist.utf8), contentType: "application/vnd.apple.mpegurl")
+        return .mediaPlaylist(playlist)
     }
 
     /// One materialization per segment key at a time; losers wait, then find

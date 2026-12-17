@@ -105,7 +105,7 @@ extension RemuxSession {
         stateLock.unlock()
         let namePrefix = previous == nil ? "pgs\(track.index)s" : "pgs\(track.index)s-\(UUID().uuidString)"
         guard let decoder = ImageSubtitleDecoder(stream: stream, fallbackWidth: config.width, fallbackHeight: config.height, dir: dir,
-                                                 reportedIndex: Int32(track.index), namePrefix: namePrefix) else {
+                                                 reportedIndex: Int32(track.index), namePrefix: namePrefix, changes: imageSubtitleChanges) else {
             NSLog("[LocalRemuxer] server subtitle stream %d decoder initialization failed, will retry", track.index)
             return isCancelled || hasFailed
         }
@@ -134,9 +134,11 @@ extension RemuxSession {
             decoder.handle(packet: packet!)
             if readUpTo >= previousReadUpTo {
                 stateLock.lock()
+                let replaced = serverImageSubtitles[Int32(track.index)] !== decoder
                 serverImageSubtitles[Int32(track.index)] = decoder
                 serverImageReadUpTo[Int32(track.index)] = readUpTo
                 stateLock.unlock()
+                if replaced { imageSubtitleChanges.changed(track.index) }
             }
             av_packet_unref(packet)
             read = av_read_frame(input, packet)
@@ -151,6 +153,7 @@ extension RemuxSession {
         serverImageSubtitles[Int32(track.index)] = decoder
         serverImageReadUpTo[Int32(track.index)] = durationSeconds
         stateLock.unlock()
+        imageSubtitleChanges.changed(track.index)
         NSLog("[LocalRemuxer] server subtitle stream %d read to its end", track.index)
         return true
     }

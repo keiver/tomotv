@@ -73,6 +73,7 @@ const routeNames = ["(tabs)", "[folderId]", "player"];
 const rootState = (keys: string[]) =>
   ({
     key: "root",
+    routeKeySeq: keys.length,
     type: "stack",
     stale: false,
     index: keys.length - 1,
@@ -81,8 +82,8 @@ const rootState = (keys: string[]) =>
     routes: keys.map((key) => ({ key, name: key === "player" ? "player" : key === "tabs" ? "(tabs)" : "[folderId]" })),
   }) as StackNavigationState<ParamListBase>;
 const keysAfter = (action: StackActionType, keys: string[]) => {
-  const next = StackRouter({}).getStateForAction(rootState(keys), action, { routeNames, routeParamList: {}, routeGetIdList: {} });
-  return next ? next.routes.map((route) => route.key) : keys;
+  const result = StackRouter({}).getStateForAction(rootState(keys), action, { routeNames, routeGetIdList: {} });
+  return result && typeof result === "object" ? result.state.routes.map((route) => route.key) : keys;
 };
 
 describe("Menu out of the player", () => {

@@ -20,6 +20,12 @@ export function recordOfflinePosition(itemId: string, positionTicks: number, pla
   patchEntry(itemId, { pendingProgress: { ticks: Math.round(positionTicks), played, at: Date.now() } });
 }
 
+/** The server took a newer position, so a held one would overwrite it at the next flush. */
+export function clearOfflinePosition(itemId: string): void {
+  if (!manifestEntry(itemId)?.pendingProgress) return;
+  patchEntry(itemId, { pendingProgress: undefined });
+}
+
 /**
  * Keep the stored payload's position current, whether or not the server took the write.
  *
@@ -31,8 +37,17 @@ export function recordLocalPosition(itemId: string, positionTicks: number, playe
   const entry = manifestEntry(itemId);
   if (!entry) return;
   patchEntry(itemId, {
-    item: { ...entry.item, UserData: { ...entry.item.UserData, PlaybackPositionTicks: Math.round(positionTicks), Played: played } },
+    item: { ...entry.item, UserData: { ...entry.item.UserData, PlaybackPositionTicks: Math.round(positionTicks), Played: played, LastPlayedDate: new Date().toISOString() } },
   });
+}
+
+/** A download played to its finish: watched on the device, and held for the server only when it could not be told. */
+export async function recordFinished(itemId: string): Promise<void> {
+  if (!manifestEntry(itemId)) return;
+  recordLocalPosition(itemId, 0, true);
+  const result = await updateUserItemData(itemId, { PlaybackPositionTicks: 0, Played: true });
+  if (result === "unreachable") recordOfflinePosition(itemId, 0, true);
+  else clearOfflinePosition(itemId);
 }
 
 /**

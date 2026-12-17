@@ -3,6 +3,7 @@ import path from "node:path";
 import sharp from "sharp";
 import { createHash } from "node:crypto";
 import { hashFile, loadManifest } from "./cache.mjs";
+import { readJsonFile } from "./cli.mjs";
 import { DEVICES, shotModes, wrongOrientation } from "./compose.mjs";
 import { SCREENSHOT_DEVICES } from "./platforms.mjs";
 
@@ -32,11 +33,21 @@ export function shotCaptures(root, config, deviceKey, shot, locale = "en") {
 /** The key a capture is recorded under in the placeholder manifest and in messages. */
 export const captureKey = (deviceKey, id, mode = null) => `${deviceKey}/${id}${mode ? `.${mode}` : ""}`;
 
+export function readPlaceholders(file) {
+  if (!fs.existsSync(file)) return {};
+  const manifest = readJsonFile(file);
+  if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)) throw new Error(`${file}: expected a map of capture names to SHA-256 hashes`);
+  for (const [key, hash] of Object.entries(manifest)) {
+    if (!key || typeof hash !== "string" || !/^[a-f0-9]{64}$/.test(hash)) throw new Error(`${file}: invalid placeholder entry for "${key}"`);
+  }
+  return manifest;
+}
+
 /** Read-only release gate. Never manufacture a capture or upload a placeholder. */
 export async function validateCaptures(root, config, devices = Object.keys(config.devices), locales = Object.keys(config.locales)) {
   const base = path.join(root, "applestore", "captures");
   const manifestPath = path.join(base, ".placeholders.json");
-  const placeholders = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf8")) : {};
+  const placeholders = readPlaceholders(manifestPath);
   const problems = new Set();
   for (const locale of locales) {
     for (const device of devices) {

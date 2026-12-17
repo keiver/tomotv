@@ -1,0 +1,90 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "2.2.1",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- Pinch to zoom a photo, double tap to zoom to the spot you touched or back out, and share one from its info panel",
+        "- Drag left or right to change photo, with no side taps to fight the drag, and drag down to close the viewer",
+        "- The photo viewer's close and slideshow are one glass control that opens them out of itself",
+        "- Photos open the one you actually picked, from an info panel or from the New, Favorites and Search shelves",
+        "- Show in Folder arrives with the item on screen and selected instead of scrolling to it later",
+        "- Hardware keyboard on the Mac: space and Return play and pause, the arrow keys seek fifteen seconds, and a double click on a video fills the frame",
+        "- The music player's artwork is a rounded card over a wash of itself, clear of the transport bar in any window",
+        "- The mini player's skips dim at the ends of the queue, and a press on Pause no longer lands on Next",
+        "- Diagnostics, in Settings under About Tomo TV: what the engine did on the last playback, the lane it chose and why it declined a file, the streams your server described, every error, and the version. Copy it into a bug report. Only the last session is kept and it never leaves the device",
+        "- The streaming quality rows read as ceilings, Up to 1080p, with a note on when a ceiling applies: a slow connection, or a file the server has to convert"
+      ],
+      "tvOS": [
+        "- Chapters: a film or episode with markers lists them in the player's info panel, and picking one jumps there (#71)",
+        "- Photos open the one you actually picked, from an info panel or from the New, Favorites and Search shelves",
+        "- Show in Folder arrives with the item on screen and selected instead of scrolling to it later",
+        "- Diagnostics, in Settings under About Tomo TV: what the engine did on the last playback, the lane it chose and why it declined a file, the streams your server described, every error, and the version. Only the last session is kept and it never leaves the device",
+        "- The streaming quality rows read as ceilings, Up to 1080p, with a note on when a ceiling applies: a slow connection, or a file the server has to convert"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- Zoome ein Foto mit zwei Fingern, tippe doppelt, um auf die berührte Stelle zu zoomen oder wieder heraus, und teile es aus seinem Info-Bereich",
+        "- Wische nach links oder rechts zum nächsten Foto, ohne seitliche Tippflächen, die dem Wischen in die Quere kommen, und nach unten, um die Ansicht zu schließen",
+        "- Schließen und Diashow der Fotoansicht sind ein einziges Glas-Bedienelement, das beide aus sich heraus öffnet",
+        "- Fotos öffnen das Bild, das du wirklich gewählt hast, aus einem Info-Bereich oder aus den Reihen „Neu“, „Favoriten“ und „Suche“",
+        "- „Im Verzeichnis zeigen“ öffnet das Objekt sichtbar und ausgewählt, statt erst später dorthin zu scrollen",
+        "- Hardware-Tastatur am Mac: Leertaste und Zeilenschalter spielen ab und pausieren, die Pfeiltasten springen fünfzehn Sekunden, und ein Doppelklick auf ein Video füllt den Rahmen",
+        "- Das Cover im Musikplayer ist eine abgerundete Karte über einem Schleier aus sich selbst, in jedem Fenster frei von der Steuerleiste",
+        "- Die Sprungtasten des Mini-Players werden an den Enden der Warteschlange gedimmt, und ein Tippen auf Pause landet nicht mehr auf Weiter",
+        "- Diagnose, in den Einstellungen unter „Über Tomo TV“: was die Engine bei der letzten Wiedergabe getan hat, welchen Weg sie gewählt hat und warum sie eine Datei abgelehnt hat, die Streams, die dein Server beschrieben hat, jeder Fehler und die Version. Kopiere sie in einen Fehlerbericht. Nur die letzte Sitzung wird behalten, und sie verlässt das Gerät nie",
+        "- Die Qualitätsstufen sind Obergrenzen, „Bis zu 1080p“, mit einem Hinweis, wann eine Obergrenze greift: bei einer langsamen Verbindung oder bei einer Datei, die der Server umwandeln muss"
+      ],
+      "tvOS": [
+        "- Kapitel: Ein Film oder eine Episode mit Kapitelmarken listet sie im Info-Bereich des Players, und eine Auswahl springt dorthin (#71)",
+        "- Fotos öffnen das Bild, das du wirklich gewählt hast, aus einem Info-Bereich oder aus den Reihen „Neu“, „Favoriten“ und „Suche“",
+        "- „Im Verzeichnis zeigen“ öffnet das Objekt sichtbar und ausgewählt, statt erst später dorthin zu scrollen",
+        "- Diagnose, in den Einstellungen unter „Über Tomo TV“: was die Engine bei der letzten Wiedergabe getan hat, welchen Weg sie gewählt hat und warum sie eine Datei abgelehnt hat, die Streams, die dein Server beschrieben hat, jeder Fehler und die Version. Nur die letzte Sitzung wird behalten, und sie verlässt das Gerät nie",
+        "- Die Qualitätsstufen sind Obergrenzen, „Bis zu 1080p“, mit einem Hinweis, wann eine Obergrenze greift: bei einer langsamen Verbindung oder bei einer Datei, die der Server umwandeln muss"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- Pincez pour zoomer sur une photo, touchez deux fois pour zoomer sur l'endroit touché ou revenir en arrière, et partagez-la depuis son panneau d'informations",
+        "- Faites glisser vers la gauche ou la droite pour changer de photo, sans zones de toucher latérales qui gênent le geste, et vers le bas pour fermer la visionneuse",
+        "- La fermeture et le diaporama de la visionneuse sont une seule commande en verre qui les déploie d'elle-même",
+        "- Les photos ouvrent celle que vous avez vraiment choisie, depuis un panneau d'informations ou depuis les rangées « Nouveautés », « Favoris » et « Recherche »",
+        "- « Afficher dans le dossier » arrive avec l'élément à l'écran et sélectionné au lieu d'y défiler plus tard",
+        "- Clavier physique sur Mac : la barre d'espace et Retour lancent et mettent en pause, les flèches avancent ou reculent de quinze secondes, et un double-clic sur une vidéo remplit le cadre",
+        "- La pochette du lecteur de musique est une carte arrondie sur un voile d'elle-même, dégagée de la barre de lecture dans toute fenêtre",
+        "- Les boutons de saut du mini-lecteur s'estompent aux extrémités de la file d'attente, et un appui sur Pause ne tombe plus sur Suivant",
+        "- Diagnostic, dans Réglages sous « À propos de Tomo TV » : ce que le moteur a fait lors de la dernière lecture, la voie choisie et pourquoi il a refusé un fichier, les flux décrits par votre serveur, chaque erreur et la version. Copiez-le dans un rapport de bogue. Seule la dernière session est conservée et elle ne quitte jamais l'appareil",
+        "- Les réglages de qualité sont des plafonds, « Jusqu'à 1080p », avec une note sur le moment où un plafond s'applique : une connexion lente, ou un fichier que le serveur doit convertir"
+      ],
+      "tvOS": [
+        "- Chapitres : un film ou un épisode avec des marqueurs les liste dans le panneau d'informations du lecteur, et en choisir un y mène directement (#71)",
+        "- Les photos ouvrent celle que vous avez vraiment choisie, depuis un panneau d'informations ou depuis les rangées « Nouveautés », « Favoris » et « Recherche »",
+        "- « Afficher dans le dossier » arrive avec l'élément à l'écran et sélectionné au lieu d'y défiler plus tard",
+        "- Diagnostic, dans Réglages sous « À propos de Tomo TV » : ce que le moteur a fait lors de la dernière lecture, la voie choisie et pourquoi il a refusé un fichier, les flux décrits par votre serveur, chaque erreur et la version. Seule la dernière session est conservée et elle ne quitte jamais l'appareil",
+        "- Les réglages de qualité sont des plafonds, « Jusqu'à 1080p », avec une note sur le moment où un plafond s'applique : une connexion lente, ou un fichier que le serveur doit convertir"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- Pellizca para ampliar una foto, toca dos veces para ampliar el punto que tocaste o volver atrás, y compártela desde su panel de información",
+        "- Desliza a la izquierda o a la derecha para cambiar de foto, sin zonas laterales que estorben el gesto, y hacia abajo para cerrar el visor",
+        "- Cerrar y la presentación del visor de fotos son un solo control de cristal que los despliega de sí mismo",
+        "- Las fotos abren la que de verdad elegiste, desde un panel de información o desde las filas «Novedades», «Favoritos» y «Buscar»",
+        "- «Mostrar en la carpeta» llega con el elemento en pantalla y seleccionado en vez de desplazarse hasta él después",
+        "- Teclado físico en el Mac: espacio y Retorno reproducen y pausan, las flechas saltan quince segundos, y un doble clic en un video llena el cuadro",
+        "- La carátula del reproductor de música es una tarjeta redondeada sobre un velo de sí misma, libre de la barra de reproducción en cualquier ventana",
+        "- Los saltos del minirreproductor se atenúan en los extremos de la cola, y una pulsación en Pausa ya no cae en Siguiente",
+        "- Diagnóstico, en Ajustes dentro de «Acerca de Tomo TV»: lo que hizo el motor en la última reproducción, la vía que eligió y por qué rechazó un archivo, los flujos que describió tu servidor, cada error y la versión. Cópialo en un informe de error. Solo se guarda la última sesión y nunca sale del dispositivo",
+        "- Las opciones de calidad son techos, «Hasta 1080p», con una nota de cuándo se aplica un techo: una conexión lenta, o un archivo que el servidor tiene que convertir"
+      ],
+      "tvOS": [
+        "- Capítulos: una película o un episodio con marcas las muestra en el panel de información del reproductor, y elegir una salta allí (#71)",
+        "- Las fotos abren la que de verdad elegiste, desde un panel de información o desde las filas «Novedades», «Favoritos» y «Buscar»",
+        "- «Mostrar en la carpeta» llega con el elemento en pantalla y seleccionado en vez de desplazarse hasta él después",
+        "- Diagnóstico, en Ajustes dentro de «Acerca de Tomo TV»: lo que hizo el motor en la última reproducción, la vía que eligió y por qué rechazó un archivo, los flujos que describió tu servidor, cada error y la versión. Solo se guarda la última sesión y nunca sale del dispositivo",
+        "- Las opciones de calidad son techos, «Hasta 1080p», con una nota de cuándo se aplica un techo: una conexión lenta, o un archivo que el servidor tiene que convertir"
+      ]
+    }
+  }
+}

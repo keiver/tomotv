@@ -452,8 +452,8 @@ describe("multiAudioLoader", () => {
           ],
         }),
       );
-      expect(tracks.map((track: AudioTrackInfo) => track.Identity)).toEqual(["alternate-source:9", "alternate-source:3"]);
-      expect(tracks.map((track: AudioTrackInfo) => track.Index)).toEqual([9, 3]);
+      expect(tracks.map((track: AudioTrackInfo) => track.Identity)).toEqual(["alternate-source:3", "alternate-source:9"]);
+      expect(tracks.map((track: AudioTrackInfo) => track.Index)).toEqual([3, 9]);
     });
 
     it.each([undefined, -1, 1.5, NaN, 2_147_483_648])("rejects invalid stream index %s instead of inventing index zero", (index) => {
@@ -674,7 +674,7 @@ describe("multiAudioLoader", () => {
       });
     });
 
-    it("passes the complete catalogue to the native fallback in published order", async () => {
+    it("passes the complete catalogue to the native fallback in the file's order", async () => {
       await jest.isolateModulesAsync(async () => {
         const configureResourceLoader = jest.fn().mockResolvedValue(undefined);
         jest.doMock("react-native", () => ({
@@ -698,7 +698,7 @@ describe("multiAudioLoader", () => {
         await loader.registerMultiAudioPlugin();
         await loader.prepareMultiAudioPlayback(source.Id, source, "http://server/Videos/test-video/master.m3u8?MediaSourceId=alternate", "key");
         expect(configureResourceLoader.mock.calls[0][3]).toEqual(loader.getAudioTracks(source));
-        expect(configureResourceLoader.mock.calls[0][3].map((track: AudioTrackInfo) => track.Identity)).toEqual(["alternate:8", "alternate:2"]);
+        expect(configureResourceLoader.mock.calls[0][3].map((track: AudioTrackInfo) => track.Identity)).toEqual(["alternate:2", "alternate:8"]);
       });
     });
 

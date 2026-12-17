@@ -19,11 +19,16 @@ extension RemuxSession {
         stateLock.lock()
         let rendition = renditions.first { $0.prefix == prefix }
         lastRequestedSegment = n
+        newestRequest[prefix] = n
         firstMediaRequestSeen = true
         // A copy that is gone is not demand on the source: AVPlayer asking after it again must not
         // read as leaving the rungs.
         let inRange = config.isLive ? n >= firstRetainedSegment : n < segmentCount
         let done = rendition?.completed.contains(n) == true
+        // VOD lists the entire grid before the files exist. Pair the first requested picture
+        // (including a resume) with its own audio index, without waiting on unselected tracks.
+        let openingVideo = !config.isLive && prefix.isEmpty && !servedOpeningVideo
+        let paired = !openingVideo || missingOpeningAudioLocked(n) == nil
         let dead = failed || cancelled
         let landing = rendition.flatMap { landingSegmentLocked(n, $0) }
         if landing != nil, !sourceReleased { lastPrimaryDemandAt = Date() }
@@ -34,18 +39,41 @@ extension RemuxSession {
         if dead || !inRange { return .notFound }
         if let landing { return .data(landing, contentType: "video/iso.segment") }
         if prefix.isEmpty, !config.isLive, !config.tiers.isEmpty { stopIdleRungs() }
-        if done, let rendition {
+        if done, paired, let rendition {
             let file = dir.appendingPathComponent(rendition.segmentName(n))
             if FileManager.default.fileExists(atPath: file.path) {
                 stateLock.lock()
                 if !sourceReleased { lastPrimaryDemandAt = Date() }
+                if openingVideo { servedOpeningVideo = true }
                 stateLock.unlock()
                 return .file(file, contentType: "video/iso.segment")
             }
         }
         if let deferred = mediaResponseDeferral(prefix: prefix) { return deferred }
         if config.isLive { return .streamed(contentType: "video/iso.segment") { [weak self] in self?.segmentURL(n, prefix: prefix) } }
-        return .segment(contentType: "video/iso.segment") { [weak self] request in self?.segmentURL(n, prefix: prefix, request: request) }
+        return .segment(contentType: "video/iso.segment") { [weak self] request in
+            guard let self, let url = self.segmentURL(n, prefix: prefix, request: request) else { return nil }
+            guard openingVideo else { return url }
+            // Discovery can finish while the video request waits. Re-read the master's choice now.
+            guard !request.isAbandoned else { return nil }
+            self.stateLock.lock()
+            let audio = self.servedOpeningVideo ? nil : self.missingOpeningAudioLocked(n)
+            self.stateLock.unlock()
+            if let audio, self.segmentURL(n, prefix: audio, request: request) == nil { return nil }
+            guard !request.isAbandoned else { return nil }
+            self.stateLock.lock()
+            self.servedOpeningVideo = true
+            self.stateLock.unlock()
+            return url
+        }
+    }
+
+    /// The usual case is already paired by the writer. Only ask the existing bounded segment
+    /// reader for audio when it is absent, preserving its cancellation and end-of-track handling.
+    func missingOpeningAudioLocked(_ n: Int) -> String? {
+        guard let audio = openingAudioPrefixLocked(),
+              renditions.first(where: { $0.prefix == audio })?.completed.contains(n) != true else { return nil }
+        return audio
     }
 
     func initResponse(prefix: String = "", generation: Int = 0) -> LocalHTTPResponse {
@@ -89,6 +117,9 @@ extension RemuxSession {
     /// rendition ("" = primary, "aN" = alternate audio).
     func segmentURL(_ n: Int, prefix: String = "", request: SegmentRequest? = nil) -> URL? {
         guard n >= 0 else { return nil }
+        stateLock.lock()
+        newestRequest[prefix] = n
+        stateLock.unlock()
         defer {
             if prefix.isEmpty, request?.isAbandoned == true {
                 stateLock.lock()
@@ -143,10 +174,14 @@ extension RemuxSession {
         // ahead of a producer with a 20-segment window used to wait for the 10 between to be
         // pulled at link speed (measured: 13.8s for a rebuild at 63s on a 30 Mb/s link).
         // A live source cannot seek; its playlist only lists produced segments.
+        stateLock.lock()
+        var seekHeld = false
         if !config.isLive {
-            stateLock.lock()
-            seekForStrandedLocked(n, prefix: prefix, producing: producing)
-            stateLock.unlock()
+            if maySeekLocked(n, prefix: prefix) {
+                seekForStrandedLocked(n, prefix: prefix, producing: producing)
+            } else {
+                seekHeld = true
+            }
         }
 
         // Register as an active waiter for the duration of the wait: the
@@ -154,12 +189,13 @@ extension RemuxSession {
         // window has one (see the control block in runPipeline), so this
         // request can't starve because the playhead marker was dragged
         // backwards by another request in the meantime.
-        stateLock.lock()
         activeWaiters[n, default: 0] += 1
+        trackWaiters[prefix, default: [:]][n, default: 0] += 1
         stateLock.unlock()
         defer {
             stateLock.lock()
             if let count = activeWaiters[n], count > 1 { activeWaiters[n] = count - 1 } else { activeWaiters[n] = nil }
+            if let count = trackWaiters[prefix]?[n], count > 1 { trackWaiters[prefix]?[n] = count - 1 } else { trackWaiters[prefix]?[n] = nil }
             stateLock.unlock()
         }
 
@@ -171,8 +207,8 @@ extension RemuxSession {
         // AVPlayer answers that by abandoning the seek position and snapping
         // back to its buffer (this shipped once: a resume at 226s snapped to
         // ~0s and the back-out's Stopped report wiped the server resume
-        // point). Only a waiter near the playhead re-asserts, so an obsolete
-        // request left over from a scrub can't drag the producer around.
+        // point). Only a waiter near the playhead that may seek re-asserts, so
+        // a request left over from a scrub can't drag the producer around.
         // The 20s deadline stretches to a hard ceiling while input recovery is
         // live: 404ing a promised segment mid-recovery would demote the whole
         // session to the server over a stall the pipeline is already healing.
@@ -186,11 +222,14 @@ extension RemuxSession {
             let ended = !completed && current.map { neverProducedLocked(n, rendition: $0) } == true
             let producingNow = producingSegment
             let inRecovery = recovering
-            if !config.isLive && !completed && !dead && !ended && ticks >= 20 && ticks % 10 == 0
+            if !config.isLive && !completed && !dead && !ended && (seekHeld || (ticks >= 20 && ticks % 10 == 0))
                 && pendingSeekSegment == nil && activationSeekSegment == nil
                 && abs(n - lastRequestedSegment) <= aheadWindow,
-               seekForStrandedLocked(n, prefix: prefix, producing: producingNow) {
-                NSLog("[LocalRemuxer] Re-asserting seek for stranded segment %d (producing %d)", n, producingNow)
+               maySeekLocked(n, prefix: prefix) {
+                if seekForStrandedLocked(n, prefix: prefix, producing: producingNow) {
+                    NSLog("[LocalRemuxer] %@ for stranded segment %d (producing %d)", seekHeld ? "Held seek made" : "Re-asserting seek", n, producingNow)
+                }
+                seekHeld = false
             }
             stateLock.unlock()
             if completed || dead || ended { break }
@@ -253,6 +292,20 @@ extension RemuxSession {
         let file = dir.appendingPathComponent(rendition.segmentName(standIn))
         if held, FileManager.default.fileExists(atPath: file.path) { return file }
         return segmentURL(standIn, prefix: prefix, request: request)
+    }
+
+    /// Whether a request for segment `n` of a track may restart the pipeline at it: it stands, and no
+    /// standing request near the playhead waits below it, since a restart there reaches both. Caller holds stateLock.
+    func maySeekLocked(_ n: Int, prefix: String) -> Bool {
+        guard requestStandsLocked(n, prefix: prefix) else { return false }
+        return !trackWaiters.contains { track, segments in
+            segments.keys.contains { $0 < n && abs($0 - lastRequestedSegment) <= aheadWindow && requestStandsLocked($0, prefix: track) }
+        }
+    }
+
+    /// A request stands until its track asks for a segment more than the seek step from it. Caller holds stateLock.
+    func requestStandsLocked(_ n: Int, prefix: String) -> Bool {
+        newestRequest[prefix].map { abs($0 - n) <= seekAheadWindow } ?? true
     }
 
     /// Queues the restart a stranded request needs, and says whether it did. Caller holds stateLock.

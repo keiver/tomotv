@@ -1,23 +1,23 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { GlassButton } from "@/components/glass-button";
-import { LibraryGrid } from "@/components/library-grid";
+import { LibraryGrid, type GridEmptyFocus } from "@/components/library-grid";
 import { ShowAllChannels } from "@/components/live-tv/show-all-channels";
 import { SfSymbolIcon } from "@/components/sf-symbol-icon";
 import { HeaderSearchReveal } from "@/components/header-search-reveal";
 import { COLORS } from "@/constants/colors";
-import { useLoadingActions } from "@/contexts/LoadingContext";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
-import { useLiveTvSearchRefresh } from "@/hooks/useLiveTvSearchRefresh";
 import { useChannelFavoritesSync } from "@/hooks/useChannelFavoritesSync";
 import { useChannelWall } from "@/hooks/useChannelWall";
+import { useChannelWallSearch } from "@/hooks/useChannelWallSearch";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
 import { t } from "@/services/i18n";
-import { fetchTimers, searchLiveTv, warmLiveTvSearch } from "@/services/jellyfinApi";
+import { fetchTimers, warmLiveTvSearch } from "@/services/jellyfinApi";
 import { reportRecordingTimers } from "@/services/recordingStatus";
 import { isFavoriteChannel } from "@/services/liveTvPreferences";
-import type { FolderStackEntry, JellyfinItem, JellyfinTimer, JellyfinVideoItem } from "@/types/jellyfin";
+import type { FolderStackEntry, JellyfinItem, JellyfinTimer } from "@/types/jellyfin";
 import { activeRecordTimer, programRecording } from "@/utils/guide";
 import { logger } from "@/utils/logger";
 import { Ionicons } from "@expo/vector-icons";
@@ -26,62 +26,31 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Platform, StyleSheet, Text, View } from "react-native";
 
 const IS_TV = Platform.isTV;
-const SEARCH_DEBOUNCE_MS = 300;
-/** A term shorter than this searches nothing, the search tab's own floor. */
-const MIN_QUERY = 2;
 
 /** The channel wall: every channel as the guide's card, tuning on select, a held card a favorite. A root route beside Recordings.
  *  Its bar holds the Groups picker and Settings, and on Apple TV a search over channels and programmes. */
 export default function ChannelsScreen() {
   const router = useRouter();
   const { accent } = useCardPalette();
-  const { showGlobalLoader } = useLoadingActions();
   const preferences = useLiveTvPreferences();
   useChannelFavoritesSync();
   const { wall, isLoading, isLoadingMore, hasMore, error, loadMore, retry } = useChannelWall(preferences);
   const filtered = preferences.filter !== "all";
 
-  // The targeted search: channels and programmes only, debounced like the search tab. Results
-  // are remembered with the term they answer, so what shows is derived and never reset in-effect.
-  const [query, setQuery] = useState("");
-  const [found, setFound] = useState<{ term: string; items: JellyfinVideoItem[] } | null>(null);
-  const term = query.trim();
-  const searching = term.length >= MIN_QUERY;
-  useEffect(() => {
-    if (term.length < MIN_QUERY) return;
-    let stale = false;
-    const timer = setTimeout(async () => {
-      try {
-        const items = await searchLiveTv(term);
-        if (!stale) setFound({ term, items });
-      } catch (error) {
-        logger.warn("Live TV search failed", error, { screen: "Channels" });
-        if (!stale) setFound({ term, items: [] });
-      }
-    }, SEARCH_DEBOUNCE_MS);
-    return () => {
-      stale = true;
-      clearTimeout(timer);
-    };
-  }, [term]);
-  useLiveTvSearchRefresh(term, (answered, items) => setFound({ term: answered, items }));
-  const results = searching && found?.term === term ? found.items : [];
-  const isSearching = searching && found?.term !== term;
+  const { query, setQuery, clear: clearSearch, searching, isSearching, results } = useChannelWallSearch("Channels");
   // A group pick answers over any search: the term drops so the picked list shows at once.
   const lastFilterRef = useRef(preferences.filter);
   useEffect(() => {
     if (lastFilterRef.current === preferences.filter) return;
     lastFilterRef.current = preferences.filter;
-    setQuery("");
-    setFound(null);
-  }, [preferences.filter]);
+    clearSearch();
+  }, [preferences.filter, clearSearch]);
 
   const tune = useCallback(
     (channel: JellyfinItem) => {
-      showGlobalLoader();
       router.push({ pathname: "/player", params: { videoId: channel.Id, videoName: channel.Name, live: "1" } });
     },
-    [router, showGlobalLoader],
+    [router],
   );
   // A search result follows the guide's rule: a channel or airing programme tunes, a later one opens its panel.
   const openResult = useOpenShelfItem();
@@ -156,14 +125,16 @@ export default function ChannelsScreen() {
   // An empty wall keeps the bar: back, the filter and settings stay in reach, and search on Apple TV.
   const favoritesEmpty = preferences.filter === "favorites";
   const emptyWall =
-    !searching && !hasMore ? (
-      <View style={styles.center}>
-        <Ionicons name={favoritesEmpty ? "heart-outline" : "tv-outline"} size={64} color={COLORS.TEXT_SECONDARY} />
-        <Text style={styles.emptyText}>{favoritesEmpty ? t("liveTv.noFavorites") : t("liveTv.noChannels")}</Text>
-        {favoritesEmpty ? <Text style={styles.hintText}>{t("liveTv.favoritesHint")}</Text> : null}
-        {filtered ? <ShowAllChannels /> : null}
-      </View>
-    ) : undefined;
+    !searching && !hasMore
+      ? (focus: GridEmptyFocus) => (
+          <View style={styles.center}>
+            <Ionicons name={favoritesEmpty ? "heart-outline" : "tv-outline"} size={64} color={COLORS.TEXT_SECONDARY} />
+            <Text style={styles.emptyText}>{favoritesEmpty ? t("liveTv.noFavorites") : t("liveTv.noChannels")}</Text>
+            {favoritesEmpty ? <Text style={styles.hintText}>{t("liveTv.favoritesHint")}</Text> : null}
+            {filtered ? <ShowAllChannels ref={focus.ref} nextFocusUp={focus.nextFocusUp} /> : null}
+          </View>
+        )
+      : undefined;
   return (
     <View style={styles.container}>
       <Stack.Screen options={screenOptions} />
@@ -178,12 +149,21 @@ export default function ChannelsScreen() {
           headerAction={headerAction}
           headerSecondaryAction={filterAction}
           headerTrailing={
-            IS_TV ? (
-              <>
-                {canMultiview ? <GlassButton accessibilityLabel={t("liveTv.multiview")} onPress={openMultiview} icon={<SfSymbolIcon name="rectangle.3.group" size={26} color={accent} />} /> : null}
-                <HeaderSearchReveal key={preferences.filter} value={query} onChangeText={setQuery} placeholder={t("liveTv.searchLive")} />
-              </>
-            ) : undefined
+            IS_TV
+              ? (nextFocusDown) => (
+                  <>
+                    {canMultiview ? (
+                      <GlassButton
+                        accessibilityLabel={t("liveTv.multiview")}
+                        onPress={openMultiview}
+                        nextFocusDown={nextFocusDown}
+                        icon={<SfSymbolIcon name="rectangle.3.group" size={26} color={accent} />}
+                      />
+                    ) : null}
+                    <HeaderSearchReveal key={preferences.filter} value={query} onChangeText={setQuery} placeholder={t("liveTv.searchLive")} nextFocusDown={nextFocusDown} />
+                  </>
+                )
+              : undefined
           }
           isLoading={searching ? isSearching : isLoading}
           isLoadingMore={!searching && isLoadingMore}
@@ -215,12 +195,12 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   emptyText: {
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     fontSize: IS_TV ? 24 : 18,
     textAlign: "center",
   },
   hintText: {
-    color: COLORS.TEXT_TERTIARY,
+    ...BACKDROP_HEADING_TEXT,
     fontSize: IS_TV ? 20 : 15,
     textAlign: "center",
   },

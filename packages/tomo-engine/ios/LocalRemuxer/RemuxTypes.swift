@@ -75,9 +75,7 @@ struct SourcePosition {
 
 /// One selectable audio track. With several tracks, every one becomes its own
 /// audio-only rendition and the variant is video-only; a lone track is muxed
-/// with the video as before. Ordering is the contract: the JS caller
-/// sorts the preferred track first (user selection,
-/// else Jellyfin's default) and masterPlaylist() marks position 0 DEFAULT=YES.
+/// with the video as before. The order is the source's; `isDefault` names the track that opens.
 struct RemuxAudioTrack {
     /// Jellyfin's stream Index: the track's identity in URLs, routes and reports. `source` is its file position.
     let index: Int
@@ -95,6 +93,12 @@ struct RemuxAudioTrack {
     var bandwidth = 0
     var identity = ""
     var source: SourcePosition? = nil
+    var isDefault = false
+
+    /// The slot of the track that opens: the one marked default, else the first.
+    static func openingPosition(_ tracks: [RemuxAudioTrack]) -> Int {
+        tracks.firstIndex(where: \.isDefault) ?? 0
+    }
 }
 
 struct RemuxConfig {
@@ -159,6 +163,7 @@ struct RemuxConfig {
     /// The provider whose connection budget the input spends, and how it ranks. A live input always
     /// takes a lease (on its host when nil); a file takes one per connection only when this names the provider.
     var liveOriginKey: String? = nil
+    var liveRelayToken: String? = nil
     /// Connections a file's input reads over; 0 is the reader's default. Under a provider key the
     /// input opens as many of them as the budget spares, and never fewer than one.
     var inputConnections: Int = 0

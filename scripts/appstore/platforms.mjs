@@ -29,18 +29,19 @@ export function uploadedDevices(config, platforms = PLATFORMS) {
 /** The device's screenshot placement group, the sizes it accepts and how many it holds, from `GET /v1/appAssetLibraryRefData`. */
 export function placementGroup(refData, deviceKey) {
   const { store, displayClass } = SCREENSHOT_DEVICES[deviceKey];
-  const ref = refData.data[0].attributes;
-  const profile = ref.placementProfileGroups.find((g) => g.platform === store && g.displayClassId === displayClass);
+  const ref = refData?.data?.[0]?.attributes;
+  if (!ref) throw new Error("App Store Connect sent no asset library reference data");
+  const profile = (ref.placementProfileGroups ?? []).find((g) => g.platform === store && g.displayClassId === displayClass);
   if (!profile) throw new Error(`${deviceKey}: App Store Connect lists no ${store} placement group for ${displayClass}`);
   const group = profile.placementProfileGroupId;
-  const mapping = ref.placementTypes.find((t) => t.placementTypeId === "APP_SCREENSHOT")?.specMappings.find((m) => m.placementGroupId === group);
+  const mapping = (ref.placementTypes ?? []).find((t) => t.placementTypeId === "APP_SCREENSHOT")?.specMappings?.find((m) => m.placementGroupId === group);
   if (!mapping) throw new Error(`${deviceKey}: ${group} takes no screenshots`);
-  const sizes = mapping.specs
-    .map((id) => ref.imageSpecs.find((s) => s.specId === id)?.dimensions)
+  const sizes = (mapping.specs ?? [])
+    .map((id) => (ref.imageSpecs ?? []).find((s) => s.specId === id)?.dimensions)
     .filter(Boolean)
     .map((d) => `${d.minWidth}x${d.minHeight}`);
-  const policy = ref.features.find((f) => f.featureId === "APP_STORE_VERSIONS")?.placementPolicies.find((p) => p.placementType === "APP_SCREENSHOT");
-  const maxCount = policy?.groupLimits.find((l) => l.groupIds.includes(group))?.maxCount;
+  const policy = (ref.features ?? []).find((f) => f.featureId === "APP_STORE_VERSIONS")?.placementPolicies?.find((p) => p.placementType === "APP_SCREENSHOT");
+  const maxCount = policy?.groupLimits?.find((l) => l.groupIds?.includes(group))?.maxCount;
   if (!maxCount) throw new Error(`${deviceKey}: App Store Connect lists no screenshot limit for ${group}`);
   return { group, sizes, maxCount };
 }
@@ -53,11 +54,17 @@ export function selectedPlatforms(value) {
   return [...new Set(platforms)];
 }
 
+export async function appRecord(api, bundleId) {
+  const app = (await api.list(`/v1/apps?filter[bundleId]=${bundleId}`)).data[0];
+  if (!app) throw new Error(`No app with bundle id ${bundleId} on this account`);
+  return app;
+}
+
 export async function platformVersions(api, appId, platform) {
   let endpoint = `/v1/apps/${appId}/appStoreVersions?filter[platform]=${platform}&limit=200`;
   const versions = [];
   while (endpoint) {
-    const page = await api.get(endpoint);
+    const page = await api.list(endpoint);
     versions.push(...page.data);
     endpoint = page.links?.next;
   }
@@ -91,11 +98,6 @@ export function listingSlot(versions, platform, version) {
   return { slot: "locked", version: pending, reason: `${versionString} ${appVersionState}` };
 }
 
-export function editableVersion(versions, platform, version) {
-  const { slot, version: draft } = listingSlot(versions, platform, version);
-  return slot === "open" ? draft : undefined;
-}
-
 /** The app info a name or subtitle change can go to, or null while the shared one is in a submission. */
 export function editableAppInfo(infos) {
   return infos.find((i) => i.attributes.state === "PREPARE_FOR_SUBMISSION") ?? null;
@@ -105,11 +107,11 @@ export function editableAppInfo(infos) {
  * The platforms whose listing this run can write, each with its slot. Without an explicit request a
  * locked platform is skipped with a printed reason; named explicitly, it stops the run.
  */
-export async function listingPlatforms(api, appId, version, requested) {
+export async function listingPlatforms(api, appId, version, requested, histories = {}) {
   const platforms = selectedPlatforms(requested);
   const open = [];
   for (const platform of platforms) {
-    const found = listingSlot(await platformVersions(api, appId, platform), platform, version);
+    const found = listingSlot(histories[platform] ?? (await platformVersions(api, appId, platform)), platform, version);
     if (found.slot !== "locked") {
       open.push({ platform, ...found });
       continue;
@@ -122,7 +124,7 @@ export async function listingPlatforms(api, appId, version, requested) {
 
 /** Opens `version` as a draft on one platform and returns it. */
 export async function createDraftVersion(api, appId, platform, version) {
-  const created = await api.post("/v1/appStoreVersions", {
+  const created = await api.create("/v1/appStoreVersions", {
     data: {
       type: "appStoreVersions",
       attributes: { platform, versionString: version },
@@ -132,10 +134,14 @@ export async function createDraftVersion(api, appId, platform, version) {
   return created.data;
 }
 
+export const PROCESSING_ATTEMPTS = 30;
+
+export const ATTACH_BUILD_REQUESTS = PROCESSING_ATTEMPTS + 2;
+
 /** The build once Apple has processed it, or null while it is still processing or missing after every attempt. */
-export async function processedBuild(api, appId, platform, version, buildNumber, { attempts = 30, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
+export async function processedBuild(api, appId, platform, version, buildNumber, { attempts = PROCESSING_ATTEMPTS, delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms)) } = {}) {
   for (let attempt = 0; attempt < attempts; attempt++) {
-    const builds = await api.get(`/v1/builds?filter[app]=${appId}&filter[version]=${buildNumber}&filter[preReleaseVersion.version]=${version}&filter[preReleaseVersion.platform]=${platform}&limit=1`);
+    const builds = await api.list(`/v1/builds?filter[app]=${appId}&filter[version]=${buildNumber}&filter[preReleaseVersion.version]=${version}&filter[preReleaseVersion.platform]=${platform}&limit=1`);
     const build = builds.data[0];
     const state = build?.attributes.processingState;
     if (state === "VALID") return build;
@@ -145,13 +151,12 @@ export async function processedBuild(api, appId, platform, version, buildNumber,
   return null;
 }
 
-export async function attachBuild(api, appId, platform, version, buildNumber, options = {}) {
-  const draft = editableVersion(await platformVersions(api, appId, platform), platform, version);
+export async function attachBuild(api, appId, platform, version, buildNumber, draft, options = {}) {
   if (!draft) throw new Error(`No editable ${platform} version. Run shots:upload -- --platform ${platform} --create-version first.`);
   const build = await processedBuild(api, appId, platform, version, buildNumber, options);
   if (!build) throw new Error(`${platform}: build ${buildNumber} for ${version} is still processing or missing. Re-run appstore-attach-build after Apple finishes processing.`);
   await api.patch(`/v1/appStoreVersions/${draft.id}/relationships/build`, { data: { type: "builds", id: build.id } });
-  const selected = await api.get(`/v1/appStoreVersions/${draft.id}/build`);
-  if (selected.data?.id !== build.id) throw new Error(`${platform}: App Store Connect did not keep build ${buildNumber} on ${version}`);
+  const selected = await api.recordOrNone(`/v1/appStoreVersions/${draft.id}/build`);
+  if (selected?.id !== build.id) throw new Error(`${platform}: App Store Connect did not keep build ${buildNumber} on ${version}`);
   return build;
 }

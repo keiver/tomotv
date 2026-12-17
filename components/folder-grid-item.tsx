@@ -22,6 +22,7 @@ import { useCardNavProgress } from "@/hooks/useCardNavProgress";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useFolderPreview } from "@/hooks/useFolderPreview";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { useViewItemCount } from "@/hooks/useViewItemCount";
 import { folderPosterSource } from "@/services/itemArtwork";
 import { locale, t } from "@/services/i18n";
@@ -32,7 +33,7 @@ import { JellyfinItem } from "@/types/jellyfin";
 import { Image } from "expo-image";
 import { Ionicons } from "@expo/vector-icons";
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 
 const IS_TV = Platform.isTV;
 const CARD_PADDING = IS_TV ? 16 : 8;
@@ -75,7 +76,7 @@ interface FolderGridItemProps {
   recording?: boolean;
 }
 
-const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpacity>, FolderGridItemProps>(function FolderGridItemComponent(
+const FolderGridItemComponent = forwardRef<React.ElementRef<typeof Pressable>, FolderGridItemProps>(function FolderGridItemComponent(
   {
     folder,
     onPress,
@@ -120,6 +121,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
   );
 
   const zoom = useCardZoom();
+  const { cardBadges } = useUiPreferences();
   // What the server gives the folder. With nothing, the card shows a collage of its first videos.
   const posterHeight = cardPosterHeight(cardHeight, IS_TV, PixelRatio.get(), zoom);
   const thumbnailSource = useMemo(() => folderPosterSource(folder, posterHeight), [folder, posterHeight]);
@@ -166,7 +168,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
   const depth = [styles.depth, focused && [styles.cardFocused, { shadowColor: palette.accent }]];
 
   return (
-    <TouchableOpacity
+    <Pressable
       ref={ref}
       onPress={handlePress}
       onLongPress={onLongPress ? handleLongPress : undefined}
@@ -176,13 +178,13 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
       // (accent border, glow, accent base). TV keeps onFocus/onBlur only.
       onPressIn={IS_TV ? undefined : handleFocus}
       onPressOut={IS_TV ? undefined : handleBlur}
-      activeOpacity={0.95}
       isTVSelectable={true}
       hasTVPreferredFocus={hasTVPreferredFocus}
       nextFocusUp={nextFocusUp}
       nextFocusDown={nextFocusDown}
       style={[
         styles.container,
+        pressFocused && styles.pressed,
         cardWidth != null
           ? { width: cardWidth }
           : cardHeight != null
@@ -211,7 +213,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
             </View>
           )}
 
-          {itemCount != null ? <CardCornerNotch segments={[{ label: itemCount.toLocaleString(locale()) }]} focused={focused} /> : null}
+          {cardBadges.count && itemCount != null ? <CardCornerNotch segments={[{ label: itemCount.toLocaleString(locale()) }]} focused={focused} /> : null}
 
           {recording ? (
             <View style={styles.recBadge} pointerEvents="none">
@@ -227,7 +229,7 @@ const FolderGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpac
         </View>
         {focused ? <View style={[styles.focusRing, { borderColor: palette.accent }]} pointerEvents="none" /> : null}
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 
@@ -269,6 +271,9 @@ const styles = StyleSheet.create({
   container: {
     // width is set inline (100/columns% derived from the slot orientation)
     padding: CARD_PADDING,
+  },
+  pressed: {
+    opacity: 0.95,
   },
   card: {
     borderRadius: DESIGN.BORDER_RADIUS_CARD,

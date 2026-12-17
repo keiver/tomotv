@@ -22,7 +22,7 @@ jest.mock("expo-file-system", () => {
       this.dir = dir;
       this.name = name;
     }
-    write(content: string) {
+    writeSync(content: string) {
       writes.push({ dir: this.dir, name: this.name, content });
       files.set(this.name, content);
     }

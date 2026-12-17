@@ -561,6 +561,7 @@ final class LivePipelineTests: XCTestCase {
             Thread.sleep(forTimeInterval: 1)
         }
         XCTAssertGreaterThanOrEqual(drawn.count, 2, "no subtitle page decoded: \(manifest)")
+        XCTAssertEqual(manifest["isTeletext"] as? Bool, true)
         XCTAssertEqual(manifest["canvasWidth"] as? Int, 492, "\(manifest)")
         XCTAssertEqual(manifest["canvasHeight"] as? Int, 250, "\(manifest)")
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]

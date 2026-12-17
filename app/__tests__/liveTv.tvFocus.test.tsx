@@ -16,6 +16,7 @@ jest.mock("@/hooks/useRecordingStatus", () => ({ useIsRecording: () => false }))
 const mockPin = jest.fn();
 jest.mock("@/hooks/useLivePreview", () => ({ useLivePreview: () => ({ channel: null, opening: false, pin: mockPin, close: jest.fn(), fullscreen: () => false, setSlot: jest.fn() }) }));
 const mockPush = jest.fn();
+const mockBlur: { run?: () => void } = {};
 jest.mock("@/components/live-tv/guide-canvas", () => ({ GuideCanvas: () => null }));
 jest.mock("@/components/live-tv/guide-hud", () => ({ GuideHud: () => null }));
 jest.mock("@/components/live-tv/guide-corner-actions", () => ({ GuideCornerActions: () => null, HudAction: () => null, HUD_ACTION_ICON: 20, scheduleSymbol: () => "calendar" }));
@@ -25,7 +26,19 @@ jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));
 jest.mock("@/services/externalGuide", () => ({ refreshExternalGuide: jest.fn() }));
 jest.mock("@/services/jellyfinApi", () => ({ invalidateLiveTvSearchIndex: jest.fn(), warmLiveTvSearch: jest.fn() }));
 jest.mock("@/services/toast", () => ({ showToast: jest.fn(), dismissToast: jest.fn() }));
-jest.mock("expo-router", () => ({ Stack: { Screen: () => null }, useIsFocused: () => true, useLocalSearchParams: () => mockParams, useRouter: () => ({ push: mockPush }) }));
+jest.mock("expo-router", () => ({
+  Stack: { Screen: () => null },
+  useIsFocused: () => true,
+  useLocalSearchParams: () => mockParams,
+  useRouter: () => ({ push: mockPush }),
+  useFocusEffect: (cb: () => void | (() => void)) => {
+    const R = require("react");
+    R.useEffect(() => {
+      const cleanup = cb();
+      mockBlur.run = typeof cleanup === "function" ? cleanup : undefined;
+    });
+  },
+}));
 jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 0 }));
 jest.mock("react-native/Libraries/ReactNative/RendererProxy", () => ({ ...jest.requireActual("react-native/Libraries/ReactNative/RendererProxy"), findNodeHandle: () => 42 }));
 jest.mock("react-native/Libraries/Components/TV/TVFocusGuideView", () => {
@@ -73,6 +86,15 @@ describe("Live TV focus on TV", () => {
     expect(corner().claimFocus).toBe(false);
     await act(async () => body().props.onFocusLeave());
     expect(corner().claimFocus).toBe(false);
+  });
+
+  it("re-claims focus on the Channels cell when the screen is returned to after a push", async () => {
+    const { corner, body } = await renderScreen();
+    await act(async () => body().props.onFocusEnter());
+    expect(corner().claimFocus).toBe(false);
+    // Leaving the screen (multiview, player, info) runs the focus-effect cleanup; the return re-arms the claim.
+    await act(async () => mockBlur.run?.());
+    expect(corner().claimFocus).toBe(true);
   });
 
   it("the guide over the top edge points at Channels only while focus is outside the screen", async () => {

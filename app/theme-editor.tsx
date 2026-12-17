@@ -17,7 +17,7 @@ import { logger } from "@/utils/logger";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useLocalSearchParams, useRouter, type NativeStackNavigationOptions } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, findNodeHandle, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { Alert, findNodeHandle, Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -53,7 +53,7 @@ export default function ThemeEditorScreen() {
   // TV: Save's native node, where Up goes from the first palette row past the preview card. Set once
   // the button is mounted: Fabric resolves nextFocus* tags only against views already in the tree.
   const [saveHandle, setSaveHandle] = useState<number | undefined>(undefined);
-  const saveRef = useCallback((node: View | null) => setSaveHandle(node && IS_TV ? (findNodeHandle(node) ?? undefined) : undefined), []);
+  const saveRef = useCallback((node: ViewInstance | null) => setSaveHandle(node && IS_TV ? (findNodeHandle(node) ?? undefined) : undefined), []);
 
   const hex = hsbToHex(hsb);
   const shown = hover ?? hex;

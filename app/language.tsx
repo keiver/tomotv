@@ -3,7 +3,7 @@ import { ListRow } from "@/components/settings/ListRow";
 import { settingsStyles, sideInsets } from "@/components/settings/styles";
 import { tick } from "@/components/settings/tick";
 import { useLanguageChoice } from "@/hooks/useLocale";
-import { LANGUAGE_NAMES, setLanguage, SUPPORTED_LOCALES, systemLocale, t } from "@/services/i18n";
+import { LANGUAGE_NAMES, setLanguage, SUPPORTED_LOCALES, systemLocale, t, type Locale } from "@/services/i18n";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import React from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
@@ -11,11 +11,17 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
 
+/** The named rows under System: every language but the device's, which System already is, unless it was picked by name. */
+export function languageRows(system: Locale, choice: Locale | null): Locale[] {
+  return SUPPORTED_LOCALES.filter((tag) => tag !== system || tag === choice);
+}
+
 /** The app's language: the device's by default, or one picked here. A press applies at once and the page stays. */
 export default function LanguageScreen() {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const choice = useLanguageChoice();
+  const rows = languageRows(systemLocale(), choice);
 
   return (
     <View style={styles.container}>
@@ -37,7 +43,7 @@ export default function LanguageScreen() {
               accessibilityState={{ selected: choice === null }}
               isFirst
             />
-            {SUPPORTED_LOCALES.map((tag, index) => (
+            {rows.map((tag, index) => (
               <ListRow
                 key={tag}
                 title={LANGUAGE_NAMES[tag]}
@@ -45,7 +51,7 @@ export default function LanguageScreen() {
                 onPress={() => setLanguage(tag)}
                 hasTVPreferredFocus={choice === tag}
                 accessibilityState={{ selected: choice === tag }}
-                isLast={index === SUPPORTED_LOCALES.length - 1}
+                isLast={index === rows.length - 1}
               />
             ))}
           </View>

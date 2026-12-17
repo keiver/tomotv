@@ -12,6 +12,7 @@
 import { PlaybackErrorType, planErrorRecovery, type ErrorRecoveryInput } from "../useVideoPlayback";
 import { AUTOMATIC_RETRY_BUDGET_MS, automaticRetryDelay, isPermanentLiveError, reopensUntilAdmitted, shouldAutomaticallyRetry } from "../videoPlayback/errorRecovery";
 import { classifyPlaybackError as classifyError } from "@/utils/errorClassification";
+import { LiveProviderFullError } from "@keiver/tomo-engine";
 
 describe("automatic network recovery", () => {
   it("caps the delay without exhausting retries", () => {
@@ -307,6 +308,14 @@ describe("isPermanentLiveError", () => {
     expect(isPermanentLiveError(PlaybackErrorType.STALLED, "live input gone: Server returned 404 Not Found")).toBe(true);
     expect(isPermanentLiveError(PlaybackErrorType.STALLED, "The server can carry News 24 only by re-encoding it")).toBe(true);
     expect(isPermanentLiveError(PlaybackErrorType.STALLED, "the open gave the engine nothing to read")).toBe(true);
+  });
+
+  it("recognizes a refused relay before the player has identified the source as live", () => {
+    const error = new LiveProviderFullError("No connection left on the provider");
+    const errorType = classifyError(error);
+    expect(errorType).toBe(PlaybackErrorType.PROVIDER_LIMIT);
+    expect(isPermanentLiveError(errorType, error.message)).toBe(true);
+    expect(shouldAutomaticallyRetry({ live: false, heldOnDisk: false, errorType, ladderSpent: true, retryingForMs: 0 })).toBe(false);
   });
 
   it("takes a recording holding the provider for permanent, and never retries it on its own", () => {

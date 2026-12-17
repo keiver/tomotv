@@ -9,7 +9,7 @@ jest.mock("expo-router", () => ({ useRouter: () => ({ push: mockPush }) }));
 jest.mock("@/components/settings/ListRow", () => ({ ListRow: () => null }));
 
 describe("PlaybackSection", () => {
-  it("shows the skip, lyrics and subtitles rows, each opening its own page", () => {
+  it("shows the skip, lyrics, subtitles and live TV rows, each opening its own page", () => {
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(<PlaybackSection />);
@@ -18,12 +18,24 @@ describe("PlaybackSection", () => {
     expect(rows.map((row) => ({ title: row.props.title, isFirst: !!row.props.isFirst, isLast: !!row.props.isLast }))).toEqual([
       { title: t("settings.skipAutomatically"), isFirst: true, isLast: false },
       { title: t("detail.lyrics"), isFirst: false, isLast: false },
-      { title: t("subtitles.settingsTitle"), isFirst: false, isLast: true },
+      { title: t("subtitles.settingsTitle"), isFirst: false, isLast: false },
+      { title: t("liveTv.title"), isFirst: false, isLast: true },
     ]);
-    rows[0].props.onPress();
-    rows[1].props.onPress();
-    rows[2].props.onPress();
-    expect(mockPush.mock.calls).toEqual([["/skip-settings"], ["/lyrics-settings"], ["/subtitle-settings"]]);
+    rows.forEach((row) => row.props.onPress());
+    expect(mockPush.mock.calls).toEqual([["/skip-settings"], ["/lyrics-settings"], ["/subtitle-settings"], [{ pathname: "/channel-settings", params: { from: "settings" } }]]);
+    act(() => tree.unmount());
+  });
+
+  it("hides Subtitles and Live TV signed out", () => {
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(<PlaybackSection signedIn={false} />);
+    });
+    const rows = tree.root.findAllByType(ListRow);
+    expect(rows.map((row) => ({ title: row.props.title, isFirst: !!row.props.isFirst, isLast: !!row.props.isLast }))).toEqual([
+      { title: t("settings.skipAutomatically"), isFirst: true, isLast: false },
+      { title: t("detail.lyrics"), isFirst: false, isLast: true },
+    ]);
     act(() => tree.unmount());
   });
 });

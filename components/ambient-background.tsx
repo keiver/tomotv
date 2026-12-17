@@ -1,7 +1,10 @@
+import { BACKDROP_OPACITY } from "@/components/folder-backdrop";
 import { COLORS } from "@/constants/colors";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { cardPalette, NEUTRAL_GLOW } from "@/services/cardTheme";
+import { getCustomBackground, loadCustomBackground, subscribeCustomBackground } from "@/services/customBackground";
 import { Image, ImageRef } from "expo-image";
+import { useSyncExternalStore } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 
 interface AmbientBackgroundProps {
@@ -18,7 +21,7 @@ interface AmbientBackgroundProps {
 // The default canvas is three layers: the base field on the View, a black shade mask
 // holding the vignette, and a glow mask drawn as a template image (tintColor colours by
 // alpha) so the chosen theme hues the light. Every canvas but the theme-tinted one keeps
-// the neutral white.
+// the neutral white. The viewer's own picture, when that canvas is chosen, lies over all three.
 const CANVAS_BASE = "#1C1C1E";
 const DEFAULT_MASKS = {
   shade: {
@@ -46,6 +49,7 @@ function canvas(asset: number): ImageRef | number {
 
 /** Decode every baked canvas once (called at startup) so screens never pop in. */
 export function preloadAmbientBackgrounds(): void {
+  loadCustomBackground();
   for (const asset of [DEFAULT_MASKS.shade.landscape, DEFAULT_MASKS.shade.portrait, FILTERS.landscape, FILTERS.portrait]) {
     if (decodedCanvases.has(asset)) continue;
     Image.loadAsync(asset)
@@ -64,6 +68,7 @@ export function preloadAmbientBackgrounds(): void {
 export function AmbientBackground({ variant = "default" }: AmbientBackgroundProps) {
   const { width, height } = useWindowDimensions();
   const prefs = useUiPreferences();
+  const picture = useSyncExternalStore(subscribeCustomBackground, getCustomBackground);
   const orientation = height > width ? "portrait" : "landscape";
   if (variant === "filters") {
     return (
@@ -79,6 +84,11 @@ export function AmbientBackground({ variant = "default" }: AmbientBackgroundProp
       {/* The glow takes the asset module, never a decoded ref: expo-image draws a ref once in its
           source setter and cannot re-tint it, so a theme change would leave the old colour. */}
       <Image source={DEFAULT_MASKS.glow[orientation]} contentFit="cover" transition={0} tintColor={glow} style={styles.layer} />
+      {picture ? (
+        <View style={[styles.layer, { opacity: BACKDROP_OPACITY }]}>
+          <Image source={picture} contentFit="cover" transition={0} style={styles.layer} />
+        </View>
+      ) : null}
     </View>
   );
 }

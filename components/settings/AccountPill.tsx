@@ -1,6 +1,7 @@
 import { IS_PAD, useSettingsAccentStyles } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { DESIGN } from "@/constants/app";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { themedStyles, useCardPalette } from "@/hooks/useCardPalette";
 import { withAlpha } from "@/utils/color";
 import { Ionicons } from "@expo/vector-icons";
@@ -17,17 +18,19 @@ interface AccountPillProps {
   onGold: boolean;
   /** A tag beside a pill, not a peer: smaller type, tinted ink and border. */
   tag?: { tint: string };
+  /** Sits on the ambient backdrop: the label takes the backdrop heading text style. */
+  onBackdrop?: boolean;
 }
 
 /** A tight pill: a saved sign-in on a server card, the build on the Open Source page. */
-export function AccountPill({ label, icon, onGold, tag }: AccountPillProps) {
+export function AccountPill({ label, icon, onGold, tag, onBackdrop }: AccountPillProps) {
   const palette = useCardPalette();
   const accentStyles = useSettingsAccentStyles();
   const themed = useThemedStyles();
   return (
     <View style={[styles.pill, onGold && themed.pillOnGold, tag && [styles.pillTag, { borderColor: tag.tint }]]}>
       {icon ? <Ionicons name={icon} size={IS_TV ? 18 : IS_PAD ? 13 : 12} color={onGold ? palette.ink : COLORS.TEXT_SECONDARY} /> : null}
-      <Text style={[styles.label, onGold && accentStyles.listItemSubtitleFocused, tag && [styles.labelTag, { color: tag.tint }]]} numberOfLines={1}>
+      <Text style={[styles.label, onBackdrop && BACKDROP_HEADING_TEXT, onGold && accentStyles.listItemSubtitleFocused, tag && [styles.labelTag, { color: tag.tint }]]} numberOfLines={1}>
         {label}
       </Text>
     </View>

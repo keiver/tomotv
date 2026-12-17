@@ -1,4 +1,5 @@
 import { MultiviewLayoutOption } from "@/components/live-tv/multiview-layout-option";
+import { SfSymbolIcon } from "@/components/sf-symbol-icon";
 import { COLORS } from "@/constants/colors";
 import { useChannelWall } from "@/hooks/useChannelWall";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
@@ -10,7 +11,7 @@ import { MULTIVIEW_LAYOUTS, type MultiviewLayoutName } from "@keiver/tomo-live";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useCallback, useMemo } from "react";
-import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions } from "react-native";
+import { Platform, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -45,7 +46,15 @@ export default function MultiviewLayoutScreen() {
   );
   return (
     <ScrollView style={styles.container} contentContainerStyle={[styles.grid, { paddingTop: IS_TV ? 60 : headerHeight + 16, paddingLeft: left, paddingRight: right, columnGap: GUTTER }]}>
-      {IS_TV ? <Text style={styles.title}>{t("liveTv.multiviewLayout")}</Text> : null}
+      {IS_TV ? (
+        <View style={styles.header}>
+          <Text style={styles.title}>{t("liveTv.multiviewLayoutsTitle")}</Text>
+          <View style={styles.hint}>
+            <Text style={styles.hintText}>{t("liveTv.multiviewLayoutsHint")}</Text>
+            <SfSymbolIcon name="playpause.fill" size={28} color={COLORS.TEXT_SECONDARY} />
+          </View>
+        </View>
+      ) : null}
       {MULTIVIEW_LAYOUTS.map((layout) => (
         <MultiviewLayoutOption
           key={layout}
@@ -72,10 +81,22 @@ const styles = StyleSheet.create({
     rowGap: IS_TV ? 48 : 24,
     paddingBottom: IS_TV ? 60 : 32,
   },
-  title: {
+  header: {
     width: "100%",
+    gap: 8,
+  },
+  title: {
     color: COLORS.TEXT_PRIMARY,
     fontSize: 48,
     fontWeight: "700",
+  },
+  hint: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+  },
+  hintText: {
+    color: COLORS.TEXT_SECONDARY,
+    fontSize: 24,
   },
 });

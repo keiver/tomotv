@@ -25,6 +25,8 @@ import { configureEngine } from "../src/config";
 import * as events from "../src/events";
 import {
   type EngineSessionConfig,
+  closeRelay,
+  reserveRelay,
   describedSessionConfig,
   engineProgress,
   inputSubtitleRenditions,
@@ -321,6 +323,17 @@ describe("describedSessionConfig", () => {
     expect("liveOriginKey" in bare).toBe(false);
     expect("inputConnections" in bare).toBe(false);
   });
+});
+
+it("passes the native reservation through to the player and releases it by token", async () => {
+  mockRemuxer!.reserveRelay = jest.fn().mockResolvedValue("slot");
+  mockRemuxer!.closeRelay = jest.fn();
+  const token = await reserveRelay("provider");
+  expect(mockRemuxer!.reserveRelay).toHaveBeenCalledWith("provider");
+  const live = liveSessionConfig({ inputUrl: "http://server/stream.ts", itemId: "c", originKey: "provider", relayToken: token! });
+  expect(live).toMatchObject({ liveRelayToken: "slot", liveOriginKey: "provider" });
+  await closeRelay(token!);
+  expect(mockRemuxer!.closeRelay).toHaveBeenCalledWith("slot");
 });
 
 describe("setOriginConnectionBudget", () => {

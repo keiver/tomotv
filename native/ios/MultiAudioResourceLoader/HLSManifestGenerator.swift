@@ -158,14 +158,8 @@ class HLSManifestGenerator {
 
         combined += "\n"
 
-        // Add video stream using the DEFAULT audio track's transcode session
-        // This ensures video segments have the correct default audio baked in.
-        // TypeScript sorts audioTrackInfo so IsDefault=true is ALWAYS at index 0,
-        // so that is the track to take the video from — unless its own fetch
-        // failed, in which case the first track that did return one stands in.
-        // Falling through to a nil slot would leave the master with no
-        // EXT-X-STREAM-INF at all, which is not a playable playlist.
-        let defaultTrackIndex = firstFetched
+        // The video stream comes from the default-flagged track's transcode session, the first track's when none is flagged.
+        let defaultTrackIndex = audioTrackInfo.firstIndex { $0["IsDefault"] as? Bool == true } ?? firstFetched
         NSLog("[HLSGenerator] 📹 Using video stream from track at index \(defaultTrackIndex)")
 
         // Log the selected default track's URL

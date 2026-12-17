@@ -2,6 +2,109 @@
 
 All notable changes to Tomo TV are documented here.
 
+## [3.0.0]
+
+### Changed
+
+- The App Store name is now "Tomo TV, an Open Media Player". App Review rejected "Tomo TV, a Jellyfin Client" under guideline 4.1(c), and the App Review Board upheld the rejection. Tomo still connects to Jellyfin servers
+- A filtered library keeps its folders: a show, season, album or folder stays when something inside it matches, and opens to its matches. Sort & Filter ends with Show results, In folders or All together, saved per library; All together is the earlier single list of every match
+- Live TV always plays on the device, reading the server's shared stream, the channel's playlist or the provider directly. Jellyfin's own HLS copy of a channel is no longer used
+- Multiview opens on four equal spots. A saved layout is kept
+- Live TV: channel cards on the wall and the Live TV screen mark their picture NOW while it is under a minute old and EARLIER after, the marks of Multiview's strip cards. The LIVE badge that faded out after 15 seconds is gone
+- Opening a video or a channel goes straight to the player, with no loading overlay over the screen before it. Audio and folder plays that wait on the server keep it
+- Settings rows that turn something on or off carry a switch, and on Apple TV a circle that fills with a check when on. The check mark now only marks a picked choice
+- Who's Watching is one scrolling row with Add Account first. On Apple TV focus starts on the first saved account. The QR code is gone from the screen
+
+### Added
+
+- Live TV: a channel plays on through ad breaks and splices. The engine reads the channel's HLS playlists itself and keeps one timeline across each break, also when the break is packaged on other stream ids or its audio has another sample rate or channel count (`@keiver/tomo-engine@1.8.2`)
+- Live TV: UDP, RTP, RTSP, RTMP and MMS channel sources are read by the engine directly
+- Live TV: a channel that falls behind after a stable start reopens once on a deeper buffer. Never on a one-connection provider or a hardware tuner (`@keiver/tomo-live@1.6.1`)
+- Multiview: spots use every connection the provider's limit allows. The focused spot shows a title pill with the channel, program and time left, an opening spot shows its logo and a spinner, and a strip card marks its picture NOW or EARLIER. Card pictures are not refreshed while Multiview is open
+- Multiview on Apple TV: the screen that changes a spot's channel has the channel wall's search
+- Recording on a one-connection provider: when another recording is using the connection, starting a new one names it and asks before stopping it
+- Info panel: every circle shows what its press does under it, on every platform
+
+- A picture from the library or Photos as the background, with an optional blur
+  - Appearance, Background, Picture lists every poster, fanart, thumb and photo the server holds for the library. iPhone, iPad and Mac also offer the Photos picker
+  - Blur: Off, Light, Medium, Strong
+  - The picture is kept on the device as a JPEG no larger than the screen. A library picture the system removed is fetched again, one try per launch
+  - Two new native modules, `ImagePicker` and `ImageWriter`
+- A switch per card badge kind: item count, episode and track number, Live TV status
+- Home draws the account's Jellyfin home sections in the account's order: My Media, Continue Watching, Continue Listening, Continue Reading, Next Up, Latest per library, Live TV and Active Recordings. Tomo's own rows are the other choice (Appearance, Home, Minimal)
+- Favorites on Home as a section per type (movies, shows, episodes, videos, collections, albums, songs, channels), the default, as one section, or hidden
+- A server can place the favorites rows among its home sections with `favorites` or one value per type, such as `favoritemovies` and `favoriteseries`, and then only the ones it sends are shown. A server that sends none keeps them at the bottom
+- A switch for "New in" before the library names on Home (Appearance, Home Sections, Server defined), on by default
+- Home paints at launch from the last Home kept on the device, then each row reads the server
+- Home mounts the rows that fit the screen. A row further down mounts and reads the server when it comes within one screen, then stays mounted. Coming back to Home reloads the rows near the screen, and the others as they are reached
+- Home rows no longer download each item's track list
+- The launch focus on Apple TV goes to the first card of the top row that has cards
+- Continue on Home from downloads while offline
+- Downloads show watched progress and are marked watched at the end. A folder's row counts its watched items
+- A loose download queues itself and every row below it
+- Appearance and Playback settings when signed out
+- Settings: a Live TV row under Playback opens Channel Settings, when signed in
+- Finder file sharing on iPhone and iPad
+- Russian, the fourth translation after German, French and Spanish. The app follows the device language or a pick in Settings
+
+### Fixed
+
+- A jump in a video the engine re-encodes plays on, where a jump made while the player still waited on an earlier segment left the engine restarting between the two and the picture stopped (`@keiver/tomo-engine@1.8.2`)
+- Audio and subtitle tracks are listed in the file's order, with no track moved. The file's default track opens unless a choice is stored, and a stored choice is kept (`@keiver/tomo-engine@1.8.2`)
+- Subtitles on system: a forced track in the playing audio's language is selected when the file has no default subtitle
+- Two audio or subtitle tracks of one language no longer both read as selected: the player's selected track is found by the track itself, where it was matched by display name (a new hunk in the `react-native-video` patch)
+- Live TV: a channel's subtitle choice follows the language of the audio track that is playing, and its playback report carries no audio stream index, where both read the server's track list by position
+- Every segment of a video the engine re-encodes starts on a keyframe, where the keyframe sat a few frames before the segment's start (`@keiver/tomo-engine@1.8.2`)
+- Posters made from an HDR video (HDR10, Dolby Vision, HLG) keep the video's colours, where they came out grey and flat. Posters made from any video are more vivid and sharper, and the ones already made are made again (`@keiver/tomo-engine@1.8.2`)
+- A resumed server transcode starts the server's encoder once, where it started it twice (`@keiver/tomo-engine@1.8.2`)
+- A file read in ranges: a range the server does not answer with 206 is dropped before any of its bytes are read (`@keiver/tomo-engine@1.8.2`)
+- The player plugin no longer logs the stream URL, which carries the server key on direct play
+- Mac: the tab toolbar is taken off the window's title bar when the tabs are removed. A new native module, `MacTabBar`
+- Info panel: Watched is sent when the panel closes and keeps the resume point, where unmarking cleared the progress as soon as it was pressed. Toggled on and back off, nothing is sent. A book's toggle reads Read and Mark as read, and an item with no artwork shows the glyph its card shows
+- Books: changing the text size keeps your place in the text. The pill shows page and page count for every book. On Apple TV the title and page pill stays on screen, a pill names the text size in use, and the arrows and pills sit inside the page margins. On iPhone, iPad and Mac, Close is its own glass button and a glass pill steps the text size. Control glyphs use the theme accent
+- Shelf and settings section headings use the primary text colour, with a shadow over artwork
+- A card's corner notch casts its shadow from its filled body on every platform, so the shadow is no longer traced from the notch's pixels. Buttons and Live TV glows are box shadows, and the multiview tile drops a glow its clipping never drew
+- A channel card's corner badge is a broadcast mark and the channel number, where it read CHANNEL
+- Live TV: a segment still arriving on a slow link is no longer cancelled at 5 seconds: it has 20, and 10 without a byte (`@keiver/tomo-engine@1.8.2`)
+- Live TV: a channel whose address only the server can reach, such as a playlist on the server's own machine watched from outside its network, plays through Jellyfin's shared stream and counts toward the provider's connection limit
+- Live TV captions: lines no longer go missing where a segment or an ad break begins, or after the stream is reopened, and a slow caption file no longer holds up the channel (`@keiver/tomo-engine@1.8.2`)
+- Live TV image and teletext subtitles: a page sent before the first picture, or around a break in the channel, is kept, and an old page's timeout no longer erases a newer one (`@keiver/tomo-engine@1.8.2`)
+- Recordings: a recording that is slow to start is no longer cancelled and made again, and a stopped one that Jellyfin queues again is cancelled. The recordings list refreshes after a stop and leaves out empty files
+- A subtitle track picked mid-play has its cues after a seek back (`@keiver/tomo-engine@1.8.2`)
+- A remembered audio language no longer replaces the file's opening track when that track carries no language (`@keiver/tomo-engine@1.8.2`)
+- Apple TV: Menu is ignored from the player's close until the screen beneath has appeared
+- Apple TV: back on Home from the player, the card just played stays in the Continue row with the focus when the server's list leaves it out at first
+- Apple TV: Down from the buttons at the right of a library's or the channel wall's bar reaches the last card when there is only one row, and Show All when the channel group is empty
+- Live TV guide: channel cards drop the lit edge and take the program grid's left line
+- A downloaded file never plays through the server and keeps its subtitle choice
+- A downloaded HEVC file tagged `hev1` shows its picture
+- A rewrapped download keeps its source until the manifest naming the new file is saved, and when that save fails
+- A position held while offline is dropped once the server takes a newer one, where the next sync sent the held one over it
+- Free space on the downloads screen stays current
+- One offline toast per offline period
+- Audio artwork no longer goes missing or spins forever
+- Screens leave room for the mini player
+- Settings: NOT MEASURED hides offline, and the duplicate device language row is gone
+- Settings: one account name on two servers draws two generated faces
+- Settings: a stepped slider's labels each stay on one line under their stop
+
+### Changed
+
+- Expo SDK 58 and React Native 0.88 (issue 118), from SDK 57 and 0.86
+  - React 19.3.0, `react-native-reanimated` 4.7.2 (4.7.1 does not compile on Mac Catalyst), `react-native-worklets` 0.13.0, `react-native-screens` 4.30.1 (4.31.0 does not compile on Mac Catalyst). The last three take patch releases
+  - `File.write()` returns a promise in expo-file-system 58: the 11 call sites use `File.writeSync()` (`@keiver/tomo-engine@1.8.2` for its one)
+  - `ios.enableSceneSupport` is gone from `app.json`: the 58 template ships the scene delegate
+  - `npx tsc --noEmit` is clean against React Native 0.88's strict TypeScript API
+  - The guard around the tabs names `/who-is-watching`, so a signed-out device with nothing downloaded opens there
+  - Mac: the key command controller subclasses `ExpoRootViewController`, and `React.framework`'s layout is repaired before signing, like `ReactNativeDependencies.framework`
+- Building needs Node 22.13 or later
+- `react-native-video` 6.20.0, from 6.19.2, with the patch ported and trimmed
+- The mini player is up to 325 points wide, from 288
+- Apple TV: the card size picker is a row of miniature cards, as on the other platforms, where it was a row of percent pills
+- A chosen pill is ringed and ticked in the theme accent, where it wore the focus tint and a green tick
+- `npm run clear -- --npm` keeps `package-lock.json` and installs from it with `npm ci`
+- App Store accessibility labels are one block per device in `scripts/appstore/accessibility.json`. The script stops on an option it does not know, and the archive never writes the file
+
 ## [2.2.16]
 
 ### Added
@@ -117,7 +220,7 @@ All notable changes to Tomo TV are documented here.
 
 - An external .ass or .ssa subtitle file showed its styling codes as text, `{\fad(120,120)}Some line` instead of `Some line`, on Jellyfin 10.11, which writes the dialogue into its WebVTT as it is (issue 111). The on-device engine now renders that markup in every sidecar and downloaded subtitle it serves: bold, italic and underline become tags, positioning, fades, drawings and the rest are dropped, line breaks and hard spaces are kept. Subtitles found by the app's own search drop the same codes from an SRT (`@keiver/tomo-engine@1.6.0`)
 - On Mac the left and right arrow keys turn pages in the book reader and step through photos; the focus system took them before
-- Show in Folder no longer shows on an episode opened from its own season screen. Jellyfin leaves a virtual season out of an episode's ancestors, so the panel also checks the folder it was opened from against the episode's parent
+- Show in folder no longer shows on an episode opened from its own season screen. Jellyfin leaves a virtual season out of an episode's ancestors, so the panel also checks the folder it was opened from against the episode's parent
 - On Apple TV the info panel's title logo sits inside the card's 48 pt padding instead of running to its edges
 - On Apple TV the shadow layer behind a card darkened the art's top corners along its rounded edge and, at rest, stopped above the name base so the shadow fell under the base; it sits one point inside the art and covers the whole card now
 - A downloaded episode's row on the Downloads screen names its season and episode, S08E05, before its size
@@ -130,7 +233,7 @@ All notable changes to Tomo TV are documented here.
 - A recording that started between a channel's hold check and its open showed the generic error; it shows the Limited Connections screen with Watch Recording
 - A live channel or recording whose audio is HE-AAC, common on terrestrial and low-bitrate feeds, played with no sound while AAC-LC channels were fine (issue 110). The on-device engine described the audio as plain AAC-LC; it now takes the setup from Apple's own ADTS parser, with the explicit SBR and PS signaling Apple's encoder writes. Measured on a public 720p H.264 + HE-AAC 48 kHz stereo channel through a Dispatcharr TS proxy on the Apple TV: silent on build 38, sound on the fix (`@keiver/tomo-engine@1.4.2`)
 - Live TV search dropped a channel shown again, or one hidden only on another account; it stays in the results
-- Settings > About > Demo credits on Apple TV shows each item's licence name at the row's edge as plain text
+- Settings > About > Demo credits on Apple TV shows each item's license name at the row's edge as plain text
 - The demo server's link is measured like any other server's, on connect and on a fresh demo sign-in
 - On Apple TV the card's corner notch is rasterized, since its shadow has no path to draw from, and an engine keyframe poster landing renders at low priority, so a focus move never waits behind it
 
@@ -432,7 +535,7 @@ All notable changes to Tomo TV are documented here.
 - 4K on a fast connection starts on the device's copy instead of on the server's lower-quality versions first
 - One speed reading that caught a Wi-Fi stall no longer lowers the playback ceiling; the speed moves only when the next reading agrees
 - A server disk waking from sleep no longer makes a fast connection read as slow at the start of playback
-- Show in Folder opens the folder already holding the item, instead of drawing the folder's top first
+- Show in folder opens the folder already holding the item, instead of drawing the folder's top first
 - A play queue still being built no longer replaces a newer one started from another folder
 - High-bitrate files no longer run the Apple TV out of memory: the player's forward buffer is held to about 200 MB, and the engine writes each segment without a second full copy
 - A resumed recording no longer waits forever while getting the video ready: a segment that opens past its start restarts a segment earlier at once and is served short after three tries, and an MPEG-TS resume seeks once instead of twice
@@ -478,7 +581,7 @@ All notable changes to Tomo TV are documented here.
 - Live TV favorites: press and hold a channel on the wall or in the guide's column for a sheet that favorites or unfavorites it. Favorites wear a heart and are kept on the device by channel number and name, so they outlive the server; with Favorites only on, the wall and the guide hold to them and the Channels button shows the filter symbol
 - Live previews: every channel card in view wears a fresh frame of its channel, refreshed while it stays in view and kept across a reload, with the channel logo as a mark in the corner. A master playlist is read at one of its own variants
 - The guide's channel column is made of the same video cards as the wall, and programme cells carry a slot line and their artwork
-- Recordings: Filters and the folder header on the Recordings screen, and Show in Folder on a recording opens it there
+- Recordings: Filters and the folder header on the Recordings screen, and Show in folder on a recording opens it there
 - The playing track's card wears the level bars on iPhone and iPad too
 - Recordings with nothing to show say the account may not have access to the Recordings library, and where a server admin grants it
 
@@ -510,7 +613,7 @@ All notable changes to Tomo TV are documented here.
 - A book that renders no pages is turned away with an error instead of hanging the reader
 - A file the server no longer has shows its error at once instead of being retried through the server first
 - The loading stage line under the spinner shows in every build
-- On iPhone and iPad a folder stays put when the Show in Folder target already sits in view
+- On iPhone and iPad a folder stays put when the Show in folder target already sits in view
 - A video that keeps failing stops retrying after two minutes and shows its error, and a file every lane reports as corrupt shows it at once instead of being retried through the server forever
 - With Favorites only on, a channel wall page that fails to load waits before it is asked for again instead of being requested back to back
 - Recordings filters search every recordings library on the server, not only the first
@@ -521,7 +624,7 @@ All notable changes to Tomo TV are documented here.
 
 - Live TV. A Live TV library opens a guide laid out by time and channel. Selecting a channel, or a programme on air, tunes it; a later programme, or a long press, opens a panel that watches it, records it or the whole series, or cancels the recording, and timers are marked on the guide cells. Recordings and the Schedule are screens of their own, behind glass buttons on Apple TV and bar buttons on iPhone and iPad; the Schedule and the recording controls appear only for accounts the server lets manage recordings. A channel's card carries the programme on air and a red LIVE mark. A channel plays through the on-device engine, cut live on keyframes into a sliding five-minute window. An HLS or DASH origin is read directly with the tuner's own headers and no stream opened on the server; a tuner stream comes through the server untouched. AES-128 channels play; a FairPlay, Widevine, PlayReady or SAMPLE-AES channel is refused at the open. CEA-608/708 captions, DVB subtitles and teletext pages ride the live stream. A channel that drops reopens once, then plays on the server's transcode, which also takes a channel the engine cannot open or keep up with. On Apple TV the remote's channel-skip gesture flips channels through AVKit's own interstitial, the channels either side and the one just left keep running in the engine so a flip lands on a session already cutting segments, and the info panel carries the channel ring as a Channels tab
 - Books. A Book library opens in a full-screen reader on every platform: PDF, CBZ, CBR, CBT and CB7 comics, EPUB, MOBI and Kindle AZW/AZW3. Pages are rendered on the device as they come into view. On Apple TV play/pause zooms a page and the arrows pan it once zoomed; Cmd-plus and Cmd-minus zoom on a Mac; pinch and double tap zoom on iPhone and iPad. Text books step through four text sizes, on Apple TV with play/pause. Where you got to is written in the server's own encoding, so Jellyfin's web client resumes at the same page
-- German, French and Spanish, following the device language, across every screen: tabs, library, filters, search, downloads, settings, connect, player, info panel, photos, SyncPlay, diagnostics and licences. Product nouns follow Jellyfin's own translations
+- German, French and Spanish, following the device language, across every screen: tabs, library, filters, search, downloads, settings, connect, player, info panel, photos, SyncPlay, diagnostics and licenses. Product nouns follow Jellyfin's own translations
 - Saved sign-ins as a strip of avatars under Scan Network and Add Server, one per account across servers, the connected one ringed green; a tap reconnects with the stored token, no picker. Server rows read name over address with a chevron into the sign-in step. An account with no picture gets a generated two-disc avatar, covered by its photo once loaded. A long press on a person signs in again with a password or forgets the sign-in. On Apple TV the saved people stand in a column beside the server list, a focused server row shows only its own sign-ins, Right from a row lands on the nearest person, and Left returns to the row that led in
 - Scan Network lists every Jellyfin server on a host rather than the first to answer, and sweeps the common second-instance ports, 8097, 8098, 18096 and TrueNAS SCALE's 30013, after the defaults. An HTTPS answer whose certificate the device does not trust gives way to the server's HTTP port
 - Embedded text subtitles are decoded on the device and served to the player as WebVTT, SubRip, mov_text, ASS and SSA alike, cut on the session grid and rebased with it. The server's /Subtitles/Stream.vtt ran ffmpeg over the whole file before it answered, and the player held readiness on the selected track, so a film with subtitles waited 5.7 to 11.8s to start; it starts with the picture. A sidecar file keeps the server's URL, since it costs no extraction. ASS and SSA keep bold, italic and underline, drawings are dropped rather than printed, and a script written with CRLF, which is what Aegisub writes, parses: Swift reads CRLF as one Character, so its style table came out empty
@@ -600,7 +703,7 @@ All notable changes to Tomo TV are documented here.
 
 - The smaller server-fed rung is proved before it is offered: the opening segment is fetched and rewrapped first, so a server that refuses the request or cannot keep up is found before playback starts and the rung is withheld with a stated reason. A rung that stops delivering mid-playback is retired, and Diagnostics reads what the engine decided
 - Diagnostics a device sent arrive as a row under About Tomo TV rather than a prompt. This device's own session is a row too, rows swipe to Email or Remove, and a session under five minutes old wears an unread dot
-- Bundled Packages is one card with the licence list inside it, and licence text reflows to the screen
+- Bundled Packages is one card with the license list inside it, and license text reflows to the screen
 
 ## [2.2.2]
 
@@ -657,7 +760,7 @@ All notable changes to Tomo TV are documented here.
 
 - Opening a photo from its info panel showed the folder's first photo instead of the one that was pressed
 - A photo opened from the New, Favorites or Search shelves went to the video player, which said it could not be played
-- Show in Folder landed on the folder with nothing selected, then scrolled to the item once you had already started browsing
+- Show in folder landed on the folder with nothing selected, then scrolled to the item once you had already started browsing
 - The mini player's previous and next did nothing at the ends of the queue instead of showing they could not move, and a press on the right of Pause landed on Next
 - The music player's poster could disappear in a landscape window
 
@@ -687,7 +790,7 @@ All notable changes to Tomo TV are documented here.
 - Songs were labelled with a season and episode tag (S01E01) instead of their track number (#68)
 - Music stopped when you left the player on Apple TV to browse. The queue keeps playing, and opening the track again brings the player back (#68)
 - The Apple TV player's Up Next panel called a queued song "Episode 5"
-- Show in Folder was offered on an item you were already viewing inside its own folder
+- Show in folder was offered on an item you were already viewing inside its own folder
 - Playlists longer than 500 items played only their first 500
 - A folder that failed to load said it was empty instead of saying the server did not answer
 - A long plot cut at its limit could leave a fragment of a tag or a broken character on screen
@@ -711,7 +814,7 @@ All notable changes to Tomo TV are documented here.
 - Continue Watching shows an item inside the folder it belongs to
 - Your subtitle choice carries between items: a language you pick, or switching subtitles off, is remembered and applied to whatever you play next. With nothing remembered, the file's own default track is used
 - Saved sign-ins: each server card remembers who signed in and offers Continue as that user, reconnecting with the saved session instead of asking for a password. Several accounts on one server each get their own entry, Switch Server is its own screen, and signing out keeps saved sign-ins so coming back is one tap
-- Long-press any card for an info panel: artwork, plot and detail rows for every item kind, with Resume and its progress, Favorite, mark watched, Show in Folder, and Clear Progress
+- Long-press any card for an info panel: artwork, plot and detail rows for every item kind, with Resume and its progress, Favorite, mark watched, Show in folder, and Clear Progress
 - Resume progress shows on every card, not just the Continue Watching row
 - Library tiles show item counts, and cards carry a badge for their media kind
 

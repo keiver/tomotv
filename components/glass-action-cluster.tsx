@@ -99,7 +99,11 @@ function ClusterAction({
 
   return (
     // pointerEvents only stops touches: VoiceOver still walks a collapsed slot and announces it.
-    <Animated.View style={[styles.slot, { left: offset }, animated]} pointerEvents={expanded ? "auto" : "none"} accessibilityElementsHidden={!expanded}>
+    <Animated.View
+      style={[styles.slot, { left: offset }, animated]}
+      pointerEvents={expanded ? "auto" : "none"}
+      accessibilityElementsHidden={!expanded}
+      importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}>
       <Pressable
         onPress={() => {
           if (!action.keepOpen) onExpandedChange(false);

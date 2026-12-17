@@ -1,0 +1,26 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "App Store release notes for one version",
+  "description": "One file per released version under applestore/whats-new/. Read by scripts/appstore/listing.mjs. Each platform's notes are an array of bullet lines joined with a newline on read.",
+  "type": "object",
+  "required": ["version", "notes"],
+  "additionalProperties": false,
+  "properties": {
+    "$schema": { "type": "string" },
+    "version": { "type": "string", "description": "The app version these notes belong to, matching the file name." },
+    "notes": {
+      "type": "object",
+      "description": "Keyed by App Store locale, for example en-US or ru. A locale with no notes for this version is omitted.",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "minProperties": 1,
+        "properties": {
+          "iOS": { "type": "array", "items": { "type": "string" } },
+          "macOS": { "type": "array", "items": { "type": "string" } },
+          "tvOS": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    }
+  }
+}

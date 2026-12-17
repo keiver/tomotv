@@ -9,6 +9,7 @@ import { SunkenTextInput } from "@/components/sunken-text-input";
 import { SearchResultsGrid, type SearchResultsGridHandle } from "@/components/search-results-grid";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useAuth } from "@/contexts/AuthContext";
 import { useLibrary } from "@/contexts/LibraryContext";
 import { useLoadingActions } from "@/contexts/LoadingContext";
@@ -26,7 +27,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { isNativeSearchAvailable, TvosSearchView } from "expo-tvos-search";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Alert, findNodeHandle, Platform, StyleSheet, Text, TextInput, TVEventControl, View } from "react-native";
+import { Alert, findNodeHandle, Platform, StyleSheet, Text, TVEventControl, View, type TextInputInstance } from "react-native";
 import { t } from "@/services/i18n";
 import { takeSearchFocusRequest } from "@/services/searchFocus";
 
@@ -49,7 +50,7 @@ interface SearchHeaderProps {
   initialQuery?: string;
   onChangeText: (text: string) => void;
   onSubmitEditing: () => void;
-  inputRef: React.RefCallback<TextInput> | React.RefObject<TextInput>;
+  inputRef: React.RefCallback<TextInputInstance> | React.RefObject<TextInputInstance>;
   nextFocusDown?: number;
   isSearching: boolean;
   /** What the loading bar is waiting on, named under the field; empty when idle. */
@@ -267,7 +268,7 @@ function NativeSearchResults({
               <View style={styles.footerLoading}>
                 <LoadingRow label={t("search.loadingMore")} />
               </View>
-            ) : null
+            ) : undefined
           }
         />
       </View>
@@ -351,7 +352,7 @@ function ReactNativeSearchScreen({ initialQuery }: { initialQuery?: string }) {
   const seededQuery = useRef(false);
   const [firstResultHandle, setFirstResultHandle] = useState<number | undefined>(undefined);
   const [isConnectingToDemo, setIsConnectingToDemo] = useState(false);
-  const searchInputRef = useRef<TextInput>(null);
+  const searchInputRef = useRef<TextInputInstance>(null);
   const gridRef = useRef<SearchResultsGridHandle>(null);
 
   const handleVideoPress = useOpenShelfItem();
@@ -407,7 +408,7 @@ function ReactNativeSearchScreen({ initialQuery }: { initialQuery?: string }) {
 
   const [searchInputHandle, setSearchInputHandle] = useState<number | undefined>(undefined);
 
-  const searchInputCallbackRef = useCallback((node: TextInput | null) => {
+  const searchInputCallbackRef = useCallback((node: TextInputInstance | null) => {
     setSearchInputHandle(getNativeHandle(node));
     // Assign to ref for imperative access
     searchInputRef.current = node;
@@ -599,12 +600,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     fontSize: 13,
     lineHeight: 18,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
   },
   searchTitle: {
     fontSize: 28,
     fontWeight: "700",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
     marginBottom: 18,
   },
   // Full width of the shared column. SunkenTextInput supplies the card, the inset shadow and the
@@ -640,19 +641,19 @@ const styles = StyleSheet.create({
     marginTop: 16,
     fontSize: Platform.isTV ? 24 : 20,
     fontWeight: "700",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
   },
   errorText: {
     marginTop: 8,
     fontSize: Platform.isTV ? 18 : 15,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
     lineHeight: 24,
   },
   emptyText: {
     marginTop: 16,
     fontSize: Platform.isTV ? 20 : 16,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   footerLoading: {

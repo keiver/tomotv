@@ -43,14 +43,20 @@ export function engineStarving(samples: ThroughputSample[]): boolean {
 
 /**
  * A live feed is under-delivering: the last three timed segments each arrived slower
- * than they play, each stalled on the read, with nothing buffered ahead. Generations
+ * than they play, each stalled on the read, losing at least one average segment. Generations
  * are NOT filtered: an origin this starved rolls one on every dropped connection.
  */
 export function liveStarving(samples: ThroughputSample[]): boolean {
   const latest = samples.at(-1);
   if (!latest || latest.cushion > 1 || latest.activating === true) return false;
   const timed = samples.filter((sample) => !sample.throttled && sample.activating !== true && sample.produceSeconds != null);
-  return timed.length >= 3 && timed.slice(-3).every((sample) => belowRealtime(sample) && readBound(sample));
+  const recent = timed.slice(-3);
+  if (recent.length < 3 || !recent.every((sample) => belowRealtime(sample) && readBound(sample))) return false;
+  // Polling the live edge counts as read time. A few late polls can be followed by a burst
+  // of segments, so require a full segment of lost ground before interrupting playback.
+  const media = recent.reduce((sum, sample) => sum + sample.segmentSeconds, 0);
+  const elapsed = recent.reduce((sum, sample) => sum + (sample.produceSeconds ?? 0), 0);
+  return elapsed - media >= media / recent.length;
 }
 
 /** FFmpeg's wording for an HTTP 404 on the input (av_strerror of AVERROR_HTTP_NOT_FOUND). */

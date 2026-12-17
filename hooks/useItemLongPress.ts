@@ -7,7 +7,7 @@ import { useCallback } from "react";
 /**
  * Long press on any playable card opens the info panel, which hosts the item
  * actions. inFolderId marks the folder being viewed so the panel can hide
- * "Show in Folder" for items already there.
+ * "Show in folder" for items already there.
  */
 export function useItemLongPress(inFolderId?: string, inLibraryId?: string) {
   const router = useRouter();

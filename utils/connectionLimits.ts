@@ -15,8 +15,8 @@ export function playlistRowSubtitle(limit: ConnectionLimit | undefined, tr: Tran
   return limit === 1 ? tr("liveTv.connectionLimitStream") : tr("liveTv.connectionLimitStreams").replace("{count}", String(limit));
 }
 
-/** The Channels row's second line: how many limits are set, else the hint. */
-export function connectionLimitsSubtitle(limits: Readonly<Record<string, ConnectionLimit>>, tr: Translate): string {
-  const count = Object.keys(limits).length;
+/** The Channels row's second line: how many of the server's playlists have a limit set, else the hint. */
+export function connectionLimitsSubtitle(limits: Readonly<Record<string, ConnectionLimit>>, playlists: readonly string[], tr: Translate): string {
+  const count = playlists.filter((url) => limits[url] !== undefined).length;
   return count > 0 ? tr("liveTv.connectionLimitsSet").replace("{count}", String(count)) : tr("liveTv.connectionLimitsHint");
 }

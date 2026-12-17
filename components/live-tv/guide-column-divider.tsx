@@ -3,7 +3,7 @@ import { GRIP_SIZE, GuideGrip } from "@/components/live-tv/guide-grip";
 import { t } from "@/services/i18n";
 import { columnDragWidth, type ColumnStop, columnStopAt, columnStopStep, settleColumnStop, wideColumnWidth } from "@/utils/guide";
 import React, { useCallback, useMemo, useRef } from "react";
-import { type LayoutChangeEvent, StyleSheet, View, useWindowDimensions } from "react-native";
+import { type LayoutChangeEvent, StyleSheet, View, type ViewInstance, useWindowDimensions } from "react-native";
 import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-gesture-handler";
 import Animated, { runOnJS, runOnUI, type SharedValue, useAnimatedStyle, useSharedValue, withSpring } from "react-native-reanimated";
 
@@ -148,7 +148,7 @@ export function GuideColumnDivider({ columnW, topInset, bottomInset, gesture, gr
   const seatStyle = useAnimatedStyle(() => ({ left: columnW.get() - GRIP_WIDTH / 2 }));
   const gripStyle = useAnimatedStyle(() => ({ transform: [{ translateY: gripY.get() }] }));
   const { height: windowH } = useWindowDimensions();
-  const bandRef = useRef<View>(null);
+  const bandRef = useRef<ViewInstance>(null);
   const placed = useRef(false);
   const handleBandLayout = useCallback(
     (event: LayoutChangeEvent) => {

@@ -375,6 +375,39 @@ final class FrameGrabberTests: XCTestCase {
         XCTAssertEqual(color.b, 0x20, accuracy: 6)
     }
 
+    /// The same flat 0xC03020 carried as 10-bit BT.2020 HEVC in `transfer`, SDR white at 203 nits.
+    private func wideColorClip(_ transfer: String) throws -> URL {
+        try fixture("chapters-hd-\(transfer).mp4", [
+            "-f", "lavfi", "-i", "color=c=0xC03020:size=1280x720:rate=25:duration=1",
+            "-vf", "zscale=transferin=bt709:primariesin=bt709:matrixin=bt709:transfer=\(transfer):primaries=bt2020:matrix=bt2020nc:npl=203,format=yuv420p10le",
+            "-c:v", "libx265", "-x265-params", "log-level=error:colorprim=bt2020:transfer=\(transfer):colormatrix=bt2020nc",
+            "-g", "25", "-an",
+        ])
+    }
+
+    private func wideColorClipColor(_ transfer: String) throws -> (r: Double, g: Double, b: Double) {
+        let dir = try scratchDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let grabber = FrameGrabber(inputUrl: try wideColorClip(transfer).absoluteString, directory: dir)
+        defer { grabber.stop() }
+        return try XCTUnwrap(meanColor(try XCTUnwrap(grabber.frame(atMilliseconds: 500))))
+    }
+
+    func testAPqFrameIsToneMappedBackToItsSdrColour() throws {
+        // Through the matrix alone the PQ values read back as (121, 82, 59), a grey brown.
+        let color = try wideColorClipColor("smpte2084")
+        XCTAssertEqual(color.r, 0xC0, accuracy: 16)
+        XCTAssertEqual(color.g, 0x30, accuracy: 16)
+        XCTAssertEqual(color.b, 0x20, accuracy: 16)
+    }
+
+    func testAnHlgFrameKeepsItsSaturation() throws {
+        // Through the matrix alone the HLG values read back as (147, 75, 43): red under twice the green.
+        let color = try wideColorClipColor("arib-std-b67")
+        XCTAssertGreaterThan(color.r / color.g, 2.8)
+        XCTAssertLessThan(color.b, color.g)
+    }
+
     /// A 320x180 test pattern inside a 320x240 frame: 30 bar rows above and below.
     private func letterboxed(_ name: String, bar: String = "black", extra: String = "") throws -> URL {
         try fixture(name, [

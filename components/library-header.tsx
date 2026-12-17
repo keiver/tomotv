@@ -5,7 +5,7 @@ import { FolderStackEntry } from "@/types/jellyfin";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { Ionicons } from "@expo/vector-icons";
 import React, { useCallback } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, Text, View, type ViewInstance } from "react-native";
 import { t } from "@/services/i18n";
 
 interface LibraryHeaderProps {
@@ -22,9 +22,11 @@ interface LibraryHeaderProps {
   /** Give the Filters button TV preferred focus (empty grids: it is the screen's focus anchor). */
   filtersButtonHasPreferredFocus?: boolean;
   /** Reports the Filters button's native node so the grid can target it with nextFocusUp. */
-  onFiltersButtonRef?: (node: View | null) => void;
+  onFiltersButtonRef?: (node: ViewInstance | null) => void;
   /** TV: the Filters button gained/lost focus (grid focus bookkeeping, see library-grid's recovery). */
   onFiltersFocusChange?: (focused: boolean) => void;
+  /** TV: the native node Down from the Filters button, `action` and `secondaryAction` goes to, for a grid with no card beneath them. */
+  filtersNextFocusDown?: number;
   /** The trailing capsule where Filters would sit, for a grid with a different action (the channel wall's Settings). */
   action?: HeaderAction;
   /** A capsule to the left of `action` (the wall's groups filter button). */
@@ -59,12 +61,13 @@ function LibraryHeaderComponent({
   filtersButtonHasPreferredFocus = false,
   onFiltersButtonRef,
   onFiltersFocusChange,
+  filtersNextFocusDown,
   action,
   secondaryAction,
   trailing,
 }: LibraryHeaderProps) {
   const filtersButtonRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       onFiltersButtonRef?.(node);
     },
     [onFiltersButtonRef],
@@ -97,7 +100,13 @@ function LibraryHeaderComponent({
       </View>
       {trailing ?? null}
       {secondaryAction ? (
-        <GlassButton title={secondaryAction.title} accessibilityLabel={secondaryAction.accessibilityLabel} onPress={secondaryAction.onPress} icon={actionIcon(secondaryAction.icon, accent)} />
+        <GlassButton
+          title={secondaryAction.title}
+          accessibilityLabel={secondaryAction.accessibilityLabel}
+          onPress={secondaryAction.onPress}
+          nextFocusDown={filtersNextFocusDown}
+          icon={actionIcon(secondaryAction.icon, accent)}
+        />
       ) : null}
       {onOpenFilters ? (
         <GlassButton
@@ -107,6 +116,7 @@ function LibraryHeaderComponent({
           onPress={onOpenFilters}
           onFocus={handleFiltersFocus}
           onBlur={handleFiltersBlur}
+          nextFocusDown={filtersNextFocusDown}
           icon={<Ionicons name="funnel-outline" size={24} color={accent} />}
         />
       ) : action ? (
@@ -117,6 +127,7 @@ function LibraryHeaderComponent({
           onPress={action.onPress}
           onFocus={handleFiltersFocus}
           onBlur={handleFiltersBlur}
+          nextFocusDown={filtersNextFocusDown}
           accessibilityLabel={action.accessibilityLabel}
           icon={actionIcon(action.icon, accent)}
         />

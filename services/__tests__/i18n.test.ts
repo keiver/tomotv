@@ -4,14 +4,14 @@
  * is a screen that reads half translated.
  */
 import { __setLocaleForTests, locale, t } from "@/services/i18n";
-import { catalogues, de, en, es, fr, type StringKey } from "@/services/i18n/strings";
+import { catalogues, de, en, es, fr, ru, type StringKey } from "@/services/i18n/strings";
 
 describe("the string catalogues", () => {
   afterEach(() => __setLocaleForTests("en"));
 
   it("carries every English key in every language the store lists", () => {
     const keys = Object.keys(en) as StringKey[];
-    for (const [tag, catalogue] of Object.entries({ de, fr, es })) {
+    for (const [tag, catalogue] of Object.entries({ de, fr, es, ru })) {
       const missing = keys.filter((key) => !catalogue[key]);
       expect({ tag, missing }).toEqual({ tag, missing: [] });
     }
@@ -24,6 +24,13 @@ describe("the string catalogues", () => {
     }
   });
 
+  /** French addresses the viewer as "tu", in the app as on the store. */
+  it("never addresses a French viewer as vous", () => {
+    const notVerbs = new Set(["assez", "chez"]);
+    const formal = Object.entries(fr).filter(([, value]) => (String(value).match(/[\p{L}]+/gu) ?? []).some((word) => /^(vous|votre|vos|.+ez)$/i.test(word) && !notVerbs.has(word.toLowerCase())));
+    expect(formal).toEqual([]);
+  });
+
   it("reads from the active language", () => {
     __setLocaleForTests("de");
     expect(t("filters.title")).toBe("Sortieren und Filtern");
@@ -31,6 +38,8 @@ describe("the string catalogues", () => {
     expect(t("filters.title")).toBe("Trier et filtrer");
     __setLocaleForTests("es");
     expect(t("filters.title")).toBe("Ordenar y filtrar");
+    __setLocaleForTests("ru");
+    expect(t("filters.title")).toBe("Сортировка и фильтры");
   });
 
   /** A half-filled catalogue shows English, never a key name at a viewer. */

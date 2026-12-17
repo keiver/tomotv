@@ -35,6 +35,8 @@ jest.mock("@/services/i18n", () => ({ t: (key: string) => key }));
 jest.mock("@/services/playbackProbe", () => ({ probeEmit: jest.fn() }));
 jest.mock("@/services/itemArtwork", () => ({ posterUri: () => undefined, wantsPosterFrame: () => false }));
 jest.mock("@/services/liveRing", () => ({ recenterLiveRing: jest.fn(), releaseLiveRing: jest.fn() }));
+// PlaybackInfo confirms a non-HTTP tuner for these recordings.
+jest.mock("@/services/jellyfin/providerOrigins", () => ({ ...jest.requireActual("@/services/jellyfin/providerOrigins"), recordingProvider: jest.fn(async () => null) }));
 jest.mock("@/services/localRemux", () => ({ requestPosterFrame: jest.fn(), cancelPosterFrame: jest.fn() }));
 jest.mock("@/services/syncPlayManager", () => ({ isJoined: () => false, requestNextItem: jest.fn() }));
 jest.mock("@/services/libraryManager", () => ({ libraryManager: { getState: () => ({ videos: [] }) } }));
@@ -150,7 +152,7 @@ describe("transport bar record after a failed re-read", () => {
     await press();
     expect(cancelTimer).not.toHaveBeenCalled();
     await press();
-    expect(cancelTimer).toHaveBeenCalledWith("t1");
+    expect(cancelTimer).toHaveBeenCalledWith("t1", undefined, true);
   });
 
   it("follows a timer stopped or made again elsewhere, so Stop always cancels the timer recording now", async () => {
@@ -167,7 +169,7 @@ describe("transport bar record after a failed re-read", () => {
     expect(recordButton()).toMatchObject({ title: "liveTv.stopRecording" });
     jest.mocked(fetchTimers).mockResolvedValue([]);
     await press();
-    expect(cancelTimer).toHaveBeenCalledWith("t2");
+    expect(cancelTimer).toHaveBeenCalledWith("t2", undefined, true);
   });
 });
 

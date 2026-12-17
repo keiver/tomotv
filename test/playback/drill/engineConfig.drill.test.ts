@@ -12,6 +12,7 @@ import type { JellyfinVideoItem } from "@/types/jellyfin";
 const mockCaptured: { config?: unknown } = {};
 
 jest.mock("react-native", () => ({
+  NativeComponentRegistry: { get: (name: string) => name },
   Platform: { OS: "ios" },
   Settings: { get: jest.fn(), set: jest.fn() },
   NativeModules: {

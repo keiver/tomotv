@@ -63,7 +63,7 @@ jest.mock("@/components/live-tv/recording-schedule", () => ({ RecordingSchedule:
 import RecordingsScreen from "@/app/recordings";
 import { RecordingSchedule } from "@/components/live-tv/recording-schedule";
 import { t } from "@/services/i18n";
-import { fetchRecordingFolderIds, fetchRecordings } from "@/services/jellyfinApi";
+import { fetchRecordingFolderIds, fetchRecordings, subscribeRecordingsChange } from "@/services/jellyfinApi";
 
 async function mount(folderIds: string[] = []) {
   (fetchRecordingFolderIds as jest.Mock).mockReturnValueOnce(Promise.resolve(folderIds));
@@ -139,4 +139,28 @@ test("Stop All rides the bar while something records, and leaves it once nothing
   const idle = await mount();
   expect(barLabels()).not.toContain(t("liveTv.stopAllRecordings"));
   idle.unmount();
+});
+
+test("skips confirmed zero-byte recordings and keeps short recordings and unknown sizes", async () => {
+  const short = { Id: "short", MediaSources: [{ Size: 1835008 }] };
+  const unknown = { Id: "unknown", MediaSources: [{}] };
+  const alternate = { Id: "alternate", MediaSources: [{ Size: 0 }, { Size: 1024 }] };
+  (fetchRecordings as jest.Mock).mockResolvedValueOnce({ items: [{ Id: "empty", MediaSources: [{ Size: 0 }] }, short, unknown, alternate] });
+  const tree = await mount();
+  expect(lastGrid()?.items).toEqual([short, unknown, alternate]);
+  tree.unmount();
+});
+
+test("shows the finalized file on the open screen when the first stop refresh returned zero bytes", async () => {
+  const recording = { Id: "123tv", Name: "123TV", MediaSources: [{ Size: 24834988 }] };
+  (fetchRecordingFolderIds as jest.Mock).mockResolvedValue([]);
+  const tree = await mount();
+  const changed = jest.mocked(subscribeRecordingsChange).mock.calls.at(-1)![0];
+  (fetchRecordings as jest.Mock).mockResolvedValueOnce({ items: [{ ...recording, MediaSources: [{ Size: 0 }] }] });
+  await act(async () => changed());
+  expect(texts(tree)).toContain(t("liveTv.noRecordings"));
+  (fetchRecordings as jest.Mock).mockResolvedValueOnce({ items: [recording] });
+  await act(async () => changed());
+  expect(lastGrid()?.items).toEqual([recording]);
+  tree.unmount();
 });

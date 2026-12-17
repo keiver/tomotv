@@ -14,10 +14,12 @@ const mockSetLiveTiles = jest.fn();
 const mockViewable = jest.fn();
 const mockActive = jest.fn();
 const mockFailed = jest.fn();
+const mockPlaying = jest.fn();
 const mockInfoPanel = jest.fn();
 const mockWindow = jest.fn();
 const mockUnavailable = new Set<string>();
-const mockFailedTiles = new Set<string>();
+const mockOffTiles = new Set<string>();
+const mockOpeningTiles = new Set<string>();
 const mockLiveUrls = new Map<string, string>();
 let mockTvHandler: ((event: { eventType: string }) => void) | null = null;
 
@@ -73,10 +75,12 @@ jest.mock("@/services/liveTiles", () => ({
   setLiveTiles: (ids: string[], options?: { chosen?: readonly string[] }) => mockSetLiveTiles(ids, options),
   liveTileUrl: (id: string) => mockLiveUrls.get(id) ?? null,
   liveTileUnavailable: (id: string) => mockUnavailable.has(id),
-  liveTileFailed: (id: string) => mockFailedTiles.has(id),
+  liveTileOff: (id: string) => mockOffTiles.has(id),
+  liveTileOpening: (id: string) => mockOpeningTiles.has(id),
   liveTilesVersion: () => 0,
   subscribeLiveTiles: () => () => {},
   noteLiveTileFailed: (id: string) => mockFailed(id),
+  noteLiveTilePlaying: (id: string, url: string) => mockPlaying(id, url),
 }));
 jest.mock("@keiver/tomo-live", () => jest.requireActual("@keiver/tomo-live/src/multiviewLayout"));
 const mockMounts: string[] = [];
@@ -129,6 +133,8 @@ const tiles = () => tree.root.findAllByType(MultiviewTile).map((node) => node.pr
 const spots = () => tiles().filter((tile) => tile.onLongPress);
 const strip = () => tiles().filter((tile) => !tile.onLongPress);
 const lastLive = () => mockSetLiveTiles.mock.calls.at(-1);
+/** The tile the screen last gave the app's player to draw over its picture. */
+const overlayTile = () => mockPlayer.setOverlay.mock.calls.at(-1)?.[0] as React.ReactElement<TileProps>;
 const store = (multiview: Partial<MultiviewArrangement>, multiviewQueue: MultiviewQueued[] = []) => {
   mockPrefs = { ...mockPrefs, multiview: { ...mockPrefs.multiview, ...multiview }, multiviewQueue };
 };
@@ -146,7 +152,8 @@ beforeEach(() => {
   mockParams = {};
   mockFocused = true;
   mockUnavailable.clear();
-  mockFailedTiles.clear();
+  mockOffTiles.clear();
+  mockOpeningTiles.clear();
   mockLiveUrls.clear();
   mockWindow.mockResolvedValue([]);
   mockPlayer.failed = false;
@@ -250,14 +257,34 @@ describe("Multiview", () => {
     expect(spots().length).toBeGreaterThan(0);
   });
 
-  it("draws the spot's label, ring, and mute and record buttons over the app's player", () => {
+  it("draws the spot's ring, and mute and record buttons over the app's player, and tells it whether that player is playing", () => {
     mockParams = { channelId: "c10" };
     mount();
-    const overlay = mockPlayer.setOverlay.mock.calls.at(-1)?.[0] as React.ReactElement<TileProps>;
-    expect(overlay.props).toMatchObject({ main: true, channel: expect.objectContaining({ Id: "c10" }) });
+    const overlay = overlayTile();
+    expect(overlay.props).toMatchObject({ main: true, channel: expect.objectContaining({ Id: "c10" }), inPlayer: { playing: false }, failed: false });
     expect(overlay.props.overlay?.actions).toBeTruthy();
     act(() => overlay.props.onSelect("c10"));
     expect(mockPlayer.open).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells the layout's spots, and no strip card, to show the logo until their live session plays", () => {
+    mockParams = { channelId: "c10" };
+    mount();
+    expect(spots().every((tile) => tile.spot)).toBe(true);
+    expect(strip().some((tile) => tile.spot)).toBe(false);
+  });
+
+  it("gives focus to the channel that was just given the sound, from a spot or from the strip", () => {
+    mockParams = { channelId: "c10" };
+    mount();
+    const token = (id: string) => spots().find((tile) => tile.channel.Id === id)?.focusToken;
+    expect(spots().every((tile) => tile.focusToken === 0)).toBe(true);
+    act(() => spots()[2].onSelect("c11"));
+    expect(token("c11")).toBe(1);
+    expect(token("c10")).toBe(0);
+    act(() => strip()[0].onSelect("c0"));
+    expect(token("c0")).toBe(2);
+    expect(token("c9")).toBe(0);
   });
 
   it("on Apple TV opens the spot with the sound in the player route as a live channel, leaving the layout and its sessions as they are", () => {
@@ -266,7 +293,7 @@ describe("Multiview", () => {
     mount();
     const sessions = mockSetLiveTiles.mock.calls.length;
     act(() => spots()[0].onSelect("c10"));
-    expect(mockLoader).toHaveBeenCalledTimes(1);
+    expect(mockLoader).not.toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/player", params: { videoId: "c10", videoName: "Channel 10", live: "1" } });
     expect(mockPlayer.open).not.toHaveBeenCalled();
     expect(spots()).toHaveLength(4);
@@ -280,6 +307,24 @@ describe("Multiview", () => {
     mount();
     const empty = tree.root.findAllByType(MultiviewEmptySpot);
     expect(empty).toHaveLength(1);
+    act(() => empty[0].props.onPress());
+    expect(mockPush).toHaveBeenCalledWith({ pathname: "/multiview-pick", params: { spot: "2" } });
+  });
+
+  it("shows a spot whose stored channel is in neither the list nor the programme read as a plus, once both have come back", async () => {
+    store({ layout: "bigTwo", spots: ["c5", "c6", "gone"], chosen: ["c5"] });
+    mount();
+    expect(tree.root.findAllByType(MultiviewEmptySpot)).toHaveLength(0);
+    // A spot whose channel is not known yet shows a spinner, never nothing.
+    const waiting = () => tree.root.findAll((node) => node.type === View && node.props.testID === "multiview-spot-loading");
+    expect(waiting()).toHaveLength(1);
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    const empty = tree.root.findAllByType(MultiviewEmptySpot);
+    expect(empty).toHaveLength(1);
+    expect(waiting()).toHaveLength(0);
     act(() => empty[0].props.onPress());
     expect(mockPush).toHaveBeenCalledWith({ pathname: "/multiview-pick", params: { spot: "2" } });
   });
@@ -383,21 +428,44 @@ describe("Multiview", () => {
     expect(mockPrefs.multiviewQueue).toEqual([]);
   });
 
-  it("reports the spots not playing live, never the sound spot, and the strip channels in view to the sampler", () => {
+  it("routes playback events from live spots only", () => {
+    mockParams = { channelId: "c10" };
+    const url = "http://127.0.0.1/t/master.m3u8";
+    mockLiveUrls.set("c11", url);
+    mount();
+    const tile = spots().find((spot) => spot.liveUrl === url)!;
+    tile.onPlaying!("c11", url);
+    expect(mockPlaying).toHaveBeenCalledWith("c11", url);
+    expect(strip().every((card) => !card.onPlaying)).toBe(true);
+  });
+
+  it("takes priority immediately even with automatic picture updates disabled", () => {
+    mockPrefs.autoUpdate = false;
+    mount();
+    expect(mockActive).toHaveBeenCalledWith("multiview", true);
+    expect(mockViewable).toHaveBeenLastCalledWith("multiview", []);
+  });
+
+  it("requests cached previews only for visible strip cards while live spots open", () => {
     mockParams = { channelId: "c10" };
     mockLiveUrls.set("c11", "http://127.0.0.1/t/master.m3u8");
     mount();
     expect(mockActive).toHaveBeenCalledWith("multiview", true);
-    expect(mockViewable.mock.calls.at(-1)?.[1].slice(0, 6)).toEqual(["c9", "c12", "c0", "c1", "c2", "c3"]);
+    expect(mockViewable.mock.calls.at(-1)?.[1].slice(0, 4)).toEqual(["c0", "c1", "c2", "c3"]);
     expect(spots()[2].liveUrl).toBe("http://127.0.0.1/t/master.m3u8");
   });
 
-  it("marks only the spot with the sound as failed when its channel could not be opened", () => {
+  it("marks as failed the sound spot whose player failed and any spot whose channel is not live nor on its way, and as opening a spot on its way", () => {
     mockParams = { channelId: "c10" };
     mockPlayer.failed = true;
-    mockFailedTiles.add("c9");
     mount();
-    expect(spots().map((tile) => tile.failed)).toEqual([true, false, false, false]);
+    const ids = spots().map((tile) => tile.channel.Id);
+    mockOffTiles.add(ids[1]);
+    mockOpeningTiles.add(ids[2]);
+    mockOpeningTiles.add(ids[0]);
+    mount();
+    expect(spots().map((tile) => tile.failed)).toEqual([true, true, false, false]);
+    expect(spots().map((tile) => tile.opening)).toEqual([false, false, true, false]);
   });
 
   it("hands a failed player to the tile sessions", () => {

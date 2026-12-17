@@ -2,7 +2,7 @@ import { useEffect, useRef, useCallback } from "react";
 import { AppState, AppStateStatus } from "react-native";
 import type { VideoRef } from "react-native-video";
 import { JELLYFIN_TIME, markItemPlayed, PlaybackReportBody, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
-import { recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
+import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { logger } from "@/utils/logger";
 
 const POLL_INTERVAL_MS = 8_000;
@@ -181,7 +181,8 @@ export function usePlaybackReporter({
       PositionTicks: session.live ? 0 : Math.round(positionSeconds * JELLYFIN_TIME.TICKS_PER_SECOND),
       IsPaused: isPaused,
       PlayMethod: currentModeRef.current === "transcode" ? "Transcode" : "DirectStream",
-      AudioStreamIndex: audioStreamIndexRef.current ?? undefined,
+      // A live channel's audio tracks come off its stream; the server's stream indexes do not name them.
+      AudioStreamIndex: session.live ? undefined : (audioStreamIndexRef.current ?? undefined),
       CanSeek: !session.live,
       // No LiveStreamId: a Stopped carrying it closes the open too, and the player's own close would then end another viewer's share.
     }),
@@ -210,6 +211,7 @@ export function usePlaybackReporter({
       // A downloaded item can be playing with no server at all; hold the position for the
       // next foreground. An item the server answered 404 for is gone, so nothing is held.
       if (result === "unreachable") recordOfflinePosition(session.itemId, ticks, session.playedAtStart);
+      else clearOfflinePosition(session.itemId);
       return result !== "unreachable";
     },
     [durationRef],
@@ -242,6 +244,7 @@ export function usePlaybackReporter({
         const duration = durationRef.current;
         if (!session.live && duration > 0 && finalPosition / duration >= COMPLETION_THRESHOLD) {
           markItemPlayed(session.itemId, true);
+          await recordFinished(session.itemId);
         }
       });
     },
@@ -395,6 +398,7 @@ export function usePlaybackReporter({
     const finalPosition = durationRef.current > 0 ? durationRef.current : lastSampledPositionRef.current;
     enqueueWrite(async () => {
       await reportPlaybackStopped(buildBody(session, finalPosition, false));
+      if (!session.live) await recordFinished(session.itemId);
     });
     // Natural end is unambiguous completion — repaint the library checkmark immediately.
     // A live stream that ends was cut off, not watched through.

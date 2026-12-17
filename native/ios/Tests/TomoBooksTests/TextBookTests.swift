@@ -79,6 +79,52 @@ final class TextBookTests: XCTestCase {
         XCTAssertFalse(html.lowercased().contains("<mbp:pagebreak"))
     }
 
+    func testRepeatedFontAndViewportChangesKeepTheOriginalTextPosition() throws {
+        let book = TextBook(source: try EpubBook(url: BookFixtures.url("fixture-novel.epub"), directory: BookFixtures.scratch(self)), directory: BookFixtures.scratch(self), pageSize: phone, fontSize: 19)
+        book.paginateAll()
+        let originalPage = book.pages.firstIndex { $0.chapter == 1 }! + 3
+        let anchor = book.anchor(forPage: originalPage)
+        let original = book.position(forAnchor: anchor)
+        let originalCount = book.pageCount
+        let layouts: [(CGSize, CGFloat)] = [(phone, 26), (phone, 16), (tv, 42), (phone, 22), (phone, 19)]
+        var counts = Set<Int>()
+        for (size, font) in layouts {
+            let landed = book.relayout(pageSize: size, fontSize: font, anchor: anchor)
+            counts.insert(book.pageCount)
+            let page = book.pages[landed]
+            XCTAssertEqual(page.chapter, anchor.chapter)
+            XCTAssertLessThanOrEqual(page.range.location, anchor.offset)
+            XCTAssertGreaterThan(page.range.location + page.range.length, anchor.offset)
+            let position = book.position(forAnchor: anchor)
+            XCTAssertEqual(position.chapter, original.chapter)
+            XCTAssertEqual(position.offset, original.offset)
+            XCTAssertEqual(position.progress, original.progress, accuracy: 0.000001)
+        }
+        XCTAssertGreaterThan(counts.count, 1, "the layouts must actually repaginate")
+        XCTAssertEqual(book.pageCount, originalCount)
+        XCTAssertEqual(book.page(forChapter: anchor.chapter, offset: anchor.offset), originalPage)
+    }
+
+    func testReadingPositionsUseCharacterProgressAcrossChapterBoundaries() throws {
+        let book = TextBook(source: try EpubBook(url: BookFixtures.url("fixture-novel.epub"), directory: BookFixtures.scratch(self)), directory: BookFixtures.scratch(self), pageSize: phone, fontSize: 19)
+        book.paginateAll()
+        let positions = book.readingPositions
+        XCTAssertEqual(positions.count, book.pageCount)
+        XCTAssertEqual(positions.first?.progress, 0)
+        for (index, position) in positions.enumerated() {
+            let anchor = book.anchor(forPage: index)
+            XCTAssertEqual(position.chapter, anchor.chapter)
+            XCTAssertEqual(position.offset, anchor.offset)
+            XCTAssertEqual(position.progress, book.position(forAnchor: anchor).progress, accuracy: 0.000001)
+            XCTAssertLessThan(position.progress, 1)
+            if index > 0 { XCTAssertGreaterThan(position.progress, positions[index - 1].progress) }
+        }
+        // Layout changes move page starts, but chapter boundaries have the same percentage.
+        let chapterStart = positions.first { $0.chapter == 2 }!
+        _ = book.relayout(pageSize: tv, fontSize: 42, anchor: (2, 0))
+        XCTAssertEqual(book.readingPositions.first { $0.chapter == 2 }!.progress, chapterStart.progress, accuracy: 0.000001)
+    }
+
     func testKF8SectionsAndText() throws {
         let azw3 = try MobiBook(url: BookFixtures.url("frankenstein.azw3"), directory: BookFixtures.scratch(self))
         XCTAssertEqual(azw3.chapterCount, 34, "foliate-js reads the same file as 34 sections")

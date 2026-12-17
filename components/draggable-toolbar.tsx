@@ -20,7 +20,7 @@ const VISIBLE_PORTION = 21;
  * Height of the tucked notch, taller than the open pill: 25 points of width needs the length
  * to read as a handle rather than a chip, and it carries the target Apple asks for on one axis.
  */
-const NOTCH_HEIGHT = 82;
+export const NOTCH_HEIGHT = 82;
 /** Rounding of the tucked notch. Half its height would round it back into the pill it is not. */
 const NOTCH_RADIUS = 18;
 /** Closest the open bar rests to a band edge. */
@@ -30,7 +30,7 @@ const SIDE_MARGIN = 16;
  * The floor is what the content needs: 24 of padding, three 44pt targets, 40 of artwork and
  * a title column wide enough to read. It still fits a 320pt window inside SIDE_MARGIN.
  */
-const MAX_WIDTH = 288;
+const MAX_WIDTH = 325;
 /** Fraction of the bar's width that must hang off the screen at release before it tucks. */
 const TUCK_FRACTION = 0.25;
 /** Travel before the pan takes the touch away from the buttons inside. */

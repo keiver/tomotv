@@ -118,7 +118,7 @@ export default function BundledLicensesScreen() {
                         <ReadableBlock textStyle={styles.packages}>{declaredOnly}</ReadableBlock>
                       </View>
                     </>
-                  ) : null
+                  ) : undefined
                 }
               />
             </View>

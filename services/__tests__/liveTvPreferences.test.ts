@@ -64,7 +64,7 @@ describe("live TV preferences", () => {
       hideOffline: false,
       columnStop: "default",
       connectionLimits: {},
-      multiview: { layout: "bigThree", spots: [], chosen: [] },
+      multiview: { layout: "grid4", spots: [], chosen: [] },
       multiviewQueue: [],
     });
     // Multiview keeps a known layout, as many spots as it has, and picks only for channels in a spot.
@@ -73,9 +73,9 @@ describe("live TV preferences", () => {
       spots: ["a", null, "c"],
       chosen: ["a"],
     });
-    expect(parseLiveTvPreferences({ multiview: { layout: "grid9", spots: "a" } }).multiview).toEqual({ layout: "bigThree", spots: [], chosen: [] });
+    expect(parseLiveTvPreferences({ multiview: { layout: "grid9", spots: "a" } }).multiview).toEqual({ layout: "grid4", spots: [], chosen: [] });
     // A layout from an earlier build reads as the default, its spots kept up to the default's count.
-    expect(parseLiveTvPreferences({ multiview: { layout: "two", spots: ["a", "b"], chosen: ["a"], strip: false } }).multiview).toEqual({ layout: "bigThree", spots: ["a", "b"], chosen: ["a"] });
+    expect(parseLiveTvPreferences({ multiview: { layout: "two", spots: ["a", "b"], chosen: ["a"], strip: false } }).multiview).toEqual({ layout: "grid4", spots: ["a", "b"], chosen: ["a"] });
     // A queued programme survives whole and not yet over.
     const ahead = { channelId: "c", name: "Match", startMs: Date.now() + 60_000, endMs: Date.now() + 3_600_000 };
     expect(parseLiveTvPreferences({ multiviewQueue: [ahead, { ...ahead, endMs: Date.now() - 1 }, { ...ahead, name: 7 }, null] }).multiviewQueue).toEqual([ahead]);

@@ -197,6 +197,28 @@ describe("jellyfinApi", () => {
       expect(needsTranscoding(videoItem)).toBe(true);
     });
 
+    it("sends HEVC tagged hev1 in MP4 off direct play", () => {
+      const videoItem = {
+        Id: "123",
+        Name: "Test Video",
+        MediaSources: [{ Container: "mov,mp4,m4a,3gp,3g2,mj2" }],
+        MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hev1", Index: 0 }],
+      } as unknown as JellyfinVideoItem;
+
+      expect(needsTranscoding(videoItem)).toBe(true);
+    });
+
+    it("keeps hvc1 MP4 on direct play", () => {
+      const videoItem = {
+        Id: "123",
+        Name: "Test Video",
+        MediaSources: [{ Container: "mov,mp4,m4a,3gp,3g2,mj2" }],
+        MediaStreams: [{ Type: "Video", Codec: "hevc", CodecTag: "hvc1", Index: 0 }],
+      } as unknown as JellyfinVideoItem;
+
+      expect(needsTranscoding(videoItem)).toBe(false);
+    });
+
     it("should return false when no video stream exists", () => {
       const videoItem: JellyfinVideoItem = {
         Id: "123",
@@ -2992,7 +3014,7 @@ describe("jellyfinApi", () => {
     it("sends Years comma-delimited in the flattened filter query", async () => {
       mockEmpty();
 
-      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, years: [1994, 1995] } });
+      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, flat: true, years: [1994, 1995] } });
 
       const url = requestUrl();
       expect(url.searchParams.get("Recursive")).toBe("true");
@@ -3014,7 +3036,7 @@ describe("jellyfinApi", () => {
     it("a content filter flattens recursively, and shuffle still drives SortBy", async () => {
       mockEmpty();
 
-      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, favorite: true, shuffle: true } });
+      await fetchFolderContents("lib", { filters: { ...EMPTY_FILTERS, flat: true, favorite: true, shuffle: true } });
 
       const url = requestUrl();
       expect(url.searchParams.get("Recursive")).toBe("true");

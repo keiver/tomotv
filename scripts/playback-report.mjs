@@ -29,7 +29,6 @@ const GENERATOR = path.join(ROOT, "scripts", "make-test-media.mjs");
 const OUT = path.join(ROOT, "docs", "playback-coverage.md");
 const FIXTURES_OUT = path.join(ROOT, "docs", "playback-fixtures.md");
 const FIXTURES_HTML = path.join(ROOT, "docs", "playback-fixtures.html");
-const LIVE_PLAYLIST = path.join(ROOT, "test", "playback", "live", "real.m3u");
 const ROOTS = [path.join(os.homedir(), "Movies", "development-videos"), path.join(os.homedir(), "Music", "Development Audio"), path.join(os.homedir(), "Music", "Development Surround")];
 
 const args = process.argv.slice(2);
@@ -110,9 +109,6 @@ function collect(manifest) {
 /** Everything ffprobe reports about each fixture, so a reader without the files can see what was played. */
 function buildFixtures(manifest, rows) {
   const version = execFileSync("ffprobe", ["-version"], { encoding: "utf8" }).split("\n")[0];
-  const m3u = fs.readFileSync(LIVE_PLAYLIST, "utf8").split("\n");
-  const origins = new Map();
-  m3u.forEach((line, i) => line.startsWith("#EXTINF") && origins.set(line.slice(line.lastIndexOf(",") + 1).trim(), m3u[i + 1]?.trim()));
   const lede = `Every file the playback suite plays, as ${version.replace(/ Copyright.*/, "")} reads it, generated ${new Date().toISOString().slice(0, 10)}. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described.`;
   const fixtures = rows.map((r) => {
     const it = r.item;
@@ -120,7 +116,7 @@ function buildFixtures(manifest, rows) {
     if (it.live)
       return {
         ...f,
-        live: { url: origins.get(it.title) },
+        live: true,
         expectLine: `Expected lane: ${LANE[it.mode]}, validate ${it.validate}${it.expect ? `, harness expects ${JSON.stringify(it.expect)}` : ""}.`,
       };
     if (!r.file) return f;
@@ -148,7 +144,7 @@ function buildFixtures(manifest, rows) {
     L.push(`### ${f.id}`, "");
     if (f.live) {
       L.push(
-        `Live TV channel **${cell(f.title)}**, ${f.live.url ? `origin \`${f.live.url}\` in` : "not found in"} [\`test/playback/live/real.m3u\`](../test/playback/live/real.m3u). Not a file: its streams are whatever the origin sends at run time, so nothing here is probed.`,
+        `Live TV channel **${cell(f.title)}**, generated locally by [\`scripts/playback-live-channels.mjs\`](../scripts/playback-live-channels.mjs) and served over loopback. Not a file: its streams are generated at run time, so nothing here is probed.`,
         "",
         f.expectLine,
         "",

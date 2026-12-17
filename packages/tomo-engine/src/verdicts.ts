@@ -47,7 +47,7 @@ function save(): void {
     const file = verdictsFile();
     if (file.exists) file.delete();
     file.create();
-    file.write(JSON.stringify(verdicts ?? {}));
+    file.writeSync(JSON.stringify(verdicts ?? {}));
   } catch (error) {
     engineLog().warn("Engine verdicts write failed", error, { service: "EngineVerdicts" });
   }

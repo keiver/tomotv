@@ -8,7 +8,9 @@ import { cachedRequest } from "@/services/requestCache";
 import type { JellyfinItem, JellyfinVideoItem } from "@/types/jellyfin";
 import { applyChannelEdits } from "./channelEdits";
 import { API_TIMEOUTS } from "./constants";
+import { serverLoopback } from "./liveAddresses";
 import { fetchWithTimeout } from "./http";
+import { providerResolved } from "./providerOrigins";
 import { getAuthHeader, getConfig } from "./session";
 import { fetchTunerData, tunerDataSettled } from "./tunerGroups";
 
@@ -59,7 +61,9 @@ export function playlistLogoUrl(channelId: string): string | null {
 /** The playlist row that may stand in for `channelId`: null when no playlist carries it or the account's policy forbids it. */
 export async function playlistStandIn(channelId: string): Promise<PlaylistChannel | null> {
   const row = playlistChannelById(channelId);
-  return row && (await playlistStandInsAllowed()) ? row : null;
+  if (!row || serverLoopback(row.streamUrl, (await getConfig()).server) || !(await playlistStandInsAllowed())) return null;
+  await providerResolved(row.originKey);
+  return row;
 }
 
 /** The row as a list item. */

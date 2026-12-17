@@ -22,6 +22,12 @@ jest.mock("@/services/jellyfinApi", () => ({
   updateUserItemData: jest.fn().mockResolvedValue(undefined),
   markItemPlayed: jest.fn(),
 }));
+jest.mock("@/services/downloads/offlineProgress", () => ({
+  recordLocalPosition: jest.fn(),
+  recordOfflinePosition: jest.fn(),
+  clearOfflinePosition: jest.fn(),
+  recordFinished: jest.fn().mockResolvedValue(undefined),
+}));
 
 import { reportPlaybackStart, reportPlaybackProgress, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
 
@@ -47,6 +53,7 @@ interface HarnessProps {
   wasPlayedAtStartRef: React.RefObject<boolean | null>;
   positionSecondsRef: React.RefObject<number>;
   pendingSeekTargetRef: React.RefObject<number | null>;
+  isLiveRef?: React.RefObject<boolean>;
   standInRef?: React.RefObject<boolean>;
 }
 
@@ -133,6 +140,16 @@ describe("usePlaybackReporter", () => {
         CanSeek: true,
       }),
     );
+  });
+
+  it("sends no audio stream index for a live channel", () => {
+    const { hook } = renderReporter(makeProps({ isLiveRef: { current: true } }));
+
+    act(() => hook().markStarted(0));
+
+    expect(mockStart).toHaveBeenCalledTimes(1);
+    expect(mockStart.mock.calls[0][0]).toMatchObject({ ItemId: "video-1", CanSeek: false, PositionTicks: 0 });
+    expect(mockStart.mock.calls[0][0].AudioStreamIndex).toBeUndefined();
   });
 
   it("reports nothing for a channel the server has no item for", async () => {
@@ -330,6 +347,107 @@ describe("usePlaybackReporter", () => {
 
       expect(mockStopped).toHaveBeenCalledTimes(1);
       expect(mockUserData).not.toHaveBeenCalled();
+    });
+
+    it("records the finish after the Stopped report when an item plays to the end", async () => {
+      const { recordFinished, recordOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock; recordOfflinePosition: jest.Mock };
+      recordFinished.mockClear();
+      recordOfflinePosition.mockClear();
+      const { renderer, hook } = renderReporter(makeProps());
+      act(() => hook().markStarted());
+
+      act(() => hook().markEnded());
+      await flushWrites();
+
+      expect(recordFinished).toHaveBeenCalledWith("video-1");
+      expect(mockStopped.mock.invocationCallOrder[0]).toBeLessThan(recordFinished.mock.invocationCallOrder[0]);
+      expect(recordOfflinePosition).not.toHaveBeenCalled();
+      act(() => renderer.unmount());
+      await act(async () => {});
+    });
+
+    it("records the finish when the viewer leaves during the credits", async () => {
+      const { recordFinished } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock };
+      recordFinished.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(3500);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+
+      act(() => renderer.unmount());
+      await flushWrites();
+
+      expect(recordFinished).toHaveBeenCalledWith("video-1");
+    });
+
+    it("records no finish when the viewer leaves mid-play", async () => {
+      const { recordFinished } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock };
+      recordFinished.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+
+      act(() => renderer.unmount());
+      await flushWrites();
+
+      expect(recordFinished).not.toHaveBeenCalled();
+    });
+
+    it("records the finish only after a save that was still waiting on the server", async () => {
+      const { recordFinished, recordLocalPosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock; recordLocalPosition: jest.Mock };
+      recordFinished.mockClear();
+      recordLocalPosition.mockClear();
+      let answer!: (result: string) => void;
+      mockUserData.mockReturnValueOnce(new Promise<string>((resolve) => (answer = resolve)));
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+
+      act(() => hook().markEnded());
+      await flushWrites();
+      expect(recordFinished).not.toHaveBeenCalled();
+
+      answer("ok");
+      await flushWrites();
+
+      expect(recordLocalPosition).toHaveBeenCalledWith("video-1", 250 * TICKS, false);
+      expect(recordLocalPosition.mock.invocationCallOrder[0]).toBeLessThan(recordFinished.mock.invocationCallOrder[0]);
+      act(() => renderer.unmount());
+      await act(async () => {});
+    });
+
+    it("drops the position held for the server when a later save reaches it", async () => {
+      const { clearOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { clearOfflinePosition: jest.Mock };
+      clearOfflinePosition.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      await tickPoll();
+      clearOfflinePosition.mockClear();
+      mockUserData.mockResolvedValue("ok");
+
+      act(() => renderer.unmount());
+      await act(async () => {});
+
+      expect(clearOfflinePosition).toHaveBeenCalledWith("video-1");
+    });
+
+    it("keeps the position held for the server while the server cannot be reached", async () => {
+      const { clearOfflinePosition } = jest.requireMock("@/services/downloads/offlineProgress") as { clearOfflinePosition: jest.Mock };
+      clearOfflinePosition.mockClear();
+      const getCurrentPosition = jest.fn().mockResolvedValue(250);
+      const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
+      act(() => hook().markStarted());
+      mockUserData.mockResolvedValue("unreachable");
+      await tickPoll();
+
+      act(() => renderer.unmount());
+      await act(async () => {});
+
+      expect(clearOfflinePosition).not.toHaveBeenCalled();
+      mockUserData.mockResolvedValue(undefined);
     });
   });
 

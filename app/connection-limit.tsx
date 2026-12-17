@@ -1,5 +1,6 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { DurationChips } from "@/components/settings/DurationChips";
+import { DurationSlider } from "@/components/settings/DurationSlider";
 import { SectionFooter } from "@/components/settings/SectionFooter";
 import { IS_PAD, settingsStyles, sideInsets } from "@/components/settings/styles";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
@@ -27,6 +28,7 @@ export default function ConnectionLimitScreen() {
   const pick = useCallback((limit: ConnectionLimit | 0) => setConnectionLimit(url, limit), [url]);
   // Phone: the host names the screen; the back button already says Connection limits.
   const screenOptions = useMemo<NativeStackNavigationOptions>(() => ({ headerTitle: guideHost(url) }), [url]);
+  const header = t("liveTv.connectionLimit").replace("{host}", guideHost(url));
 
   return (
     <View style={settingsStyles.screenContainer}>
@@ -43,11 +45,15 @@ export default function ConnectionLimitScreen() {
         <View style={settingsStyles.contentContainer}>
           <View style={settingsStyles.sectionHeader}>
             <Text style={settingsStyles.sectionHeaderText} numberOfLines={1}>
-              {t("liveTv.connectionLimit").replace("{host}", guideHost(url))}
+              {header}
             </Text>
           </View>
           <View style={settingsStyles.section}>
-            <DurationChips options={options} selected={selected} onSelect={pick} focusSelected />
+            {IS_TV ? (
+              <DurationChips options={options} selected={selected} onSelect={pick} focusSelected />
+            ) : (
+              <DurationSlider options={options} selected={selected} onSelect={pick} accessibilityLabel={header} />
+            )}
             <SectionFooter>
               <Text style={settingsStyles.sectionNote}>{t("liveTv.connectionLimitHint")}</Text>
             </SectionFooter>

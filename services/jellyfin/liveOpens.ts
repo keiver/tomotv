@@ -38,7 +38,7 @@ function save(): void {
     const file = opensFile();
     if (file.exists) file.delete();
     file.create();
-    file.write(JSON.stringify(opens ?? {}));
+    file.writeSync(JSON.stringify(opens ?? {}));
   } catch (error) {
     logger.warn("Live opens write failed", error, { service: "LiveOpens" });
   }

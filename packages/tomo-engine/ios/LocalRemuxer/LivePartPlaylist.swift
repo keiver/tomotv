@@ -114,8 +114,48 @@ extension RemuxSession {
         return reports
     }
 
+    /// Wait for the selected audio and picture on the same cut. A known target can start on parts.
+    /// Subsequent reloads follow the requested track, including after a manual track change.
+    func lowLatencyOpeningReadyLocked(_ rendition: Rendition) -> Bool {
+        let needsClosed = config.liveLowLatencyTargetSeconds <= 0
+        guard lastClosedLocked(rendition) != nil || (!needsClosed && lastPartLocked(rendition) != nil) else { return false }
+        guard liveOpeningFloor == nil, let prefix = openingAudioPrefixLocked() else { return true }
+        guard let range = liveOpeningRangeLocked(audio: prefix, includeParts: true) else { return false }
+        liveOpeningFloor = range.lowerBound
+        return true
+    }
+
+    /// Subtitle renditions publish whole VTT segments, including the empty ones used
+    /// to select image tracks. Hold reloads until the requested segment is listed.
+    func lowLatencySubtitleResponse(index: Int, query: [String: String]) -> LocalHTTPResponse {
+        guard let sub = sessionSubtitles().first(where: { $0.index == index }),
+              let primary = rendition(withPrefix: "") else { return .notFound }
+        let value = Self.directiveValue(query, "_HLS_msn")
+        guard value != .some(nil), query["_HLS_part"] == nil else { return .badRequest }
+        let msn = value ?? nil
+        if let msn {
+            stateLock.lock()
+            let last = primary.completed.max() ?? (firstRetainedSegment - 1)
+            stateLock.unlock()
+            if msn > last + 2 { return .badRequest }
+        }
+        noteSubtitleRequest(index)
+        let deadline = msn == nil ? liveFirstAnswerDeadline : Double(liveTarget()) * 3
+        let ready = waitForParts(deadline: deadline) {
+            self.stateLock.lock()
+            defer { self.stateLock.unlock() }
+            if self.failed || self.cancelled { return true }
+            // Opening audio may still be landing. Use the same window the response
+            // will advertise. A request behind the window gets the current playlist.
+            guard let last = self.livePublishedSegmentsLocked(primary).last else { return false }
+            return last >= (msn ?? last)
+        }
+        if isCancelled || hasFailed { return .notFound }
+        guard ready else { return .temporarilyUnavailable }
+        return .mediaPlaylist(renderSubtitleWindow(sub, rendition: primary, lowLatency: true))
+    }
+
     func lowLatencyPlaylistResponse(prefix: String, query: [String: String]) -> LocalHTTPResponse {
-        let m3u8 = "application/vnd.apple.mpegurl"
         guard let rendition = rendition(withPrefix: prefix) else { return .notFound }
         let msnValue = Self.directiveValue(query, "_HLS_msn")
         let partValue = Self.directiveValue(query, "_HLS_part")
@@ -123,14 +163,14 @@ extension RemuxSession {
         let skip = query["_HLS_skip"].flatMap { $0 == "YES" || $0 == "v2" ? $0 : nil }
         // An empty media playlist is a player error: the first answer waits for the first part, or with no least target
         // set, for the first full segment, whose keyframe interval fixes the target (6.2.1: it MUST NOT change).
-        let learnsTarget = config.liveLowLatencyTargetSeconds <= 0
-        _ = waitForParts(deadline: liveFirstAnswerDeadline) { [weak self] in
+        let ready = waitForParts(deadline: liveFirstAnswerDeadline) { [weak self] in
             guard let self else { return true }
             self.stateLock.lock()
             defer { self.stateLock.unlock() }
-            let ready = learnsTarget ? self.lastClosedLocked(rendition) != nil : self.lastPartLocked(rendition) != nil
-            return ready || self.failed || self.cancelled
+            return self.failed || self.cancelled || self.lowLatencyOpeningReadyLocked(rendition)
         }
+        if isCancelled || hasFailed { return .notFound }
+        guard ready else { return .temporarilyUnavailable }
         if let msn = msnValue ?? nil {
             let part = partValue ?? nil
             stateLock.lock()
@@ -152,19 +192,19 @@ extension RemuxSession {
             if dead { return .notFound }
             if !held { return .temporarilyUnavailable }
         }
-        return .data(Data(lowLatencyPlaylist(rendition, skip: skip).utf8), contentType: m3u8)
+        return .mediaPlaylist(lowLatencyPlaylist(rendition, skip: skip))
     }
 
     func lowLatencyPlaylist(_ rendition: Rendition, skip: String? = nil) -> String {
         let target = liveTarget(fixing: true)
         let subtitles = sessionSubtitles()
         stateLock.lock()
-        let first = firstRetainedSegment
+        let first = max(firstRetainedSegment, liveOpeningFloor ?? 0)
         let closed = rendition.completed.union(rendition.writing).filter { $0 >= first }.sorted()
         let open = rendition.liveParts.keys.filter { $0 > (closed.last ?? first - 1) && !(rendition.liveParts[$0] ?? []).isEmpty }.min()
         let parts = rendition.liveParts
         let durations = liveDurations
-        let dates = liveDates
+        let dates = liveProgramDates
         let starts = liveGenerationStarts
         let removed = liveDiscontinuitiesRemoved
         let prefix = rendition.prefix
@@ -234,15 +274,19 @@ extension RemuxSession {
             let gen = generation(of: n)
             let shown = position >= skipped
             // 4.4.4.9: a parent segment's DISCONTINUITY, MAP and PROGRAM-DATE-TIME come before its first part.
-            if listedGeneration != gen {
+            let startsGeneration = listedGeneration != gen
+            if startsGeneration {
                 if shown {
                     if listedGeneration != nil { out += "#EXT-X-DISCONTINUITY\n" }
                     out += "#EXT-X-MAP:URI=\"\(initName(gen))\"\n"
-                    if let date = dates[n] { out += "#EXT-X-PROGRAM-DATE-TIME:\(formatter.string(from: date))\n" }
                 }
                 listedGeneration = gen
             }
             guard shown else { continue }
+            // The delta may have skipped the segment that carried the generation's date.
+            if (position == skipped || startsGeneration), let date = dates[n] {
+                out += "#EXT-X-PROGRAM-DATE-TIME:\(formatter.string(from: date))\n"
+            }
             if n >= partsFrom {
                 for (k, part) in (parts[n] ?? []).enumerated() {
                     out += String(format: "#EXT-X-PART:DURATION=%.5f,URI=\"%@\"", min(part.duration, partTarget), partName(n, k))

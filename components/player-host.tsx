@@ -5,6 +5,7 @@ import { t } from "@/services/i18n";
 import { usePlayerSessionHost, type HostMode, type InlineFrame, type PlayerHostBridge, type PlayerTvConfig } from "@/contexts/PlayerSessionContext";
 import { MULTIVIEW_PLAYBACK_OWNER, setPlaybackHold } from "@/services/playbackHold";
 import { setToastPlayerOnScreen } from "@/services/toast";
+import { onScreenAppeared } from "@/services/screenAppeared";
 import { channelOnOneConnection, isHotChannel } from "@/services/liveRing";
 import { useVideoPlayback } from "@/hooks/useVideoPlayback";
 import { stageReason, stageStatus, stageStopped, usePlaybackStage } from "@/hooks/usePlaybackStage";
@@ -46,6 +47,8 @@ const PRESENT_CONFIRM_TIMEOUT_MS = 1500;
 const DISMISS_CONFIRM_TIMEOUT_MS = 1500;
 /** How long after a PiP hand-off a second dismissal event still counts as part of it, in ms. */
 const PIP_HANDOFF_BURST_MS = 1500;
+/** The longest Menu stays ignored after the player closes when no screen reports it appeared, in ms. */
+const CLOSE_MENU_HOLD_MAX_MS = 3000;
 
 /**
  * The item's chapter markers in the shape react-native-video wants, or undefined
@@ -206,6 +209,15 @@ export function PlayerHost() {
   const dismissWaitRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const programmaticDismissRef = useRef(false);
 
+  const hostVisibleRef = useRef(false);
+  // tvOS: Menu stays caught and ignored from the close until the screen beneath has appeared.
+  const [closeHold, setCloseHoldState] = useState(false);
+  const closeHoldRef = useRef(false);
+  const setCloseHold = useCallback((next: boolean) => {
+    closeHoldRef.current = next;
+    setCloseHoldState(next);
+  }, []);
+
   // The route's callbacks, reached through the provider's ref so the queue can
   // churn their identities without restarting playback. A session with no route
   // attached is a detached PiP window: nothing is listening, so playback ending
@@ -234,6 +246,7 @@ export function PlayerHost() {
     forwardBufferSeconds,
     videoCallbacks,
     state,
+    liveEnded,
     showLoadingOverlay,
     pause,
     retry,
@@ -281,6 +294,7 @@ export function PlayerHost() {
     logger.info("Player host: session ended", { service: "PlayerHost" });
     presentationRef.current = "none";
     clearPresentationWait();
+    if (Platform.isTV && hostVisibleRef.current && handlersRef.current) setCloseHold(true);
     applySession(null);
     setTvConfig({});
     setPip("none");
@@ -288,7 +302,7 @@ export function PlayerHost() {
     if (settleTimerRef.current) clearTimeout(settleTimerRef.current);
     settleTimerRef.current = null;
     setLiveSettling(false);
-  }, [applySession, clearPresentationWait, setPip]);
+  }, [applySession, clearPresentationWait, setPip, setCloseHold, handlersRef]);
 
   /**
    * Take the presentation down, once. Flagged so the dismissal event it triggers is not read as
@@ -347,6 +361,15 @@ export function PlayerHost() {
   useEffect(() => {
     endSessionRef.current = endSession;
   }, [endSession]);
+
+  // A live channel that ended with no reopen left, in a detached window with no route to show the
+  // error: close it. With a route attached, the route owns the error screen.
+  useEffect(() => {
+    if (liveEnded && !handlersRef.current && sessionRef.current) {
+      logger.info("Player host: live channel ended with no route attached, ending the session", { service: "PlayerHost" });
+      endSession();
+    }
+  }, [liveEnded, endSession, handlersRef]);
 
   /**
    * The route is leaving, and a live PiP window outlives it. Tested against "none" rather
@@ -428,13 +451,26 @@ export function PlayerHost() {
     if (played) setLiveInterstitialUp(false);
     if (session === null || played || (liveFlipRestartedRef.current && failedForGood && !liveFlipFailed)) setLiveSwitching(false);
   }, [liveSwitching, session, state.type, failedForGood, liveFlipFailed]);
-  // A live session keeps its player on stage through every reload, retry and flip, so AVKit holds
-  // focus and the channel swipe. The channel on screen failing with no rung left parks it: its error shows.
+  // A live session keeps its player mounted through every reload, retry and flip, so AVKit holds its
+  // presentation, focus and the channel swipe. The channel on screen failing with no rung left parks it: its error shows.
   const liveHeld = session?.isLive === true && heldSource !== null && (!failedForGood || liveFlipFailed);
   // Same for a player a PiP window is showing, so an advance or a retry never unmounts it.
   const pipHeld = pinnedKey !== null && heldSource !== null && !failedForGood;
   const shownSource = streamSource ?? (liveHeld || pipHeld ? heldSource : null);
   const shownUri = shownSource?.uri ?? null;
+  // Under a presented player the stage is an opaque cover, so a hold never puts it over the route's loading screen.
+  const heldOnStage = liveHeld && (!PRESENTS_NATIVE_FULLSCREEN || session?.inline === true);
+  // A live player that unmounts takes its presentation down with it, and no event says so.
+  const livePlayerMounted = session?.isLive === true && shownUri !== null;
+  useEffect(() => {
+    if (!livePlayerMounted) return;
+    return () => {
+      presentationRef.current = "none";
+    };
+  }, [livePlayerMounted]);
+  useEffect(() => {
+    if (session?.isLive && failedForGood) requestDismissal();
+  }, [session?.isLive, failedForGood, requestDismissal]);
   const shownUriRef = useRef<string | null>(null);
   useEffect(() => {
     shownUriRef.current = shownUri;
@@ -478,9 +514,8 @@ export function PlayerHost() {
     return reason ? `${stageStatus(true)}\n${reason}` : stageStatus(true);
   }, [liveFlipFailed, liveSwitching, flipStage.stage, flipStage.phase]);
   const hostVisible =
-    session !== null && shownUri !== null && (!showLoadingOverlay || liveHeld) && !ended && (state.type !== "ERROR" || liveHeld) && (pip === "none" || (!Platform.isTV && pip === "active"));
+    session !== null && shownUri !== null && (!showLoadingOverlay || heldOnStage) && !ended && (state.type !== "ERROR" || heldOnStage) && (pip === "none" || (!Platform.isTV && pip === "active"));
   // For the Menu handler, which always arrives after the commit that set this.
-  const hostVisibleRef = useRef(false);
   useEffect(() => {
     hostVisibleRef.current = hostVisible;
   }, [hostVisible]);
@@ -504,10 +539,11 @@ export function PlayerHost() {
       sessionVideoId: session?.videoId ?? null,
       playbackState: state,
       showLoadingOverlay,
+      liveSwitching,
       hasStream: shownUri !== null,
       activeTextSubtitle,
     });
-  }, [publish, hostMode, session, state, showLoadingOverlay, shownUri, activeTextSubtitle]);
+  }, [publish, hostMode, session, state, showLoadingOverlay, liveSwitching, shownUri, activeTextSubtitle]);
 
   // Playback owns the link and the JS thread while a session lives, so competing
   // background work stands down. Held through a detached PiP window too.
@@ -528,7 +564,7 @@ export function PlayerHost() {
   // full-screen state: every native control works and the stock ✕ is visible from the start
   // (no expand arrow). Presented on onLoad (the native setter no-ops before the AVPlayer
   // exists), skipped if a dismissal already started. onError/onEnd dismiss BEFORE their
-  // navigation unmounts <Video>, flagged so the dismissal event they trigger isn't read as a
+  // navigation unmounts <Video> (a live channel only once it fails for good), flagged so the dismissal event they trigger isn't read as a
   // user close; endSession above holds the same line for every other way out. Audio note: the
   // RN poster squircle renders behind the presentation, so presented audio shows AVKit's own
   // audio chrome instead.
@@ -550,10 +586,11 @@ export function PlayerHost() {
           }
         : {
             ...videoCallbacks,
-            // No route attached = a detached window. A retry cannot restore one (the rebuild
-            // remounts <Video>), so its error ends the session, same as playback ending does.
+            // No route attached = a detached window. A live channel reopens through the controller
+            // (the <Video> key is constant "live", so nothing remounts); a terminal failure ends it
+            // through the liveEnded effect. A VOD error cannot restore a route, so it ends the session.
             onError: (error: OnVideoErrorData) => {
-              if (!handlersRef.current) {
+              if (!handlersRef.current && !sessionRef.current?.isLive) {
                 logger.warn("Player host: stream error with no route attached, ending the session", { service: "PlayerHost" });
                 endSessionRef.current();
                 return;
@@ -591,14 +628,17 @@ export function PlayerHost() {
         attemptCallbacks.onLoad(data);
         // Never over a PiP window: this item was swapped inside the player the window shows.
         // An inline session stays in its frame until the viewer asks for full screen.
-        if (sessionRef.current && !sessionRef.current.inline && pipRef.current === "none") {
+        // A live channel reopens inside the player already up, where asking again reports no DidPresent.
+        const alreadyUp = sessionRef.current?.isLive === true && presentationRef.current === "up";
+        if (sessionRef.current && !sessionRef.current.inline && pipRef.current === "none" && !alreadyUp) {
           programmaticDismissRef.current = false;
           presentationRef.current = "pending";
           videoRef.current?.setFullScreen(true);
         }
       },
       onError: (error: OnVideoErrorData) => {
-        requestDismissal();
+        // A live drop may reopen: only a final failure closes its player.
+        if (!sessionRef.current?.isLive) requestDismissal();
         attemptCallbacks.onError(error);
       },
       onEnd: () => {
@@ -781,21 +821,37 @@ export function PlayerHost() {
   // The one JS Menu handler in the app, and MANDATORY: focus is in AVKit's transport, a child of
   // the root view rather than the navigator, so the press reaches no navigation controller and the
   // system suspends the app instead of popping. Deleting this to satisfy the zero-handlers rule is
-  // what proved it (2026-08-14). Off unless the host owns the screen; with the transport bar up,
+  // what proved it (2026-08-14). On while the host owns the screen and through the close after it; with the transport bar up,
   // Menu is AVKit's own close gesture.
   //
   // Nothing NATIVE races this, but the press can still reach here more than once, which is why the
   // pop it triggers is scoped to the route's own navigator (see handleBack in app/player.tsx).
+  const menuCaught = hostVisible || closeHold;
   useEffect(() => {
-    if (!Platform.isTV || !hostVisible) return;
+    if (!Platform.isTV || !menuCaught) return;
     TVEventControl.enableTVMenuKey();
     return () => TVEventControl.disableTVMenuKey();
-  }, [hostVisible]);
+  }, [menuCaught]);
+
+  useEffect(() => {
+    if (!closeHold) return;
+    const release = () => setCloseHold(false);
+    const unsubscribe = onScreenAppeared(release);
+    const timer = setTimeout(release, CLOSE_MENU_HOLD_MAX_MS);
+    return () => {
+      unsubscribe();
+      clearTimeout(timer);
+    };
+  }, [closeHold, setCloseHold]);
 
   useTVEventHandler(
     useCallback(
       (event: { eventType: string }) => {
         if (!Platform.isTV || event.eventType !== "menu") return;
+        if (closeHoldRef.current) {
+          logger.info("Player host: Menu ignored while the player closes", { service: "PlayerHost" });
+          return;
+        }
         if (!hostVisibleRef.current || controlsVisibleRef.current) return;
         handlersRef.current?.onRequestBack();
       },
@@ -807,6 +863,7 @@ export function PlayerHost() {
     (next: HostSession) => {
       logger.info("Player host: starting session", { service: "PlayerHost", videoName: next.videoName, presented: PRESENTS_NATIVE_FULLSCREEN });
       setEnded(false);
+      setCloseHold(false);
       setPip("none");
       setPinnedKey(null);
       setLiveInterstitialUp(false);
@@ -817,7 +874,7 @@ export function PlayerHost() {
       fullscreenWhenLoadedRef.current = false;
       applySession(next);
     },
-    [applySession, clearPresentationWait, setPip],
+    [applySession, clearPresentationWait, setPip, setCloseHold],
   );
 
   // The handover: the next item starts only once the last one is fully gone,

@@ -61,7 +61,7 @@ describe("virtual item exclusion", () => {
   });
 
   it("asks the filtered browse for real items only, where a missing episode reads as unplayed", async () => {
-    await fetchFolderContents("series-1", { filters: { ...EMPTY_FILTERS, unplayed: true } });
+    await fetchFolderContents("series-1", { filters: { ...EMPTY_FILTERS, flat: true, unplayed: true } });
 
     const [url] = itemQueries();
     expect(url.searchParams.get("LocationTypes")).toBe(INCLUDED_LOCATION_TYPES);

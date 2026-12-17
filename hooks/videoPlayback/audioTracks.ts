@@ -11,14 +11,14 @@ type AudioStream = { Index: number };
 /** One row of the player's report; `language` is AVFoundation's extendedLanguageTag. */
 type ReportedTrack = { index: number; selected?: boolean; language?: string };
 
-/**
- * The order the native side was handed: default-first, except a local remux carrying a
- * playing-track preference, which moves that track to position 0. A mismatch here maps the
- * next switch to the wrong stream.
- */
-export function orderAudioTracks(tracks: AudioStream[], preferredStreamIndex: number | null): number[] {
-  const ordered = preferredStreamIndex === null ? tracks : [...tracks].sort((a, b) => Number(b.Index === preferredStreamIndex) - Number(a.Index === preferredStreamIndex));
-  return ordered.map((track) => track.Index);
+/** Player position to Jellyfin stream index, in the order the native side was handed. */
+export function orderAudioTracks(tracks: AudioStream[]): number[] {
+  return tracks.map((track) => track.Index);
+}
+
+/** The stream that opens with nothing picked: the file's first default-flagged track, else its first. */
+export function openingAudioStreamIndex(tracks: { Index: number; IsDefault?: boolean }[]): number | null {
+  return (tracks.find((track) => track.IsDefault === true) ?? tracks[0])?.Index ?? null;
 }
 
 export interface ServerLaneAudioInput {

@@ -1,9 +1,10 @@
 import { ArtworkSlotShape, gridEdgePadding, shelfSpacing, slotCardPadding, slotRowHeights, slotShapeRatio, STAND_HEIGHT, STAND_ROW_ROOM } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useScrollToTop } from "expo-router";
 import React, { ReactElement, useCallback, useMemo, useRef, useState } from "react";
-import { findNodeHandle, FlatList, Platform, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View } from "react-native";
+import { findNodeHandle, FlatList, Platform, StyleSheet, Text, TVFocusGuideView, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
@@ -38,6 +39,16 @@ export function ShelfHeading({ title, dot = false }: { title: string; dot?: bool
   );
 }
 
+/** The height of the shortest shelf this screen draws: its heading, its lowest row of cards and the gap under it. */
+export function useShortestShelfHeight(): number {
+  const { width: windowWidth, height: windowHeight } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const zoom = useCardZoom();
+  const heights = slotRowHeights(windowWidth, windowHeight, insets.left, insets.right, IS_TV, "shelf", zoom);
+  const spacing = shelfSpacing(IS_TV, windowWidth, windowHeight);
+  return spacing.headingLine + spacing.headingGap + Math.min(heights.portrait, heights.square, heights.landscape) + STAND_ROW_ROOM * zoom + STAND_OVERHANG + spacing.rowGap;
+}
+
 /**
  * One horizontal shelf of the home screen: heading plus a card carousel of mixed-shape
  * cards (see fitArtwork on the card components). ONE height per row, never uneven: the row
@@ -57,7 +68,7 @@ export function MediaShelf<T>({ title, dot, data, slotShapeFor, renderItem, keyE
   const rowHeight = useMemo(() => data.reduce((max, item) => Math.max(max, heights[slotShapeFor(item)]), 0), [data, heights, slotShapeFor]);
 
   // TV: every card sits in a native wrapper so the last one can be named as the end guide's destination without remounting.
-  const [lastCard, setLastCard] = useState<View | null>(null);
+  const [lastCard, setLastCard] = useState<ViewInstance | null>(null);
   const renderListItem = useCallback(
     ({ item, index }: { item: T; index: number }) =>
       IS_TV ? (
@@ -71,7 +82,7 @@ export function MediaShelf<T>({ title, dot, data, slotShapeFor, renderItem, keyE
   );
   // The empty tail of a shelf narrower than the screen leads to its last card; keyed by target, as Fabric ignores a changed destination.
   const lastTarget = IS_TV && lastCard ? findNodeHandle(lastCard) : null;
-  const endGuide = lastTarget ? <TVFocusGuideView key={lastTarget} style={styles.endGuide} destinations={[lastTarget]} /> : null;
+  const endGuide = lastTarget ? <TVFocusGuideView key={lastTarget} style={styles.endGuide} destinations={[lastTarget]} /> : undefined;
 
   // The first commit carries the cards that fit the viewport and one more; the rest mount in
   // batches of the same size, so a shelf arriving never holds the JS thread for the whole row.
@@ -130,6 +141,7 @@ export function MediaShelf<T>({ title, dot, data, slotShapeFor, renderItem, keyE
           removeClippedSubviews={false}
           initialNumToRender={viewportCards}
           maxToRenderPerBatch={viewportCards}
+          windowSize={3}
           contentContainerStyle={rowContentStyle}
           ListFooterComponent={endGuide}
           ListFooterComponentStyle={endGuide ? styles.endGuideSlot : undefined}
@@ -164,7 +176,7 @@ const styles = StyleSheet.create({
     borderRadius: IS_TV ? 7 : 4,
     backgroundColor: COLORS.DESTRUCTIVE,
   },
-  // A quiet index mark over the ambient canvas, not a display title: the artwork leads.
+  // Small index marks stay legible over the ambient canvas and custom artwork.
   // TV stays at tvOS caption size so it still reads at 10 feet.
   heading: {
     fontWeight: "600",
@@ -172,6 +184,6 @@ const styles = StyleSheet.create({
     letterSpacing: IS_TV ? 1.6 : 1.1,
     width: "auto",
     overflow: "visible",
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
   },
 });

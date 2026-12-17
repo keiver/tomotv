@@ -68,7 +68,7 @@ function FolderScreen() {
 
   // "Show In Folder" arrives with the item to focus; the first load reads pages until it holds it.
   const focusId = params.focusId;
-  const { items, isLoading, isLoadingMore, hasMoreResults, error, loadMore, refresh } = useFolderContents(folderId, folderType, filters, focusId, IS_TV && !focusId);
+  const { items, isLoading, isLoadingMore, hasMoreResults, error, loadMore, refresh } = useFolderContents(folderId, folderType, filters, focusId, IS_TV && !focusId, libraryId);
   // TV: a season opens on its binge episode, picked once from the first listing so a later read never moves focus.
   const [bingeId, setBingeId] = useState<string | null>();
   if (IS_TV && !focusId && bingeId === undefined && !isLoading && items.length > 0) setBingeId(bingeFocusId(items) ?? null);
@@ -127,7 +127,9 @@ function FolderScreen() {
         // Audio items open the native queue player instead (the audio screen
         // waits out the in-flight buildQueue via the manager's isLoading).
         buildQueue(folderId, folderName, item.Id, folderType);
-        showGlobalLoader();
+        // Audio presents its native player only after its queue resolves; the loader covers that
+        // gap. Video opens straight to the player's own loading canvas.
+        if (isAudioItem(item)) showGlobalLoader();
         router.push({ pathname: isAudioItem(item) ? ("/audio-player" as const) : ("/player" as const), params: { videoId: item.Id, videoName: item.Name, queueMode: "true" } });
       }
     },

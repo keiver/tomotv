@@ -31,6 +31,7 @@ export function GuideChannelTile({ channel, metrics, onPress }: GuideChannelTile
     <Pressable onPress={press} accessibilityRole="button" accessibilityLabel={cleanLabel(channel.Name)} style={[styles.card, { width }]}>
       {source ? (
         <View style={styles.logoHalo} pointerEvents="none">
+          <Image source={source} style={[styles.logo, styles.halo]} contentFit="contain" tintColor="#FFFFFF" blurRadius={2} transition={150} />
           <Image source={source} style={styles.logo} contentFit="contain" transition={150} />
         </View>
       ) : (
@@ -55,20 +56,20 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  // No background, so the layer shadow traces the logo's own alpha: a white halo round a dark mark.
   logoHalo: {
     position: "absolute",
     top: "12%",
     left: "12%",
     right: "12%",
     bottom: "12%",
-    shadowColor: "#FFFFFF",
-    shadowOpacity: 0.9,
-    shadowRadius: 2,
-    shadowOffset: { width: 0, height: 0 },
   },
   logo: {
     width: "100%",
     height: "100%",
+  },
+  // A white halo round a dark mark.
+  halo: {
+    position: "absolute",
+    opacity: 0.9,
   },
 });

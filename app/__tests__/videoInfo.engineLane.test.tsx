@@ -11,6 +11,14 @@ import { predictPlaybackLane } from "@/services/localRemux";
 import type { JellyfinItem } from "@/types/jellyfin";
 import VideoInfoScreen from "@/app/video-info";
 
+const mounted: TestRenderer.ReactTestRenderer[] = [];
+const create = (element: React.ReactElement) => {
+  const renderer = TestRenderer.create(element);
+  mounted.push(renderer);
+  return renderer;
+};
+afterEach(() => act(() => mounted.splice(0).forEach((renderer) => renderer.unmount())));
+
 const item = {
   Id: "item-1",
   Name: "Arrival",
@@ -92,7 +100,7 @@ async function laneLine(plan: unknown): Promise<string> {
   mockPredict.mockResolvedValue(plan);
   let tree: TestRenderer.ReactTestRenderer;
   await act(async () => {
-    tree = TestRenderer.create(<VideoInfoScreen />);
+    tree = create(<VideoInfoScreen />);
   });
   const lines = tree!.root
     .findAllByType(Text)

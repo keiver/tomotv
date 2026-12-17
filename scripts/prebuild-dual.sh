@@ -133,7 +133,7 @@ if [ "$WITH_MAC" = "1" ]; then STEPS=3; fi
 echo "prebuild: [1/$STEPS] iOS"
 if [ "$INCREMENTAL" = "1" ]; then
   unsuffix ios iOS
-  # Expo SDK 57 clears the tree, Pods included, unless told not to.
+  # expo prebuild clears the tree, Pods included, unless told not to.
   expo prebuild --no-clean --platform ios --no-install
 else
   expo prebuild --clean --platform ios --no-install

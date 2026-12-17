@@ -343,6 +343,7 @@ extension RemuxSession {
         let audioNames = Self.renditionNames(tracks.map { (name: $0.name, index: $0.index) })
         let subtitleNames = Self.renditionNames(subtitles.map { (name: $0.name, index: $0.index) })
         let useServerAudioGroup = audioLoActive && ladder
+        let defaultAudio = RemuxAudioTrack.openingPosition(tracks)
         if useAudioGroup {
             for (position, track) in tracks.enumerated() {
                 let name = audioNames[position]
@@ -351,7 +352,7 @@ extension RemuxSession {
                 // RFC 8216: when DEFAULT is YES, AUTOSELECT must also be YES if
                 // present. Emitting DEFAULT=YES,AUTOSELECT=NO makes
                 // AVFoundation reject the whole master playlist (-12642).
-                line += position == 0 ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
+                line += position == defaultAudio ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
                 let prefix = track.usesServerAudio ? serverAudioPrefix(position) : audioPrefix(position)
                 let channels = track.usesServerAudio ? track.serverAudioChannels : audioChannels[prefix] ?? 0
                 if channels > 0 { line += ",CHANNELS=\"\(channels)\"" }
@@ -368,7 +369,7 @@ extension RemuxSession {
                 let name = audioNames[position]
                 var line = "#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio-lo\",NAME=\"\(name)\""
                 line += ",LANGUAGE=\"\(Self.playlistQuotedValue(track.language.isEmpty ? "und" : track.language))\""
-                line += position == 0 ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
+                line += position == defaultAudio ? ",DEFAULT=YES,AUTOSELECT=YES" : ",DEFAULT=NO,AUTOSELECT=NO"
                 if track.serverAudioChannels > 0 { line += ",CHANNELS=\"\(track.serverAudioChannels)\"" }
                 line += ",URI=\"a\(position)s.m3u8\""
                 out += line + "\n"
@@ -686,13 +687,10 @@ extension RemuxSession {
         return out
     }
 
-    /// Rendition prefix for the alternate audio track at `position` (>= 1).
+    /// Split audio uses one playlist per track, including position zero.
     func audioPrefix(_ position: Int) -> String { "a\(position)" }
 
-    /// Media playlist for a rendition. `prefix` is "" for the primary
-    /// (video + default audio) and "aN" for an alternate audio track; the
-    /// segment timeline is identical across all of them, because every
-    /// rendition is cut on the same boundaries.
+    /// The primary uses an empty prefix. When audio is split, each track has its own aN playlist on the same cuts.
     func mediaPlaylist(prefix: String = "") -> String {
         if config.isLive { return livePlaylist(prefix: prefix) }
         awaitGrid()
@@ -770,7 +768,9 @@ extension RemuxSession {
             if fixing { liveTargetDuration = target }
             return target
         }
-        let target = max(liveTargetDuration ?? 0, needed)
+        // One HLS input segment can yield several shorter cuts together. The next
+        // batch still depends on the source playlist's publication interval.
+        let target = max(liveTargetDuration ?? 0, needed, liveHlsFeed?.videoTargetDuration ?? 0)
         liveTargetDuration = target
         return target
     }
@@ -795,24 +795,59 @@ extension RemuxSession {
         return generation == 0 ? "\(base).mp4" : "\(base)-g\(generation).mp4"
     }
 
+    /// At 1.5 target durations an unchanged response makes AVPlayer back off (-12888).
+    /// Give an imminent cut up to half a target, capped at one second. An outage cannot
+    /// extend the deadline by polling again because only a new segment resets the clock.
+    static func liveReloadWait(age: TimeInterval, target: Int) -> TimeInterval {
+        let seconds = Double(target)
+        let lateBy = age - 1.5 * seconds
+        guard lateBy >= 0 else { return 0 }
+        return max(0, min(1, seconds / 2) - lateBy)
+    }
+
     /// Sliding-window playlist for a live rendition: retained segments only, measured EXTINF,
     /// a MAP per generation and a DISCONTINUITY at every splice. No ENDLIST, no PLAYLIST-TYPE.
     func livePlaylist(prefix: String) -> String {
-        guard let rendition = rendition(withPrefix: prefix) else { return "#EXTM3U\n" }
         // An empty media playlist is a player error; the first segment is seconds away. The first
         // answer also waits for the start buffer, which the player then holds ahead of it.
         _ = waitUntil(deadline: liveFirstAnswerDeadline) { [weak self] in
             guard let self else { return true }
             self.stateLock.lock()
             defer { self.stateLock.unlock() }
+            guard let rendition = self.renditions.first(where: { $0.prefix == prefix }) else { return true }
             return self.liveAnswerReadyLocked(rendition) || self.failed || self.cancelled
+        }
+        stateLock.lock()
+        let previous = livePlaylistEdges[prefix]
+        let previousTarget = liveTargetDuration
+        stateLock.unlock()
+        if let previous, let previousTarget {
+            let age = ProcessInfo.processInfo.systemUptime - previous.since
+            let wait = Self.liveReloadWait(age: age, target: previousTarget)
+            if wait > 0 {
+                _ = waitForParts(deadline: wait) {
+                    self.stateLock.lock()
+                    defer { self.stateLock.unlock() }
+                    guard !self.cancelled, !self.failed,
+                          let current = self.renditions.first(where: { $0.prefix == prefix }) else { return true }
+                    return current.completed.contains { $0 > previous.segment }
+                }
+            }
         }
         let target = liveTarget()
         stateLock.lock()
-        let first = firstRetainedSegment
-        let segments = rendition.completed.filter { $0 >= first }.sorted()
+        // A splice can replace the rendition while the reload is waiting.
+        guard let current = renditions.first(where: { $0.prefix == prefix }) else {
+            stateLock.unlock()
+            return "#EXTM3U\n"
+        }
+        let segments = livePublishedSegmentsLocked(current, videoPlaylist: prefix.isEmpty)
+        if let last = segments.last, livePlaylistEdges[prefix]?.segment != last {
+            livePlaylistEdges[prefix] = (last, ProcessInfo.processInfo.systemUptime)
+        }
+        let first = segments.first ?? firstRetainedSegment
         let durations = liveDurations
-        let dates = liveDates
+        let dates = liveProgramDates
         let starts = liveGenerationStarts
         let removed = liveDiscontinuitiesRemoved
         let startOffset = liveStartOffsetLocked(segments: segments, durations: durations)
@@ -842,20 +877,71 @@ extension RemuxSession {
     /// A rendition's playlist may answer: once a segment exists, and the first answer of the session
     /// only once the start buffer is built (under stateLock).
     func liveAnswerReadyLocked(_ rendition: Rendition) -> Bool {
-        guard !rendition.completed.isEmpty else { return false }
-        return liveStartSeconds != nil || liveBufferedSecondsLocked() >= config.liveBufferSeconds
+        guard rendition.completed.contains(where: { $0 >= max(firstRetainedSegment, liveOpeningFloor ?? 0) }) else { return false }
+        if liveStartSeconds != nil { return true }
+        let buffered = liveBufferedSecondsLocked()
+        return buffered > 0 && buffered >= config.liveBufferSeconds
     }
 
-    /// How long a live playlist still waits for its answer: a segment, or the start buffer on top of it, counted from the session's start.
-    var liveFirstAnswerDeadline: Double { Self.liveFirstAnswerWait(bufferSeconds: config.liveBufferSeconds, elapsed: Date().timeIntervalSince(startedAt)) }
+    /// A slow provider open must not consume the split audio wait before the first video file lands.
+    var liveFirstAnswerDeadline: Double {
+        stateLock.lock()
+        let start = openingAudioPrefixLocked() == nil ? startedAt : (liveAudioWaitStarted ?? Date())
+        stateLock.unlock()
+        return Self.liveFirstAnswerWait(bufferSeconds: config.liveBufferSeconds, elapsed: Date().timeIntervalSince(start))
+    }
 
     static func liveFirstAnswerWait(bufferSeconds: Double, elapsed: Double) -> Double {
-        max(0, 20 + bufferSeconds - elapsed)
+        max(0, liveAudioWaitSeconds + bufferSeconds - elapsed)
     }
 
-    /// Seconds of live output a player bound now would hold ahead of it (under stateLock).
+    /// The master's DEFAULT=YES slot. Muxed and server-supplied audio have no separate local file.
+    func openingAudioPrefixLocked() -> String? {
+        let tracks = inputAudioTracks ?? config.audioTracks
+        guard !tracks.isEmpty else { return nil }
+        let slot = RemuxAudioTrack.openingPosition(tracks)
+        guard !tracks[slot].usesServerAudio, tracks.count > 1 || !config.tiers.isEmpty else { return nil }
+        return audioPrefix(slot)
+    }
+
+    /// Each cut has one index across renditions. Low-latency clients can also read cuts held in memory.
+    func liveOpeningRangeLocked(audio: String, includeParts: Bool = false) -> ClosedRange<Int>? {
+        guard let video = renditions.first(where: { $0.prefix.isEmpty }),
+              let sound = renditions.first(where: { $0.prefix == audio }) else { return nil }
+        func available(_ track: Rendition) -> Set<Int> {
+            guard includeParts else { return track.completed }
+            var cuts = track.completed.union(track.writing)
+            if config.liveLowLatencyTargetSeconds > 0 {
+                for (n, parts) in track.liveParts where !parts.isEmpty { cuts.insert(n) }
+            }
+            return cuts
+        }
+        let shared = available(video).intersection(available(sound))
+        guard let last = shared.max(), last >= firstRetainedSegment else { return nil }
+        var first = last
+        while first > firstRetainedSegment && shared.contains(first - 1) { first -= 1 }
+        return first...last
+    }
+
+    /// Freeze the opening floor once, including when the subtitle playlist arrives first.
+    func livePublishedSegmentsLocked(_ rendition: Rendition, videoPlaylist: Bool = false) -> [Int] {
+        if !liveOpeningVideoPublished, let audio = openingAudioPrefixLocked() {
+            guard let range = liveOpeningRangeLocked(audio: audio) else { return [] }
+            if liveOpeningFloor == nil { liveOpeningFloor = range.lowerBound }
+            // Do not include an unpaired cut in the first video playlist, even if the audio playlist was requested first.
+            if videoPlaylist { liveOpeningVideoPublished = true }
+            if rendition.prefix.isEmpty || rendition.prefix == audio { return Array(range) }
+        }
+        let first = max(firstRetainedSegment, liveOpeningFloor ?? 0)
+        return rendition.completed.filter { $0 >= first }.sorted()
+    }
+
     func liveBufferedSecondsLocked() -> Double {
         guard config.isLive, let primary = renditions.first(where: { $0.prefix.isEmpty }) else { return 0 }
+        if let audio = openingAudioPrefixLocked() {
+            guard let range = liveOpeningRangeLocked(audio: audio) else { return 0 }
+            return range.reduce(0) { $0 + (liveDurations[$1] ?? config.liveSegmentSeconds) }
+        }
         return primary.completed.filter { $0 >= firstRetainedSegment }.reduce(0) { $0 + (liveDurations[$1] ?? config.liveSegmentSeconds) }
     }
 
@@ -872,13 +958,17 @@ extension RemuxSession {
             return answers || self.failed || self.cancelled
         }
         _ = lowLatency ? waitForParts(deadline: liveFirstAnswerDeadline, ready) : waitUntil(deadline: liveFirstAnswerDeadline, ready)
+        return renderSubtitleWindow(sub, rendition: rendition, lowLatency: lowLatency)
+    }
+
+    func renderSubtitleWindow(_ sub: RemuxSubtitle, rendition: Rendition, lowLatency: Bool) -> String {
         let target = liveTarget(fixing: true)
         let subtitles = lowLatency ? sessionSubtitles() : []
         stateLock.lock()
-        let first = firstRetainedSegment
-        let segments = rendition.completed.filter { $0 >= first }.sorted()
+        let segments = livePublishedSegmentsLocked(rendition)
+        let first = segments.first ?? firstRetainedSegment
         let durations = liveDurations
-        let dates = liveDates
+        let dates = liveProgramDates
         let starts = liveGenerationStarts
         let removed = liveDiscontinuitiesRemoved
         let startOffset = lowLatency ? nil : liveStartOffsetLocked(segments: segments, durations: durations)
@@ -887,7 +977,7 @@ extension RemuxSession {
         return Self.renderLivePlaylist(
             target: target, firstRetained: first, segments: segments, durations: durations, generationStarts: starts, discontinuitiesRemoved: removed,
             dates: dates, fallbackDuration: config.liveSegmentSeconds, startOffset: Self.publishedLiveStart(startOffset, target: target), initName: nil,
-            segmentName: { "sub\(sub.index)-\($0).vtt" }, reports: reports)
+            segmentName: { "sub\(sub.index)-\($0).vtt" }, reports: reports, blockingReload: lowLatency)
     }
 
     /// The live playlist text from a snapshot of the session's live state (pure, host-testable).
@@ -906,13 +996,14 @@ extension RemuxSession {
     static func renderLivePlaylist(
         target: Int, firstRetained: Int, segments: [Int], durations: [Int: Double], generationStarts: [Int: Int], discontinuitiesRemoved: Int = 0,
         dates: [Int: Date], fallbackDuration: Double, startOffset: Double? = nil, initName: ((Int) -> String)?, segmentName: (Int) -> String,
-        reports: [RenditionReport] = []
+        reports: [RenditionReport] = [], blockingReload: Bool = false
     ) -> String {
         func generation(of n: Int) -> Int { generationStarts.filter { $0.key <= n }.values.max() ?? 0 }
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
 
         var out = "#EXTM3U\n#EXT-X-VERSION:7\n"
+        if blockingReload { out += "#EXT-X-SERVER-CONTROL:CAN-BLOCK-RELOAD=YES\n" }
         out += "#EXT-X-TARGETDURATION:\(target)\n"
         out += "#EXT-X-MEDIA-SEQUENCE:\(firstRetained)\n"
         // Splices at or before the first listed segment have left the playlist, the pruned ones included.
@@ -1031,14 +1122,19 @@ extension RemuxSession {
         return covered ? reached : nil
     }
 
-    /// Nothing will bring the read to this window: no span reaches its start, the running read began
-    /// past it, and no seek or waiting media request is headed back there. Caller holds stateLock.
-    func subtitleWindowUnreachableLocked(segment: Int, from start: Double, streamIndex: Int) -> Bool {
+    /// No span reaches this window's start, the running read began past it, and no seek or waiting
+    /// media request is headed back there. Caller holds stateLock.
+    func subtitleWindowUnreadLocked(segment: Int, from start: Double, streamIndex: Int) -> Bool {
         guard !sourceReleased, let anchor = sessionAnchorSeconds, let readFrom = readSpanFrom, readFrom > start + anchor else { return false }
         if readCoverageEndLocked(from: start + anchor, streamIndex: streamIndex) != nil { return false }
         if let seek = pendingSeekSegment, seek <= segment { return false }
         if let seek = activationSeekSegment, seek <= segment { return false }
-        return lastRequestedSegmentLocked() > segment && !activeWaiters.keys.contains { $0 <= segment }
+        return !activeWaiters.keys.contains { $0 <= segment }
+    }
+
+    /// Nothing will bring the read to this window: it is unread and the player's media requests are past it. Caller holds stateLock.
+    func subtitleWindowUnreachableLocked(segment: Int, from start: Double, streamIndex: Int) -> Bool {
+        lastRequestedSegmentLocked() > segment && subtitleWindowUnreadLocked(segment: segment, from: start, streamIndex: streamIndex)
     }
 
     /// The last media segment asked for, or the start offset's before any request: a real request for
@@ -1056,9 +1152,9 @@ extension RemuxSession {
         return max(0, min(last, segmentIndex(atSeconds: max(0, end - ahead))))
     }
 
-    /// A track picked while it has no decoder: the pipeline opens one on a restart at the playhead
-    /// (a window asked for ahead of it names its own segment), from which its cues flow.
-    func requestSubtitleActivation(_ sub: RemuxSubtitle, at segment: Int? = nil) {
+    /// A track with no decoder gets one on a restart at the playhead, or at a window asked for ahead of it.
+    /// A track with a decoder that never read a window at or past the playhead restarts the read there.
+    func requestSubtitleActivation(_ sub: RemuxSubtitle, at segment: Int? = nil, from start: Double? = nil) {
         guard !config.isLive, !config.describesInput, !sub.isExternal, sub.isImage || sub.isEngineText else { return }
         stateLock.lock()
         let index = Int32(sub.index)
@@ -1070,6 +1166,11 @@ extension RemuxSession {
             pendingSubtitleActivations.insert(sub.index)
             activationSeekSegment = min(activationSeekSegment ?? target, target)
             if first { NSLog("[LocalRemuxer] subtitle track %d picked, decoder opens on a restart at segment %d", sub.index, target) }
+        } else if hasDecoder, !sourceUnusable, !cancelled, !failed, let segment, let start, playheadSegmentLocked() <= segment,
+                  subtitleWindowUnreadLocked(segment: segment, from: start, streamIndex: sub.index) {
+            let target = min(segment, segmentIndex(atSeconds: start))
+            activationSeekSegment = min(activationSeekSegment ?? target, target)
+            NSLog("[LocalRemuxer] subtitle track %d never read segment %d, the read restarts at segment %d", sub.index, segment, target)
         }
         stateLock.unlock()
     }
@@ -1100,12 +1201,12 @@ extension RemuxSession {
         guard segment >= 0, segment < segmentCount else { return nil }
         guard let sub = sessionSubtitles().first(where: { $0.index == streamIndex && $0.isEngineText }) else { return nil }
 
-        requestSubtitleActivation(sub, at: segment)
         // The cues this window shows come from the source `shift` seconds away from it: a delayed
         // track draws earlier cues, a track brought forward draws later ones.
         let shift = Double(timeOffsetMs(for: streamIndex)) / 1000
         let start = max(0, segmentStartSeconds(segment) - shift)
         let end = max(start, segmentStartSeconds(segment) + segmentDurationSeconds(segment) - shift)
+        requestSubtitleActivation(sub, at: segment, from: start)
         var window = textSubtitleWindow(streamIndex: streamIndex, from: start, to: end)
         // The source is let go or held under a rung: nothing reads toward this window until the
         // copy returns, and a window unanswered past AVPlayer's 6 s loses the whole item.
@@ -1164,23 +1265,72 @@ extension RemuxSession {
         return out
     }
 
-    /// A completed live segment's cues, on the output timeline, once the rendition was read after the segment was cut.
-    func liveSubtitleBody(streamIndex: Int, segment: Int) -> String {
+    /// The longest one segment's captions are waited for, over every request for it.
+    static let liveCaptionRetrySeconds: TimeInterval = 2
+
+    /// A request the player drops and repeats keeps the first one's start, so the wait always ends.
+    func liveCaptionWaitStart(streamIndex: Int, segment: Int) -> DispatchTime {
         stateLock.lock()
-        let decoder = textSubtitles[Int32(streamIndex)]
-        let start = liveSegmentStarts[segment]
-        let duration = liveDurations[segment]
-        let cutAt = liveDates[segment + 1] ?? Date()
-        stateLock.unlock()
-        guard let decoder, let start, let duration else { return emptySubtitleBody() }
-        _ = waitUntil(deadline: 4) { [weak self] in
-            guard let self else { return true }
-            self.stateLock.lock()
-            defer { self.stateLock.unlock() }
-            return self.cancelled || (self.liveSubtitlePolledAt[Int32(streamIndex)].map { $0 >= cutAt } ?? false)
+        defer { stateLock.unlock() }
+        let index = Int32(streamIndex)
+        if let started = liveSubtitleFirstAsked[segment]?[index] { return started }
+        let started = DispatchTime.now()
+        liveSubtitleFirstAsked[segment, default: [:]][index] = started
+        return started
+    }
+
+    func liveSubtitleBody(streamIndex: Int, segment: Int, expiredRequestStart: DispatchTime? = nil) -> String? {
+        let index = Int32(streamIndex)
+        stateLock.lock()
+        guard let decoder = textSubtitles[index], let start = liveSegmentStarts[segment],
+              let duration = liveDurations[segment] else {
+            stateLock.unlock()
+            return nil
         }
+        // Compare at the precision we actually write. MLB splits a line at .201
+        // while the video cuts at .200533. Its old half ends exactly at the
+        // displayed boundary and cannot make the next VTT ready.
+        let end = start + duration
+        let startMS = (start * 1000).rounded()
+        let endMS = (end * 1000).rounded()
+        let cues = decoder.cues(from: start, to: end).filter {
+            ($0.end * 1000).rounded() > startMS && ($0.start * 1000).rounded() < endMS
+        }
+        // A successful VTT covers its own interval, even if it was empty or
+        // downloaded before the video cut. A later file cannot fill an earlier hole.
+        let fresh = cues.contains { ($0.start * 1000).rounded() >= startMS }
+        var confirmed = false
+        var partial = false
+        if let date = liveSubtitleDates[segment], let spans = liveSubtitleCoverage[index] {
+            for span in spans {
+                let from = span.start.timeIntervalSince(date)
+                let to = span.end.timeIntervalSince(date)
+                if from <= 0.001 && to >= duration - 0.001 { confirmed = true; break }
+                if from < duration - 0.001 && to > 0.001 { partial = true }
+            }
+        }
+        // One video cut may need several VTT files. A fresh line in the first
+        // file cannot make a known gap in the rest of the cut safe to publish.
+        if !confirmed && (!fresh || partial) {
+            if let started = expiredRequestStart {
+                // An isolated gap in an otherwise advancing track must not
+                // cause the next request to skip its own wait.
+                if (liveSubtitleLastRead[index] ?? DispatchTime(uptimeNanoseconds: 0)) < started {
+                    liveSubtitleOutages.insert(index)
+                }
+            } else if !liveSubtitleOutages.contains(index) {
+                stateLock.unlock()
+                return nil
+            }
+        }
+        stateLock.unlock()
+        #if DEBUG
+        NSLog("[LocalRemuxer] live VTT %d-%d %.3f..%.3f cues=%d fresh=%d confirmed=%d",
+              streamIndex, segment, start, end, cues.count, fresh ? 1 : 0, confirmed ? 1 : 0)
+        #endif
+        if cues.isEmpty { return emptySubtitleBody() }
         var out = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n"
-        for cue in decoder.cues(from: start, to: start + duration) {
+        for cue in cues {
             out += "\n" + webVTTTimestamp(cue.start) + " --> " + webVTTTimestamp(cue.end) + "\n"
             out += cue.text + "\n"
         }

@@ -70,4 +70,72 @@ describe("focused card title on TV", () => {
     expect(visibleLines(tree)).toBeUndefined();
     act(() => tree.unmount());
   });
+
+  describe("with a start delay", () => {
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => jest.useRealTimers());
+
+    const mount = (active: boolean) => {
+      let tree!: TestRenderer.ReactTestRenderer;
+      act(() => {
+        tree = TestRenderer.create(
+          <MarqueeText active={active} startDelayMs={2000}>
+            {TITLE}
+          </MarqueeText>,
+        );
+      });
+      return tree;
+    };
+    const setActive = (tree: TestRenderer.ReactTestRenderer, active: boolean) =>
+      act(() =>
+        tree.update(
+          <MarqueeText active={active} startDelayMs={2000}>
+            {TITLE}
+          </MarqueeText>,
+        ),
+      );
+    const wait = (ms: number) =>
+      act(() => {
+        jest.advanceTimersByTime(ms);
+      });
+    const measuredViews = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((n) => typeof n.type === "string" && typeof n.props.onLayout === "function").length;
+
+    it("stays one plain Text until the delay has passed, then mounts the scrolling title", () => {
+      const tree = mount(true);
+      expect(measuredViews(tree)).toBe(0);
+      expect(visibleLines(tree)).toBe(1);
+      wait(1999);
+      expect(measuredViews(tree)).toBe(0);
+      wait(1);
+      expect(measuredViews(tree)).toBe(2);
+      act(() => tree.unmount());
+    });
+
+    it("never mounts the scrolling title when focus leaves before the delay, and waits in full on the next focus", () => {
+      const tree = mount(true);
+      wait(1500);
+      setActive(tree, false);
+      wait(5000);
+      expect(measuredViews(tree)).toBe(0);
+      setActive(tree, true);
+      wait(1999);
+      expect(measuredViews(tree)).toBe(0);
+      wait(1);
+      expect(measuredViews(tree)).toBe(2);
+      act(() => tree.unmount());
+    });
+
+    it("goes back to one plain Text when focus leaves a scrolling title, and waits again on the next focus", () => {
+      const tree = mount(true);
+      wait(2000);
+      expect(measuredViews(tree)).toBe(2);
+      setActive(tree, false);
+      expect(measuredViews(tree)).toBe(0);
+      setActive(tree, true);
+      expect(measuredViews(tree)).toBe(0);
+      wait(2000);
+      expect(measuredViews(tree)).toBe(2);
+      act(() => tree.unmount());
+    });
+  });
 });

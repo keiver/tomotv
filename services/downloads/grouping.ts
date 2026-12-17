@@ -86,6 +86,31 @@ export function groupDownloads(entries: DownloadEntry[]): DownloadListRow[] {
   return rows.sort((a, b) => b.addedAt - a.addedAt).map((row) => row.row);
 }
 
+/** How many of a folder's members were played to the end. */
+export function watchedInGroup(group: DownloadGroup): number {
+  return group.entries.filter((entry) => entry.item.UserData?.Played === true).length;
+}
+
+/** What a loose file plays through: itself, then every row drawn below it, folders opened into their files. */
+export function queueFrom(rows: DownloadListRow[], itemId: string): DownloadEntry[] {
+  const start = rows.findIndex((row) => row.kind === "item" && row.entry.itemId === itemId);
+  if (start < 0) return [];
+  return rows.slice(start).flatMap((row) => (row.kind === "item" ? [row.entry] : row.group.entries));
+}
+
+/** A download and what it plays through: its folder's files, or itself and the rows drawn below it. */
+export function queueScopeOf(rows: DownloadListRow[], itemId: string): { entry: DownloadEntry; scope: DownloadEntry[]; group: DownloadGroup | null } | null {
+  for (const row of rows) {
+    if (row.kind === "item") {
+      if (row.entry.itemId === itemId) return { entry: row.entry, scope: queueFrom(rows, itemId), group: null };
+      continue;
+    }
+    const entry = row.group.entries.find((member) => member.itemId === itemId);
+    if (entry) return { entry, scope: row.group.entries, group: row.group };
+  }
+  return null;
+}
+
 /** Bytes the whole downloads set occupies, for the storage bar. */
 export function totalDownloadedBytes(entries: DownloadEntry[]): number {
   return entries.reduce((sum, entry) => sum + bytesOf(entry), 0);

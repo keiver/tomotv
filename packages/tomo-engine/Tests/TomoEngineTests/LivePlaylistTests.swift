@@ -6,6 +6,62 @@ import XCTest
 /// ones Apple's authoring spec makes mandatory for live (8.4, 8.13, 8.17) and the
 /// ones a VOD playlist must never carry into it (ENDLIST, PLAYLIST-TYPE).
 final class LivePlaylistTests: XCTestCase {
+    func testLateReloadHasOneFixedDeadlinePerSegment() {
+        XCTAssertEqual(RemuxSession.liveReloadWait(age: 2.99, target: 2), 0)
+        XCTAssertEqual(RemuxSession.liveReloadWait(age: 3.03, target: 2), 0.97, accuracy: 0.001)
+        XCTAssertEqual(RemuxSession.liveReloadWait(age: 4, target: 2), 0)
+        XCTAssertEqual(RemuxSession.liveReloadWait(age: 1.5, target: 1), 0.5)
+        XCTAssertEqual(RemuxSession.liveReloadWait(age: 9, target: 6), 1)
+        XCTAssertEqual(RemuxSession.liveReloadWait(age: 10, target: 6), 0)
+    }
+
+    func testLatePlainReloadPicksUpTheFileLandingAcrossASplice() throws {
+        let s = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true, liveSegmentSeconds: 1))
+        defer { s.stop() }
+        let original = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        s.renditions = [original]
+        s.writeFinishedSegment(Data([1]), for: original, index: 0, bytes: 1, duration: 1)
+        XCTAssertTrue(s.mediaPlaylist().contains("seg0.m4s"))
+        XCTAssertEqual(s.livePlaylistEdges[""]?.segment, 0)
+        s.livePlaylistEdges[""]?.since = ProcessInfo.processInfo.systemUptime - 3.03
+        s.segmentWriter.asyncAfter(deadline: .now() + 0.05) {
+            let replacement = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+            s.stateLock.lock()
+            replacement.completed = original.completed
+            s.renditions = [replacement]
+            s.liveGenerationStarts[1] = 1
+            s.stateLock.unlock()
+            s.writeFinishedSegment(Data([2]), for: replacement, index: 1, bytes: 1, duration: 1)
+        }
+        let playlist = s.mediaPlaylist()
+        XCTAssertTrue(playlist.contains("init-g1.mp4"))
+        XCTAssertTrue(playlist.contains("seg1.m4s"))
+        XCTAssertEqual(s.livePlaylistEdges[""]?.segment, 1)
+    }
+
+    func testFirstLiveSegmentReportsOnlyOnceAfterThePrimaryFileLands() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, isLive: true))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        let audio = RemuxSession.Rendition(prefix: "a0", inputStreams: [], transcoder: nil)
+        session.renditions = [video, audio]
+        var reports = 0
+        session.onStage = { event in
+            guard event["stage"] as? String == "first_segment" else { return }
+            reports += 1
+            XCTAssertTrue(video.completed.contains(1))
+            XCTAssertTrue(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent(video.segmentName(1)).path))
+        }
+        defer { session.onStage = nil }
+        video.prunedWhileWriting.insert(0)
+        session.writeFinishedSegment(Data([1]), for: audio, index: 0, bytes: 1, duration: 1)
+        session.writeFinishedSegment(Data([1]), for: video, index: 0, bytes: 1, duration: 1)
+        XCTAssertEqual(reports, 0)
+        session.writeFinishedSegment(Data([1]), for: video, index: 1, bytes: 1, duration: 1)
+        session.writeFinishedSegment(Data([1]), for: video, index: 2, bytes: 1, duration: 1)
+        XCTAssertEqual(reports, 1)
+    }
+
     private func render(
         prefix: String = "",
         target: Int = 7,

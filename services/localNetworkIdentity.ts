@@ -39,11 +39,27 @@ export async function getLocalNetworkInfo(): Promise<LocalNetworkInfo | null> {
   }
 }
 
+let pathListeners = 0;
+let lastPath: boolean | null = null;
+
 /** Whether the device has a usable network path: the current answer first, then each change. A no-op off iOS. */
 export function subscribeNetworkPath(listener: (available: boolean) => void): () => void {
   if (Platform.OS !== "ios" || !NetworkInfo) return () => {};
-  const subscription = new NativeEventEmitter(NetworkInfo).addListener("onNetworkPath", (event: { available?: boolean }) => listener(event?.available === true));
-  return () => subscription.remove();
+  pathListeners += 1;
+  const subscription = new NativeEventEmitter(NetworkInfo).addListener("onNetworkPath", (event: { available?: boolean }) => {
+    lastPath = event?.available === true;
+    listener(lastPath);
+  });
+  // NetworkInfo.startObserving reports the current path once, to the first listener; a later one gets it from here.
+  if (lastPath !== null) listener(lastPath);
+  let removed = false;
+  return () => {
+    if (removed) return;
+    removed = true;
+    subscription.remove();
+    pathListeners -= 1;
+    if (pathListeners === 0) lastPath = null;
+  };
 }
 
 /** Parse dotted-quad IPv4 text into a number. Returns null for anything malformed. */

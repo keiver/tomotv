@@ -55,6 +55,8 @@ export interface PlaylistChannelSource {
   url: string;
   /** Where this device reads the playlist when that differs from `url`. */
   fetchUrl?: string;
+  /** Keep the last rows while this network cannot reach the playlist. */
+  deferred?: boolean;
   headers?: Record<string, string>;
   /** Streams and maps the playlist to rows; `enginePlaylistRows` is the stock loader. */
   loadRows: (source: PlaylistChannelSource) => Promise<PlaylistRows>;
@@ -198,7 +200,7 @@ function setStatus(record: SourceRecord, patch: Partial<PlaylistSourceStatus>): 
 
 function loadSource(record: SourceRecord): Promise<void> {
   // A load already running may be reading the old file while a newer one arrived: load once more after it.
-  if (record.loading) return record.loading.then(() => (record.stale && records.get(record.source.key) === record ? loadSource(record) : undefined));
+  if (record.loading) return record.loading.then(() => (!record.source.deferred && record.stale && records.get(record.source.key) === record ? loadSource(record) : undefined));
   const gen = generation;
   const loading = (async () => {
     record.stale = false;
@@ -206,6 +208,7 @@ function loadSource(record: SourceRecord): Promise<void> {
     try {
       const { rows, tvgUrls: declared } = await record.source.loadRows(record.source);
       if (gen !== generation || records.get(record.source.key) !== record) return;
+      if (record.source.deferred) return;
       record.rows = rows;
       record.tvgUrls = declared;
       record.loadedAt = Date.now();
@@ -269,6 +272,12 @@ export async function syncPlaylistSources(sources: readonly PlaylistChannelSourc
       records.set(source.key, record);
     } else {
       record.source = source;
+    }
+    if (source.deferred) {
+      record.stale = true;
+      record.failedAt = null;
+      setStatus(record, { state: "waiting" });
+      continue;
     }
     const fresh = record.loadedAt !== null && !record.stale && Date.now() - record.loadedAt < FRESH_TTL_MS;
     const backedOff = record.failedAt !== null && Date.now() - record.failedAt < FAILURE_TTL_MS;

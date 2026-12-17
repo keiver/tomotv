@@ -7,6 +7,7 @@
  * all of it and render identically anywhere.
  */
 import fs from "node:fs";
+import path from "node:path";
 import { execFileSync } from "node:child_process";
 import opentype from "opentype.js";
 
@@ -35,7 +36,14 @@ function shape(face, text) {
   const key = `${face.path}\u0000${text}`;
   const hit = shapeCache.get(key);
   if (hit) return hit;
-  const out = JSON.parse(execFileSync("hb-shape", ["--output-format=json", "--no-glyph-names", face.path, text], { encoding: "utf8" }));
+  let out;
+  try {
+    out = JSON.parse(execFileSync("hb-shape", ["--output-format=json", "--no-glyph-names", face.path, text], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }));
+  } catch (e) {
+    if (e.code === "ENOENT") throw new Error("hb-shape is not installed, and the screenshot type is set with it. Install it with: brew install harfbuzz");
+    throw new Error(`hb-shape could not shape ${JSON.stringify(text)} in ${path.basename(face.path)}: ${String(e.stderr ?? "").trim() || e.message}`);
+  }
+  if (!Array.isArray(out)) throw new Error(`hb-shape gave no glyph list for ${JSON.stringify(text)} in ${path.basename(face.path)}`);
   shapeCache.set(key, out);
   return out;
 }

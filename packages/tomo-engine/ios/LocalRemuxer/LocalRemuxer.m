@@ -28,6 +28,11 @@ RCT_EXTERN_METHOD(setLiveWindow
                   : (RCTPromiseResolveBlock)resolve rejecter
                   : (RCTPromiseRejectBlock)reject)
 
+RCT_EXTERN_METHOD(watchImageSubtitles
+                  : (nonnull NSString *)token streamIndex
+                  : (nonnull NSNumber *)streamIndex observing
+                  : (BOOL)observing)
+
 RCT_EXTERN_METHOD(setSubtitleTimeOffset
                   : (nonnull NSString *)token streamIndex
                   : (nonnull NSNumber *)streamIndex offsetMs
@@ -115,6 +120,16 @@ RCT_EXTERN_METHOD(measureLink
 RCT_EXTERN_METHOD(setLivePriority
                   : (nonnull NSString *)token priority
                   : (nonnull NSString *)priority resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(reserveRelay
+                  : (nonnull NSString *)key resolver
+                  : (RCTPromiseResolveBlock)resolve rejecter
+                  : (RCTPromiseRejectBlock)reject)
+
+RCT_EXTERN_METHOD(closeRelay
+                  : (nonnull NSString *)token resolver
                   : (RCTPromiseResolveBlock)resolve rejecter
                   : (RCTPromiseRejectBlock)reject)
 

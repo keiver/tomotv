@@ -13,9 +13,15 @@ const CIRCLE = IS_TV ? 104 : 66;
 const SLOT = CIRCLE + (IS_TV ? 24 : 10);
 const ICON = IS_TV ? 46 : 28;
 const LABEL = IS_TV ? 19 : 11;
+/** The space left between one full-size slot's label and the next. */
+const LABEL_GAP = 8;
+/** The widest a slot grows when the row has room to spare; its label widens with it. */
+const MAX_SLOT = IS_TV ? 140 : 84;
 const REST_FILL = withAlpha(COLORS.TEXT_PRIMARY, 0.14);
-/** Extra space between the toggles and the actions after them. */
+/** Extra space between the toggles and the actions after them, when they share one line. */
 const GROUP_GAP = IS_TV ? 40 : 14;
+/** Vertical space between the toggles and the actions when touch wraps the actions to their own line. */
+const ROW_GAP = 22;
 /** The smallest circle the phone row narrows to; past it the row wraps. */
 const MIN_CIRCLE = 56;
 /** How long an action report holds the caption before focus takes it back. */
@@ -24,6 +30,8 @@ const MESSAGE_MS = 2200;
 interface InfoActionRowProps {
   isFavorite?: boolean;
   isPlayed?: boolean;
+  /** A book: the played toggle says read where it says watched. */
+  read?: boolean;
   /** Progress was cleared while this panel has been open, so the snapshot is still restorable. */
   cleared?: boolean;
   /** Resolve false when the write did not land, so the caption reports what happened. Omit where no favorite is readable. */
@@ -44,18 +52,33 @@ interface InfoActionRowProps {
 
 export type InfoExtraAction = {
   key: string;
+  /** What the press does, shown under the circle. */
   label: string;
-  /** One word inside the circle. */
-  word: string;
   destructive?: boolean;
   onPress: () => void;
 } & ({ icon: keyof typeof Ionicons.glyphMap; symbol?: never } | { /** An SF Symbol name, drawn in place of an Ionicon. */ symbol: string; icon?: never });
 
-/** Slot and circle sizes that put every circle on one line of `width`, or the full sizes when they would fall under MIN_CIRCLE. */
+/** Slot and circle sizes for one line of `width`: slots widen up to MAX_SLOT with room to spare, and on touch narrow down to MIN_CIRCLE before the row wraps at full size. */
 export function fittedSlot(width: number, count: number): { slot: number; circle: number } {
-  const slot = count > 0 && width > 0 ? Math.min(SLOT, Math.floor(width / count)) : SLOT;
-  if (slot === SLOT || slot - 4 < MIN_CIRCLE) return { slot: SLOT, circle: CIRCLE };
-  return { slot, circle: slot - 4 };
+  const share = count > 0 && width > 0 ? Math.floor(width / count) : SLOT;
+  if (share >= SLOT) return { slot: Math.min(MAX_SLOT, share), circle: CIRCLE };
+  if (IS_TV || share - 4 < MIN_CIRCLE) return { slot: SLOT, circle: CIRCLE };
+  return { slot: share, circle: share - 4 };
+}
+
+/** Touch: whether `count` full-size slots and the gap between the toggles and the actions fit one line of `width`. */
+export function sharesOneLine(width: number, count: number): boolean {
+  return count * SLOT + GROUP_GAP <= width;
+}
+
+/** The label broken at the space nearest its middle; a label with no space comes back whole. */
+export function twoLines(label: string): string {
+  const middle = label.length / 2;
+  let at = -1;
+  for (let i = label.indexOf(" "); i !== -1; i = label.indexOf(" ", i + 1)) {
+    if (at === -1 || Math.abs(i - middle) < Math.abs(at - middle)) at = i;
+  }
+  return at === -1 ? label : `${label.slice(0, at)}\n${label.slice(at + 1)}`;
 }
 
 export type DownloadCircleState = "none" | "queued" | "downloading" | "paused" | "ready" | "failed";
@@ -66,8 +89,7 @@ interface ToggleCircle {
   icon: string;
   offIcon: string;
   selected: boolean;
-  word: string;
-  accessibilityLabel: string;
+  label: string;
   /** The write the press makes; `done` is what the caption reports when it lands. */
   run: () => boolean | Promise<boolean>;
   done: string;
@@ -79,7 +101,7 @@ interface ToggleCircle {
  *
  * One bare arrow throughout, always lit: the button is the circle, so a ringed glyph draws a
  * ring inside a ring, and a dim rest state would read as unavailable on an action that is not
- * a toggle. State lives in the caption.
+ * a toggle. State lives in the label.
  */
 const downloadCopy = (): Record<DownloadCircleState, { label: string; done: string }> => ({
   none: { label: t("info.download"), done: "" },
@@ -92,16 +114,16 @@ const downloadCopy = (): Record<DownloadCircleState, { label: string; done: stri
 
 /**
  * The panel's secondary controls: one circle per control, toggles first, each holding its
- * icon with its word underneath, and a caption under the row. Only the focused circle is filled.
+ * icon with what its next press does underneath. Only the focused circle is filled.
  *
- * On tvOS the caption names what the focused control's next press will do; on both platforms a
- * press replaces it with what just happened.
+ * The caption under the row is empty until a press, then reports what just happened.
  */
 type ActionKey = "favorite" | "watched" | "progress" | "download" | "stop" | `extra:${string}`;
 
 export function InfoActionRow({
   isFavorite = false,
   isPlayed = false,
+  read = false,
   cleared = false,
   onToggleFavorite,
   onToggleWatched,
@@ -137,23 +159,10 @@ export function InfoActionRow({
 
   // Labels state the press, not the noun, so the caption reads the same way the row acts.
   const favoriteLabel = isFavorite ? t("info.removeFavorite") : t("info.addFavorite");
-  const watchedLabel = isPlayed ? t("info.markUnwatched") : t("info.markWatched");
+  const watchedLabel = read ? (isPlayed ? t("info.markUnread") : t("info.markRead")) : isPlayed ? t("info.markUnwatched") : t("info.markWatched");
+  const watchedDone = read ? (isPlayed ? t("info.markedUnread") : t("info.markedRead")) : isPlayed ? t("info.markedUnwatched") : t("info.markedWatched");
   const progressLabel = cleared ? t("info.restoreProgress") : t("info.clearProgress");
   const download = downloadCopy()[downloadState ?? "none"];
-  const focusLabel =
-    focused === "favorite"
-      ? favoriteLabel
-      : focused === "watched"
-        ? watchedLabel
-        : focused === "progress"
-          ? progressLabel
-          : focused === "download"
-            ? download.label
-            : focused === "stop"
-              ? stopSpent
-                ? ""
-                : t("liveTv.stopRecording")
-              : (extras.find((extra) => focused === `extra:${extra.key}`)?.label ?? "");
 
   // Awaited: reporting before the write lands claims a success the server can still refuse,
   // and a glyph this small cannot contradict the caption afterwards.
@@ -173,9 +182,9 @@ export function InfoActionRow({
   const circleFor = (key: ActionKey, alarm = false) => ({ ...circleStyle, backgroundColor: focused === key ? (alarm ? COLORS.DESTRUCTIVE : accent) : REST_FILL });
   // Actions carry the pill CTA's border; toggles never do.
   const actionFor = (key: ActionKey, alarm = false) => ({ ...circleFor(key, alarm), borderWidth: BUTTON_BORDER_WIDTH, borderColor: alarm ? COLORS.DESTRUCTIVE : accent });
-  const wordFor = (key: ActionKey, word: string) => (
-    <Text style={[styles.label, { maxWidth: fitted.slot - 4 }, focused === key && styles.labelFocused]} numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.6}>
-      {word}
+  const labelFor = (key: ActionKey, label: string) => (
+    <Text style={[styles.label, { maxWidth: fitted.slot - (fitted.slot >= SLOT ? LABEL_GAP : 4) }, focused === key && styles.labelFocused]} numberOfLines={2}>
+      {twoLines(label)}
     </Text>
   );
 
@@ -187,8 +196,7 @@ export function InfoActionRow({
             icon: "heart.fill",
             offIcon: "heart.slash",
             selected: isFavorite,
-            word: t("info.word.favorite"),
-            accessibilityLabel: favoriteLabel,
+            label: favoriteLabel,
             run: onToggleFavorite,
             done: isFavorite ? t("info.removedFavorite") : t("info.addedFavorite"),
           },
@@ -201,10 +209,9 @@ export function InfoActionRow({
             icon: "eye.fill",
             offIcon: "eye.slash",
             selected: isPlayed,
-            word: t("info.word.watched"),
-            accessibilityLabel: watchedLabel,
+            label: watchedLabel,
             run: onToggleWatched,
-            done: isPlayed ? t("info.markedUnwatched") : t("info.markedWatched"),
+            done: watchedDone,
           },
         ]
       : []),
@@ -216,8 +223,7 @@ export function InfoActionRow({
             icon: "bookmark.fill",
             offIcon: "bookmark.slash",
             selected: !cleared,
-            word: t("info.word.progress"),
-            accessibilityLabel: progressLabel,
+            label: progressLabel,
             run: onToggleProgress,
             done: cleared ? t("info.progressRestored") : t("info.progressCleared"),
           },
@@ -228,89 +234,107 @@ export function InfoActionRow({
   const count = toggles.length + (onStopRecording || stopSpent ? 1 : 0) + (onToggleDownload && downloadState ? 1 : 0) + extras.length;
   const firstAction: ActionKey | undefined =
     toggles.length === 0 ? undefined : onStopRecording || stopSpent ? "stop" : onToggleDownload && downloadState ? "download" : extras[0] && `extra:${extras[0].key}`;
-  const gap = firstAction ? GROUP_GAP : 0;
-  const fitted = IS_TV ? { slot: SLOT, circle: CIRCLE } : fittedSlot(rowWidth - gap, count);
+  const actionCount = count - toggles.length;
+  // Touch lays the toggles and the actions out as two groups: side by side when one line holds both at full size, the actions wrapped below otherwise.
+  const grouped = !IS_TV && toggles.length > 0 && actionCount > 0;
+  const gap = IS_TV && firstAction ? GROUP_GAP : 0;
+  const fitted = !grouped ? fittedSlot(rowWidth - gap, count) : sharesOneLine(rowWidth, count) ? fittedSlot(rowWidth - GROUP_GAP, count) : fittedSlot(rowWidth, Math.max(toggles.length, actionCount));
   const slotStyle = [styles.slot, { width: fitted.slot }];
   const actionSlot = (key: ActionKey) => (key === firstAction ? [...slotStyle, { marginLeft: gap }] : slotStyle);
   const circleStyle = { ...styles.circle, width: fitted.circle, height: fitted.circle, minHeight: fitted.circle };
 
+  const toggleGroup = toggles.map((toggle) => (
+    <View key={toggle.key} style={slotStyle}>
+      <FocusableButton
+        variant="secondary"
+        style={circleFor(toggle.key)}
+        icon={symbol(toggle.key, toggle.selected ? toggle.icon : toggle.offIcon)}
+        accessibilityLabel={toggle.label}
+        accessibilityState={{ selected: toggle.selected }}
+        onFocus={() => setFocused(toggle.key)}
+        onBlur={() => blur(toggle.key)}
+        onPress={press(toggle.run, toggle.done)}
+      />
+      {labelFor(toggle.key, toggle.label)}
+    </View>
+  ));
+
+  const actionGroup = (
+    <>
+      {(!!onStopRecording || stopSpent) && (
+        // Always lit and red: one irreversible press, never a toggle. A bare glyph, since the
+        // button is the circle (see the download arrow).
+        <View style={actionSlot("stop")}>
+          <FocusableButton
+            variant="secondary"
+            style={actionFor("stop", true)}
+            icon={glyph("stop", "stop", COLORS.DESTRUCTIVE, true)}
+            accessibilityLabel={t("liveTv.stopRecording")}
+            accessibilityState={{ disabled: stopSpent }}
+            onFocus={() => setFocused("stop")}
+            onBlur={() => blur("stop")}
+            onPress={onStopRecording ? press(onStopRecording, t("liveTv.recordingStopped")) : undefined}
+          />
+          {labelFor("stop", t("liveTv.stopRecording"))}
+        </View>
+      )}
+      {!!onToggleDownload && !!downloadState && (
+        // Always lit: this is an action, not a toggle. Every state it renders in is a press
+        // worth making, "none" most of all. Failure takes the ink; the label carries state.
+        <View style={actionSlot("download")}>
+          <FocusableButton
+            variant="secondary"
+            style={actionFor("download", downloadState === "failed")}
+            icon={glyph("download", "arrow-down", downloadState === "failed" ? COLORS.DESTRUCTIVE : accent, downloadState === "failed")}
+            accessibilityLabel={download.label}
+            accessibilityState={{ selected: downloadState === "ready" }}
+            onFocus={() => setFocused("download")}
+            onBlur={() => blur("download")}
+            onPress={press(onToggleDownload, download.done)}
+          />
+          {labelFor("download", download.label)}
+        </View>
+      )}
+      {extras.map((extra) => {
+        const key = `extra:${extra.key}` as const;
+        return (
+          <View key={extra.key} style={actionSlot(key)}>
+            <FocusableButton
+              variant="secondary"
+              style={actionFor(key, extra.destructive)}
+              icon={extra.symbol !== undefined ? symbol(key, extra.symbol) : glyph(key, extra.icon, extra.destructive ? COLORS.DESTRUCTIVE : accent, extra.destructive)}
+              accessibilityLabel={extra.label}
+              onFocus={() => setFocused(key)}
+              onBlur={() => blur(key)}
+              onPress={extra.onPress}
+            />
+            {labelFor(key, extra.label)}
+          </View>
+        );
+      })}
+    </>
+  );
+
   return (
-    <View style={styles.wrap} onLayout={IS_TV ? undefined : (event) => setRowWidth(event.nativeEvent.layout.width)}>
-      <View style={styles.row}>
-        {toggles.map((toggle) => (
-          <View key={toggle.key} style={slotStyle}>
-            <FocusableButton
-              variant="secondary"
-              style={circleFor(toggle.key)}
-              icon={symbol(toggle.key, toggle.selected ? toggle.icon : toggle.offIcon)}
-              accessibilityLabel={toggle.accessibilityLabel}
-              accessibilityState={{ selected: toggle.selected }}
-              onFocus={() => setFocused(toggle.key)}
-              onBlur={() => blur(toggle.key)}
-              onPress={press(toggle.run, toggle.done)}
-            />
-            {wordFor(toggle.key, toggle.word)}
-          </View>
-        ))}
-        {(!!onStopRecording || stopSpent) && (
-          // Always lit and red: one irreversible press, never a toggle. A bare glyph, since the
-          // button is the circle (see the download arrow).
-          <View style={actionSlot("stop")}>
-            <FocusableButton
-              variant="secondary"
-              style={actionFor("stop", true)}
-              icon={glyph("stop", "stop", COLORS.DESTRUCTIVE, true)}
-              accessibilityLabel={t("liveTv.stopRecording")}
-              accessibilityState={{ disabled: stopSpent }}
-              onFocus={() => setFocused("stop")}
-              onBlur={() => blur("stop")}
-              onPress={onStopRecording ? press(onStopRecording, t("liveTv.recordingStopped")) : undefined}
-            />
-            {wordFor("stop", t("info.word.stop"))}
-          </View>
-        )}
-        {!!onToggleDownload && !!downloadState && (
-          // Always lit: this is an action, not a toggle. Every state it renders in is a press
-          // worth making, "none" most of all. Failure takes the ink; the caption carries state.
-          <View style={actionSlot("download")}>
-            <FocusableButton
-              variant="secondary"
-              style={actionFor("download", downloadState === "failed")}
-              icon={glyph("download", "arrow-down", downloadState === "failed" ? COLORS.DESTRUCTIVE : accent, downloadState === "failed")}
-              accessibilityLabel={download.label}
-              accessibilityState={{ selected: downloadState === "ready" }}
-              onFocus={() => setFocused("download")}
-              onBlur={() => blur("download")}
-              onPress={press(onToggleDownload, download.done)}
-            />
-            {wordFor("download", t("info.word.download"))}
-          </View>
-        )}
-        {extras.map((extra) => {
-          const key = `extra:${extra.key}` as const;
-          return (
-            <View key={extra.key} style={actionSlot(key)}>
-              <FocusableButton
-                variant="secondary"
-                style={actionFor(key, extra.destructive)}
-                icon={extra.symbol !== undefined ? symbol(key, extra.symbol) : glyph(key, extra.icon, extra.destructive ? COLORS.DESTRUCTIVE : accent, extra.destructive)}
-                accessibilityLabel={extra.label}
-                onFocus={() => setFocused(key)}
-                onBlur={() => blur(key)}
-                onPress={extra.onPress}
-              />
-              {wordFor(key, extra.word)}
-            </View>
-          );
-        })}
-      </View>
-      {/* Height is reserved, so the panel never reflows as focus enters and leaves the row. */}
+    <View style={styles.wrap} onLayout={(event) => setRowWidth(event.nativeEvent.layout.width)}>
+      {grouped ? (
+        <View style={styles.groups}>
+          <View style={styles.row}>{toggleGroup}</View>
+          <View style={styles.row}>{actionGroup}</View>
+        </View>
+      ) : (
+        <View style={styles.row}>
+          {toggleGroup}
+          {actionGroup}
+        </View>
+      )}
+      {/* Height is reserved, so the panel never reflows when a report comes and goes. */}
       <Text
         style={[styles.caption, message && (message.failed ? styles.captionFailed : styles.captionStatus)]}
         numberOfLines={1}
         accessibilityElementsHidden
         importantForAccessibility="no-hide-descendants">
-        {message?.text || focusLabel}
+        {message?.text}
       </Text>
     </View>
   );
@@ -318,10 +342,10 @@ export function InfoActionRow({
 
 const styles = StyleSheet.create({
   // Capped at the panel's width, so circles past it wrap to a centred second line instead of
-  // hanging off both sides (iPhone Duo's closed screen, beside its side column). On touch it
-  // spans that width, which the slots are fitted to.
+  // hanging off both sides (iPhone Duo's closed screen, beside its side column). It spans
+  // that width, which the slots are fitted to.
   wrap: {
-    alignSelf: IS_TV ? "center" : "stretch",
+    alignSelf: "stretch",
     alignItems: "center",
     maxWidth: "100%",
   },
@@ -330,6 +354,13 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
+  },
+  groups: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    justifyContent: "center",
+    columnGap: GROUP_GAP,
+    rowGap: ROW_GAP,
   },
   slot: {
     width: SLOT,
@@ -363,7 +394,6 @@ const styles = StyleSheet.create({
     color: COLORS.TEXT_SECONDARY,
     textAlign: "center",
   },
-  // A report of something that just happened, not the name of what focus is on.
   captionStatus: {
     color: COLORS.SUCCESS,
   },

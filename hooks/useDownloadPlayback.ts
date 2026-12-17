@@ -12,7 +12,7 @@ import { useCallback, useMemo } from "react";
  * One kind per queue is not a preference. Audio plays through the native queue player and
  * video through the engine, so a mixed queue would advance into a player that cannot take it.
  */
-function queueableWith(entries: DownloadEntry[], like: DownloadEntry): JellyfinVideoItem[] {
+export function queueableWith(entries: DownloadEntry[], like: DownloadEntry): JellyfinVideoItem[] {
   const wantAudio = isAudioItem(like.item);
   return entries.filter((entry) => entry.state === "ready" && isAudioItem(entry.item) === wantAudio).map((entry) => entry.item);
 }

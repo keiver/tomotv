@@ -7,6 +7,7 @@
 //  shares nothing with it but the link. Frames land in the chapter frame pool.
 //
 
+import CoreGraphics
 import Foundation
 import Libavcodec
 import Libavformat
@@ -162,7 +163,7 @@ final class FrameGrabber {
             if touch(url) { return url }
             guard !isCancelled, open() else { return nil }
             let started = Date()
-            guard let picture = pick(ms: ms, alternatives: alternatives, nearestFromStart: nearestFromStart, batch: batch),
+            guard let picture = pick(ms: ms, alternatives: alternatives, nearestFromStart: nearestFromStart, batch: batch, poster: enhanced),
                   write(picture, to: url, enhanced: enhanced) else { return nil }
             if !alternatives.isEmpty || batch > 1 {
                 NSLog("[FrameGrabber] %@", String(format: "picked %lldms took %lldms luma %.0f contrast %.0f %@ crop %@ %.0fms",
@@ -663,7 +664,7 @@ final class FrameGrabber {
         let score: FrameScore
         /// RGB colour distribution, for the representative-of-the-batch pick.
         let histogram: [Double]
-        /// The position asked for and the matrix the RGB came through, for the log.
+        /// The position asked for, and the matrix and wide colour space the RGB came through, for the log.
         let ms: Int64
         let matrix: String
         /// The frame's own timestamp in the stream's time base, what a second decode of it seeks by.
@@ -693,18 +694,19 @@ final class FrameGrabber {
     /// representative (ffmpeg's thumbnail measure), decoded once more with the batch's bars cut off.
     /// Otherwise the frame at `ms`, or with alternatives the first usable among them in order, else
     /// the most contrasted seen.
-    private func pick(ms: Int64, alternatives: [Int64], nearestFromStart: Bool, batch: Int) -> Picture? {
+    private func pick(ms: Int64, alternatives: [Int64], nearestFromStart: Bool, batch: Int, poster: Bool) -> Picture? {
         let started = Date()
         if batch > 1 {
-            let pictures = decode(target: .milliseconds(ms), nearestFromStart: nearestFromStart, batch: batch, started: started)
+            let pictures = decode(target: .milliseconds(ms), nearestFromStart: nearestFromStart, batch: batch, started: started, poster: poster)
             guard let best = representative(pictures) else { return nil }
             guard let crop = Self.crop(across: pictures), best.pts != SWIFT_AV_NOPTS_VALUE else { return best }
             return decode(target: .keyframe(pts: best.pts, ms: best.ms), nearestFromStart: nearestFromStart,
-                          batch: 1, started: started, crop: crop).first ?? best
+                          batch: 1, started: started, crop: crop, poster: poster).first ?? best
         }
         var best: Picture?
         for candidate in [ms] + alternatives {
-            guard let picture = decode(target: .milliseconds(candidate), nearestFromStart: nearestFromStart, batch: 1, started: started).first else { continue }
+            guard let picture = decode(target: .milliseconds(candidate), nearestFromStart: nearestFromStart, batch: 1, started: started,
+                                       poster: poster).first else { continue }
             if alternatives.isEmpty || picture.forward { return picture }
             if picture.score.isUsable { return picture }
             if best.map({ picture.score.contrast > $0.score.contrast }) ?? true { best = picture }
@@ -756,7 +758,8 @@ final class FrameGrabber {
 
     /// Keyframes at or after the target: one for a chapter grab, a run of `batch` for a poster. A seek
     /// that the index refuses reopens at the start and reads forward, the reachable frames standing in.
-    private func decode(target: Target, nearestFromStart: Bool, batch: Int, started: Date, crop: CropFraction? = nil) -> [Picture] {
+    private func decode(target: Target, nearestFromStart: Bool, batch: Int, started: Date, crop: CropFraction? = nil,
+                        poster: Bool = false) -> [Picture] {
         guard let opened = input else { return [] }
         let ms = target.ms
         let containerStart = opened.pointee.start_time == SWIFT_AV_NOPTS_VALUE ? 0 : opened.pointee.start_time
@@ -816,7 +819,8 @@ final class FrameGrabber {
             if readPacket(input, pkt) < 0 {
                 // End of file: drain the decoder for a frame it may still hold.
                 _ = avcodec_send_packet(decoder, nil)
-                if avcodec_receive_frame(decoder, frame) >= 0, let picture = makePicture(from: frame, stream: stream, ms: ms, forward: forward, crop: crop) {
+                if avcodec_receive_frame(decoder, frame) >= 0,
+                   let picture = makePicture(from: frame, stream: stream, ms: ms, forward: forward, crop: crop, poster: poster) {
                     results.append(picture)
                 }
                 break
@@ -844,12 +848,14 @@ final class FrameGrabber {
                 if forward {
                     let pts = frame.pointee.best_effort_timestamp
                     if pts != SWIFT_AV_NOPTS_VALUE, reached(pts, stream.pointee.time_base) {
-                        if let picture = makePicture(from: frame, stream: stream, ms: ms, forward: true, crop: crop) { results.append(picture) }
+                        if let picture = makePicture(from: frame, stream: stream, ms: ms, forward: true, crop: crop, poster: poster) {
+                            results.append(picture)
+                        }
                         arrived = true
                         break
                     }
                     av_frame_unref(kept); av_frame_ref(kept, frame); keptValid = true
-                } else if let picture = makePicture(from: frame, stream: stream, ms: ms, forward: false, crop: crop) {
+                } else if let picture = makePicture(from: frame, stream: stream, ms: ms, forward: false, crop: crop, poster: poster) {
                     results.append(picture)
                 }
             }
@@ -858,7 +864,8 @@ final class FrameGrabber {
             if !forward, results.count >= batch { break readLoop }
         }
         // A forward read that never reached the target: the last frame decoded stands in.
-        if forward, results.isEmpty, keptValid, let picture = makePicture(from: kept, stream: stream, ms: ms, forward: true, crop: crop) {
+        if forward, results.isEmpty, keptValid,
+           let picture = makePicture(from: kept, stream: stream, ms: ms, forward: true, crop: crop, poster: poster) {
             results.append(picture)
         }
         // Only a slow grab is worth a line: a full grid decodes one batch per card, and the number
@@ -874,7 +881,7 @@ final class FrameGrabber {
     /// Scales a decoded frame to the JPEG size and reads its score and histogram off it. Called
     /// while `frame` still holds this picture, before the next receive overwrites it.
     private func makePicture(from decoded: UnsafeMutablePointer<AVFrame>, stream: UnsafeMutablePointer<AVStream>,
-                             ms: Int64, forward: Bool, crop: CropFraction? = nil) -> Picture? {
+                             ms: Int64, forward: Bool, crop: CropFraction? = nil, poster: Bool = false) -> Picture? {
         let w = Int(decoded.pointee.width)
         let h = Int(decoded.pointee.height)
         guard w > 0, h > 0 else { return nil }
@@ -896,9 +903,12 @@ final class FrameGrabber {
         // Every pixel goes through libswscale, whatever the source format: 8-bit, 10-bit,
         // 4:2:2 and 4:1:1 alike, and never through a Swift loop.
         let srcFormat = AVPixelFormat(rawValue: decoded.pointee.format)
+        // A PQ, HLG or BT.2020 frame is scaled to 16 bits a channel and tone-mapped to SDR sRGB before anything reads it.
+        let wide = Self.wideSpace(of: decoded)
+        let bytesPerPixel = wide == nil ? 4 : 8
         sws = sws_getCachedContext(sws, Int32(w), Int32(h), srcFormat,
-                                   Int32(outW), Int32(outH), AV_PIX_FMT_RGBA,
-                                   Int32(SWS_BILINEAR.rawValue), nil, nil, nil)
+                                   Int32(outW), Int32(outH), wide == nil ? AV_PIX_FMT_RGBA : AV_PIX_FMT_RGBA64LE,
+                                   Int32((poster ? SWS_LANCZOS : SWS_BILINEAR).rawValue), nil, nil, nil)
         guard let sws else { return nil }
         // Left unset, libswscale converts every YUV frame as BT.601 limited range.
         let fullRange: Int32 = decoded.pointee.color_range == AVCOL_RANGE_JPEG ? 1 : 0
@@ -906,22 +916,27 @@ final class FrameGrabber {
         sws_setColorspaceDetails(sws, sws_getCoefficients(matrix.coefficients), fullRange,
                                  sws_getCoefficients(SWS_CS_DEFAULT), 1, 0, 1 << 16, 1 << 16)
 
-        var rgba = Data(count: outW * outH * 4)
-        let rows: Int32 = rgba.withUnsafeMutableBytes { raw -> Int32 in
+        var scaled = Data(count: outW * outH * bytesPerPixel)
+        let rows: Int32 = scaled.withUnsafeMutableBytes { raw -> Int32 in
             guard let dst = raw.bindMemory(to: UInt8.self).baseAddress else { return 0 }
             var srcData = (0 ..< 4).map { plane(decoded, $0).map { UnsafePointer($0) } }
             var srcStride = (0 ..< 4).map { linesize(decoded, $0) }
             var dstData: [UnsafeMutablePointer<UInt8>?] = [dst, nil, nil, nil]
-            var dstStride: [Int32] = [Int32(outW * 4), 0, 0, 0]
+            var dstStride: [Int32] = [Int32(outW * bytesPerPixel), 0, 0, 0]
             return sws_scale(sws, &srcData, &srcStride, 0, Int32(h), &dstData, &dstStride)
         }
         guard rows > 0 else { return nil }
+        var rgba = scaled
+        if let wide {
+            guard let sdr = ImageWriter.sdr(scaled, width: outW, height: outH, space: wide.space) else { return nil }
+            rgba = sdr
+        }
         var picture = (rgba: rgba, width: outW, height: outH)
         if let crop { picture = Self.cut(rgba, width: outW, height: outH, to: crop, size: cutSize) }
         return Picture(rgba: picture.rgba, width: picture.width, height: picture.height, forward: forward,
                        score: FrameScore(rgba: picture.rgba, width: picture.width, height: picture.height),
                        histogram: FrameScore.histogram(rgba: picture.rgba, width: picture.width, height: picture.height),
-                       ms: ms, matrix: matrix.name + (fullRange == 1 ? " full" : ""),
+                       ms: ms, matrix: matrix.name + (fullRange == 1 ? " full" : "") + (wide.map { " " + $0.name } ?? ""),
                        pts: decoded.pointee.best_effort_timestamp,
                        box: crop == nil ? FrameScore.contentBox(rgba: rgba, width: outW, height: outH) : nil,
                        crop: crop)
@@ -969,6 +984,15 @@ final class FrameGrabber {
         default:
             let hd = frame.pointee.width >= 1280 || frame.pointee.height > 576
             return hd ? (SWS_CS_ITU709, "bt709 untagged") : (SWS_CS_ITU601, "bt601 untagged")
+        }
+    }
+
+    /// The colour space a frame's RGB is in when it is not SDR BT.709: by its transfer for PQ and HLG, else by BT.2020 primaries.
+    private static func wideSpace(of frame: UnsafeMutablePointer<AVFrame>) -> (space: CFString, name: String)? {
+        switch frame.pointee.color_trc {
+        case AVCOL_TRC_SMPTE2084: return (CGColorSpace.itur_2100_PQ, "pq")
+        case AVCOL_TRC_ARIB_STD_B67: return (CGColorSpace.itur_2100_HLG, "hlg")
+        default: return frame.pointee.color_primaries == AVCOL_PRI_BT2020 ? (CGColorSpace.itur_2020, "bt2020") : nil
         }
     }
 

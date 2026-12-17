@@ -25,6 +25,11 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 const IS_TV = Platform.isTV;
 
+// A short recording can contain video. Exclude only files Jellyfin reports as empty across every source.
+function hasRecordingFile(item: JellyfinItem): boolean {
+  return !item.MediaSources?.length || item.MediaSources.some((source) => source.Size !== 0);
+}
+
 /**
  * The guide's recordings: what records now, what is set to record and the series rules above the finished recordings.
  * A root route: TV crossfades it, phone pushes it under a native bar.
@@ -34,7 +39,7 @@ export default function RecordingsScreen() {
   const { accent } = useCardPalette();
   const isScreenFocused = useIsFocused();
   const insets = useSafeAreaInsets();
-  // "Show in Folder" on a recording lands here with the card to mark.
+  // "Show in folder" on a recording lands here with the card to mark.
   const { focusId } = useLocalSearchParams<{ focusId?: string }>();
   const openItem = useOpenShelfItem();
   const onItemLongPress = useItemLongPress();
@@ -72,7 +77,7 @@ export default function RecordingsScreen() {
     const load =
       filterKey && folderId ? Promise.all(folderIds.map((id) => fetchFilteredVideos(id, filters))).then((pages) => ({ items: pages.flat().sort(compareItems(filters)) })) : fetchRecordings();
     load
-      .then(({ items }) => !cancelled && setRecordings({ items, isLoading: false, error: null }))
+      .then(({ items }) => !cancelled && setRecordings({ items: items.filter(hasRecordingFile), isLoading: false, error: null }))
       .catch((err) => {
         logger.warn("Recordings load failed", err, { screen: "Recordings" });
         if (!cancelled) setRecordings((current) => ({ ...current, isLoading: false, error: err instanceof Error ? err.message : String(err) }));
@@ -95,7 +100,7 @@ export default function RecordingsScreen() {
   const crumbs = useMemo<FolderStackEntry[] | undefined>(() => (folderId ? [{ id: folderId, name: title, type: "folder" }] : undefined), [folderId, title]);
   const handleOpenFilters = useCallback(() => {
     if (!folderId) return;
-    router.push({ pathname: "/filters", params: { folderId, name: title, libraryId: folderId, libraryName: title } });
+    router.push({ pathname: "/filters", params: { folderId, name: title, libraryId: folderId, libraryName: title, flatOnly: "true" } });
   }, [router, folderId, title]);
 
   // The schedule above the recordings, and Stop All, only for an account that may manage recordings.

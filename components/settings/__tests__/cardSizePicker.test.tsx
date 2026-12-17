@@ -2,9 +2,16 @@
 import React from "react";
 import { StyleSheet } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
-import { CardSizePicker, previewMetrics } from "@/components/settings/CardSizePicker";
+import { CardSizePicker, optionLook, previewMetrics } from "@/components/settings/CardSizePicker";
 
 describe("CardSizePicker", () => {
+  it("off TV rings the chosen card and never draws a focus frame or a focused label", () => {
+    expect(optionLook(true, false)).toEqual({ ringed: true, framed: false, label: "chosen" });
+    expect(optionLook(false, false)).toEqual({ ringed: false, framed: false, label: "resting" });
+    expect(optionLook(false, true)).toEqual({ ringed: false, framed: false, label: "resting" });
+    expect(optionLook(true, true)).toEqual({ ringed: true, framed: false, label: "chosen" });
+  });
+
   it("scales the miniature card, its corners and its stand with the size", () => {
     const small = previewMetrics(0.75);
     const own = previewMetrics(1);

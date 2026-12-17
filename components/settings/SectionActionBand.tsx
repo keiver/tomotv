@@ -2,7 +2,7 @@ import { SectionFooter } from "@/components/settings/SectionFooter";
 import { COLORS } from "@/constants/colors";
 import { Ionicons } from "@expo/vector-icons";
 import React, { type ComponentProps } from "react";
-import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 
 /** Shorter than a row, so the card's last band reads as a rule rather than another entry. */
 const BAND_HEIGHT = Platform.isTV ? 56 : 38;
@@ -16,6 +16,8 @@ interface SectionActionBandProps {
   onPress: () => void;
   /** Presses drop and the band dims; it stays focusable so TV focus is never ejected. */
   disabled?: boolean;
+  /** A spinner stands in for the glyph and presses drop, without the dimming. */
+  isLoading?: boolean;
   hint?: string;
   layout?: ComponentProps<typeof SectionFooter>["layout"];
 }
@@ -25,21 +27,21 @@ interface SectionActionBandProps {
  * width, square across the top, the card's corners at the bottom. Phone wraps it in
  * SectionFooter; tvOS leaves it bare because the footer's overlay would occlude it from focus.
  */
-export function SectionActionBand({ icon, label, onPress, disabled = false, hint, layout }: SectionActionBandProps) {
+export function SectionActionBand({ icon, label, onPress, disabled = false, isLoading = false, hint, layout }: SectionActionBandProps) {
   const band = (
     <Pressable
       style={[styles.band, disabled && styles.bandDisabled]}
-      onPress={disabled ? undefined : onPress}
+      onPress={disabled || isLoading ? undefined : onPress}
       hitSlop={{ top: TOUCH_SLOP, bottom: TOUCH_SLOP }}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityHint={hint}
-      accessibilityState={{ disabled }}
+      accessibilityState={{ disabled: disabled || isLoading, busy: isLoading }}
       tvParallaxProperties={{ enabled: false }}>
       {({ focused }) => (
         <>
           <View style={styles.row} pointerEvents="none">
-            <Ionicons name={icon} size={ICON_SIZE} color={COLORS.TEXT_PRIMARY} style={styles.mark} />
+            {isLoading ? <ActivityIndicator color={COLORS.TEXT_PRIMARY} size="small" /> : <Ionicons name={icon} size={ICON_SIZE} color={COLORS.TEXT_PRIMARY} style={styles.mark} />}
             <Text style={styles.label}>{label}</Text>
           </View>
           {focused ? <View style={styles.focusRing} pointerEvents="none" /> : null}

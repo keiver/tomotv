@@ -11,7 +11,7 @@ jest.mock("@/components/MarqueeText", () => {
   return { MarqueeText: ({ children, style }: { children: React.ReactNode; style: object }) => <Text style={style}>{children}</Text> };
 });
 jest.mock("@/components/live-tv/live-clip", () => ({ LiveClip: () => null }));
-jest.mock("@/components/live-tv/live-freshness-badge", () => ({ LiveFreshnessBadge: () => null, LIVE_FRESH_MS: 15_000 }));
+jest.mock("@/components/live-tv/multiview-freshness", () => ({ MultiviewFreshnessBadge: () => null }));
 jest.mock("@/hooks/useItemPoster", () => ({ useItemPoster: () => ({ uri: "https://server/poster.jpg" }) }));
 jest.mock("@/hooks/useMinuteClock", () => ({ useMinuteClock: () => 0 }));
 jest.mock("@/hooks/useNowPlaying", () => ({ useIsNowPlaying: () => false, useNowPlayingVideo: () => ({ active: false, playing: false }), useOpenNowPlaying: () => jest.fn() }));
@@ -105,10 +105,12 @@ describe("card base and corner notch on TV", () => {
     act(() => live.unmount());
   });
 
-  it("on TV the corner notch is rasterized", () => {
+  it("on TV the corner notch casts its shadow from its filled body, not from its unfilled outer view", () => {
     const tree = mount(<CardCornerNotch segments={[{ label: "S01E05" }]} />);
     const anchor = tree.root.findAll((n) => n.props.testID === "card-corner-notch" && typeof n.type === "string")[0];
-    expect(anchor.props.shouldRasterizeIOS).toBe(true);
+    expect(anchor.props.shouldRasterizeIOS).toBeUndefined();
+    expect(StyleSheet.flatten(anchor.props.style).shadowOpacity).toBeUndefined();
+    expect(StyleSheet.flatten(tree.root.findByProps({ testID: "card-corner-notch-body" }).props.style)).toMatchObject({ shadowOpacity: 0.5 });
     act(() => tree.unmount());
   });
 

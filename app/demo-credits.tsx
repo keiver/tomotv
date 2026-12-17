@@ -5,17 +5,18 @@ import { SectionFooter } from "@/components/settings/SectionFooter";
 import { CARD_HEADER_HEIGHT, SectionListCard, type RowGroup, type RowPlace } from "@/components/settings/SectionListCard";
 import { IS_PAD, POSTER_ROW_HEIGHT, settingsStyles, sideInsets, SUBTITLE_LINE_HEIGHT, TITLE_LINE_HEIGHT } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import {
   BUNDLED_DEMO_CREDITS,
   creditLibraries,
   DEMO_CREDITS_URL,
-  distinctLicences,
+  distinctLicenses,
   fetchDemoCredits,
-  licenceShortName,
+  licenseShortName,
   newerManifest,
   type DemoCredit,
   type DemoCredits,
-  type DemoLicence,
+  type DemoLicense,
 } from "@/services/demoCredits";
 import { t } from "@/services/i18n";
 import { logger } from "@/utils/logger";
@@ -37,7 +38,7 @@ function openPage(url: string) {
   void Linking.openURL(url).catch((error) => logger.warn("Credits link failed to open", error, { service: "DemoCreditsScreen" }));
 }
 
-type CreditRow = { item: DemoCredit; licence?: undefined } | { item?: undefined; licence: DemoLicence };
+type CreditRow = { item: DemoCredit; license?: undefined } | { item?: undefined; license: DemoLicense };
 
 /** Whole rows that fill the screen's height under the intro, the first subgroup header and the card's footer budgeted. */
 export function visibleCreditRows(viewport: number, listTop: number, footerHeight: number): number {
@@ -46,14 +47,14 @@ export function visibleCreditRows(viewport: number, listTop: number, footerHeigh
 }
 
 const itemKey = (item: DemoCredit) => `${item.library}/${item.title}`;
-const rowKey = (row: CreditRow) => (row.item ? itemKey(row.item) : `licence/${row.licence.licence}`);
+const rowKey = (row: CreditRow) => (row.item ? itemKey(row.item) : `license/${row.license.license}`);
 
 /**
- * Every item on the demo server with its maker, licence, source and picture, pushed from the
+ * Every item on the demo server with its maker, license, source and picture, pushed from the
  * Demo credits row under About. One card for the whole list, a subgroup per library, and the
  * page itself never scrolls: the card's rows do. On phone and Mac a row opens its source page
- * and its trailing button the licence page. On TV nothing opens: the licence name sits at the
- * row's edge as plain text and a last subgroup lists each licence with its page. Opens on the
+ * and its trailing button the license page. On TV nothing opens: the license name sits at the
+ * row's edge as plain text and a last subgroup lists each license with its page. Opens on the
  * manifest the app ships, then asks the server
  * for its current one and swaps it in when it is newer; a server that does not answer changes
  * nothing. The Menu/back button pops the route.
@@ -82,7 +83,7 @@ export default function DemoCreditsScreen() {
       data: group.items.map((item) => ({ item })),
     }));
     if (!IS_TV) return libraries;
-    return [...libraries, { title: t("demo.licencesHeader"), data: distinctLicences(credits.items).map((licence) => ({ licence })) }];
+    return [...libraries, { title: t("demo.licensesHeader"), data: distinctLicenses(credits.items).map((license) => ({ license })) }];
   }, [credits]);
   const firstKey = groups[0]?.data[0] ? rowKey(groups[0].data[0]) : null;
 
@@ -92,13 +93,13 @@ export default function DemoCreditsScreen() {
   const listCap = measured ? { maxHeight: CARD_HEADER_HEIGHT + visibleCreditRows(viewportHeight, listTop, footerHeight) * POSTER_ROW_HEIGHT } : settingsStyles.demoCreditsScrollable;
 
   const renderRow = (row: CreditRow, place: RowPlace) => {
-    if (row.licence) {
-      const entry = row.licence;
+    if (row.license) {
+      const entry = row.license;
       return (
         <ListRow
           icon="ribbon-outline"
-          title={entry.licence}
-          subtitle={entry.licenceUrl}
+          title={entry.license}
+          subtitle={entry.licenseUrl}
           titleStyle={styles.rowTitle}
           subtitleStyle={styles.rowSubtitle}
           onFocus={place.onFocus}
@@ -106,7 +107,7 @@ export default function DemoCreditsScreen() {
           isFirst={place.isFirst}
           isLast={place.isLast}
           moreBelow={place.moreBelow}
-          accessibilityLabel={`${entry.licence}, ${entry.licenceUrl}`}
+          accessibilityLabel={`${entry.license}, ${entry.licenseUrl}`}
         />
       );
     }
@@ -119,9 +120,9 @@ export default function DemoCreditsScreen() {
         titleStyle={styles.rowTitle}
         subtitleStyle={styles.rowSubtitle}
         trailingAction={
-          IS_TV ? undefined : { text: licenceShortName(item.licence), label: `${t("demo.licence")}: ${item.licence}`, hint: t("demo.licenceHint"), onPress: () => openPage(item.licenceUrl) }
+          IS_TV ? undefined : { text: licenseShortName(item.license), label: `${t("demo.license")}: ${item.license}`, hint: t("demo.licenseHint"), onPress: () => openPage(item.licenseUrl) }
         }
-        trailingText={IS_TV ? licenceShortName(item.licence) : undefined}
+        trailingText={IS_TV ? licenseShortName(item.license) : undefined}
         onPress={IS_TV ? undefined : () => openPage(item.source)}
         onFocus={place.onFocus}
         onBlur={place.onBlur}
@@ -129,7 +130,7 @@ export default function DemoCreditsScreen() {
         isFirst={place.isFirst}
         isLast={place.isLast}
         moreBelow={place.moreBelow}
-        accessibilityLabel={`${item.title}, ${item.by}, ${item.licence}`}
+        accessibilityLabel={`${item.title}, ${item.by}, ${item.license}`}
         accessibilityHint={IS_TV ? undefined : t("demo.sourceHint")}
       />
     );
@@ -187,7 +188,7 @@ const styles = StyleSheet.create({
   },
   intro: {
     fontSize: IS_TV ? 22 : 14,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     lineHeight: IS_TV ? 30 : 20,
     marginBottom: IS_TV ? 12 : 6,
     marginHorizontal: IS_TV ? 16 : 8,

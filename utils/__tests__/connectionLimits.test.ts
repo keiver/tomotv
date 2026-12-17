@@ -22,7 +22,12 @@ describe("connection limits wording", () => {
   });
 
   it("counts the limits set, else gives the hint", () => {
-    expect(connectionLimitsSubtitle({}, tr)).toBe("liveTv.connectionLimitsHint");
-    expect(connectionLimitsSubtitle({ "a.example": 1, "b.example": 5 }, tr)).toBe("Set for 2");
+    expect(connectionLimitsSubtitle({}, ["a.example"], tr)).toBe("liveTv.connectionLimitsHint");
+    expect(connectionLimitsSubtitle({ "a.example": 1, "b.example": 5 }, ["a.example", "b.example"], tr)).toBe("Set for 2");
+  });
+
+  it("counts only the limits of playlists the server lists", () => {
+    expect(connectionLimitsSubtitle({ "a.example": 1, "old.example": 2, "gone.example": 3 }, ["a.example"], tr)).toBe("Set for 1");
+    expect(connectionLimitsSubtitle({ "old.example": 2 }, ["a.example"], tr)).toBe("liveTv.connectionLimitsHint");
   });
 });

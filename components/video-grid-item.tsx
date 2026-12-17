@@ -3,8 +3,9 @@ import { CardCornerNotch } from "@/components/card-corner-notch";
 import { CardNavProgress } from "@/components/card-nav-progress";
 import { CardStand, STAND_NAME_TEXT } from "@/components/card-stand";
 import { LevelBars } from "@/components/level-bars";
+import { GRID_LINE } from "@/components/live-tv/guide-cell";
 import { LiveClip } from "@/components/live-tv/live-clip";
-import { LiveFreshnessBadge } from "@/components/live-tv/live-freshness-badge";
+import { MultiviewFreshnessBadge } from "@/components/live-tv/multiview-freshness";
 import { CARD_CHROME, CARD_DEPTH, CARD_FOCUS, cardPosterHeight, cardSlotRatio, DESIGN, GRID, RAISED_EDGE, slotColumns, STAND_HEIGHT, STAND_ROW_ROOM, type SlotOrientation } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { useCardNavProgress } from "@/hooks/useCardNavProgress";
@@ -14,19 +15,20 @@ import { useItemPoster } from "@/hooks/useItemPoster";
 import { useMinuteClock } from "@/hooks/useMinuteClock";
 import { useIsNowPlaying, useNowPlayingVideo, useOpenNowPlaying } from "@/hooks/useNowPlaying";
 import { useNowPlayingProgress } from "@/hooks/useNowPlayingProgress";
+import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
 import { showsChannelLogo } from "@/services/itemArtwork";
-import { isAudioItem, isBook } from "@/services/jellyfinApi";
 import { LIVE_FRAME_TRANSITION_MS, type LiveFrame } from "@/services/liveFrames";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { formatClock, formatDayLabel } from "@/utils/guide";
+import { itemGlyph } from "@/utils/itemGlyph";
 import { namedAction } from "@/utils/namedAction";
 import { formatIndexBadge } from "@/utils/seasonEpisode";
 import { Ionicons } from "@expo/vector-icons";
 import { Image } from "expo-image";
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PixelRatio, Platform, StyleSheet, TouchableOpacity, View } from "react-native";
+import { PixelRatio, Platform, Pressable, StyleSheet, View } from "react-native";
 
 // Cache platform values at module level for better performance
 const IS_TV = Platform.isTV;
@@ -36,8 +38,8 @@ const CARD_PADDING = IS_TV ? 16 : 8;
 export function indexBadgeSegments(video: JellyfinVideoItem, nowMs: number = Date.now(), recording = false): BadgeSegment[] | null {
   // A channel's mark is the freshness badge, keyed to its own pictures, never a pill from here.
   if (video.Type === "TvChannel") return null;
-  // A programme from search: NOW while it airs, when it starts before then, nothing once it ended. LIVE stays the
-  // picture's claim. Recording, REC takes NOW's place and a scheduled start wears the camera.
+  // A programme from search: NOW while it airs, when it starts before then, nothing once it ended.
+  // Recording, REC takes NOW's place and a scheduled start wears the camera.
   if (video.Type === "Program") {
     const startMs = Date.parse(video.StartDate ?? "");
     if (Number.isNaN(startMs)) return null;
@@ -117,11 +119,11 @@ interface VideoGridItemProps {
   liveClip?: LiveFrame;
   /** Channel cards: plays the clip without the card's own focus, as when its guide row holds focus. */
   clipActive?: boolean;
-  /** Channel cards: the frame wears the freshness badge; off, it is a still with no live mark. */
+  /** Channel cards: the frame wears the freshness badge, NOW or EARLIER; off, it is a still with no live mark. */
   liveMark?: boolean;
   /** Channel cards: the health check concluded down; the art dims and the corner badge says Offline. */
   offline?: boolean;
-  /** Channel and programme cards: a timer covers it; REC takes LIVE's place, a scheduled programme's time wears the camera. */
+  /** Channel and programme cards: a timer covers it; REC takes the freshness badge's place, a scheduled programme's time wears the camera. */
   recording?: boolean;
   /** Guide channel cards: a 16:9 slot with no title bar, name or bottom wash over the live picture. */
   liveCard?: boolean;
@@ -150,7 +152,7 @@ interface VideoGridItemProps {
  * - No image transitions for instant display
  * - Platform values cached at module level
  */
-const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpacity>, VideoGridItemProps>(function VideoGridItemComponent(
+const VideoGridItemComponent = forwardRef<React.ElementRef<typeof Pressable>, VideoGridItemProps>(function VideoGridItemComponent(
   {
     video,
     onPress,
@@ -216,6 +218,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   );
 
   const zoom = useCardZoom();
+  const { cardBadges } = useUiPreferences();
   // The server poster, or the keyframe the engine makes for a card the server left blank.
   const posterSource = useItemPoster(video, cardPosterHeight(cardHeight, IS_TV, PixelRatio.get(), zoom), { deferWhileVideo: true });
 
@@ -279,12 +282,13 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   const watchedPercent = hasProgress ? Math.round(Math.min(Math.max(progressPercent, 0), 1) * 100) : 0;
   const nowPlayingProgress = useNowPlayingProgress(video, nowPlayingAudio ? "audio" : nowPlayingVideo.active ? "video" : null, progressPercent, nowPlayingVideo.playing);
   const standProgress = nowPlaying ? nowPlayingProgress.fraction : hasProgress ? watchedPercent / 100 : isWatched(video) ? 1 : null;
-  // A logo card has no picture to age: NOW when the title names the airing programme, else the channel and its number.
+  // A logo card has no picture to age: NOW when the title names the airing programme, else a broadcast mark and the channel's number.
   const logoTab = isChannel && !liveCard && !offlinePill && !recording && !liveFrame;
   const channelNow = logoTab && !!airingName;
   const channelNumber = video.ChannelNumber?.trim();
-  const channelTab = channelNumber ? t("liveTv.channelNumber").replace("{number}", channelNumber) : t("liveTv.channel");
-  const artBadge = channelNow ? [{ label: t("liveTv.now") }] : logoTab ? [{ label: channelTab }] : isChannel ? null : badgeSegments;
+  const channelTab: BadgeSegment = channelNumber ? { icon: "radio", label: channelNumber } : { icon: "radio" };
+  const artBadge = channelNow ? [{ label: t("liveTv.now") }] : logoTab ? [channelTab] : isChannel ? null : badgeSegments;
+  const notchShown = isChannel || video.Type === "Program" ? cardBadges.live : cardBadges.index;
   // One mark before the name: the playing bars, else a passed icon, else the favorite heart (a channel's is passed in).
   const nameIcon = leadingMark ?? (isChannel ? titleIcon : showsFavoriteHeart(video) ? "heart" : undefined);
   const metaMark = nowPlaying
@@ -310,7 +314,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
   );
 
   return (
-    <TouchableOpacity
+    <Pressable
       ref={ref}
       onPress={handlePress}
       onLongPress={onLongPress ? handleLongPress : undefined}
@@ -320,7 +324,6 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
       // (accent border, glow, accent base). TV keeps onFocus/onBlur only.
       onPressIn={IS_TV ? undefined : handleFocus}
       onPressOut={IS_TV ? undefined : handleBlur}
-      activeOpacity={0.95}
       isTVSelectable={!inert}
       disabled={inert}
       hasTVPreferredFocus={hasTVPreferredFocus}
@@ -340,6 +343,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
       accessibilityHint={IS_TV ? (hasProgress ? t("a11y.pressToResume") : t("a11y.pressToPlay")) : hasProgress ? t("a11y.doubleTapResume") : t("a11y.doubleTapPlay")}
       style={[
         styles.container,
+        pressFocused && styles.pressed,
         cardWidth != null
           ? { width: cardWidth }
           : cardHeight != null
@@ -360,11 +364,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
             // No artwork: a glyph for the item's kind on the dark card fill. The title
             // lives in the line under the card, same as postered cards.
             <View style={styles.placeholderPoster}>
-              <Ionicons
-                name={isChannel ? "tv-outline" : (titleIcon ?? (isAudioItem(video) ? "musical-note-outline" : isBook(video) ? "book-outline" : "tv-outline"))}
-                size={IS_TV ? 90 : 56}
-                color="rgba(255, 255, 255, 0.45)"
-              />
+              <Ionicons name={isChannel ? "tv-outline" : (titleIcon ?? itemGlyph(video))} size={IS_TV ? 90 : 56} color="rgba(255, 255, 255, 0.45)" />
             </View>
           )}
 
@@ -375,23 +375,23 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
             </View>
           ) : null}
 
-          {offlinePill || (isChannel && (recording || (liveFrame ? liveMark : liveCard && airingName))) ? (
+          {cardBadges.live && (offlinePill || (isChannel && (recording || (liveFrame ? liveMark : liveCard && airingName)))) ? (
             <View style={[styles.indexBadge, liveCard && styles.indexBadgeChannel]} pointerEvents="none">
               {offlinePill ? (
-                // A fact pill, not a broadcast mark: red stays for LIVE and REC.
+                // A fact pill, not a broadcast mark: red stays for NOW and REC.
                 <CardBadge segments={[{ icon: "cloud-offline" }]} focused={focused} />
               ) : isChannel && recording ? (
                 <CardBadge segments={[{ label: t("liveTv.rec") }]} focused={focused} tone="live" />
               ) : isChannel && liveFrame ? (
-                <LiveFreshnessBadge channelId={video.Id} />
+                <MultiviewFreshnessBadge channelId={video.Id} />
               ) : isChannel ? (
                 <CardBadge segments={[{ label: t("liveTv.now") }]} focused={focused} tone="live" />
               ) : null}
             </View>
           ) : null}
-          {artBadge && !offlinePill ? <CardCornerNotch segments={artBadge} tone={video.Type === "Program" || channelNow ? "live" : "plain"} focused={focused} /> : null}
-          {/* The lit edge, on top so the art sits under it */}
-          <View style={[styles.borderOverlay, focused && styles.borderOverlayFocused, square && styles.square, (standed || !liveCard) && styles.squareBottom]} pointerEvents="none" />
+          {notchShown && artBadge && !offlinePill ? <CardCornerNotch segments={artBadge} tone={video.Type === "Program" || channelNow ? "live" : "plain"} focused={focused} /> : null}
+          {/* The lit edge, on top so the art sits under it; a square guide card takes the program grid's line instead. */}
+          <View style={[styles.borderOverlay, focused && styles.borderOverlayFocused, square && styles.gridEdge, (standed || !liveCard) && styles.squareBottom]} pointerEvents="none" />
         </View>
         {/* Inside the card, under the picture's slot: the glow wraps both and the picture keeps its size. */}
         {standed ? (
@@ -409,7 +409,7 @@ const VideoGridItemComponent = forwardRef<React.ElementRef<typeof TouchableOpaci
         )}
         {focused ? <View style={[styles.focusRing, { borderColor: palette.accent }, square && styles.square]} pointerEvents="none" /> : null}
       </View>
-    </TouchableOpacity>
+    </Pressable>
   );
 });
 
@@ -476,6 +476,9 @@ const styles = StyleSheet.create({
   container: {
     // width is set inline (cardWidth px, or 100/columns% derived from the slot)
     padding: CARD_PADDING,
+  },
+  pressed: {
+    opacity: 0.95,
   },
   card: {
     borderRadius: DESIGN.BORDER_RADIUS_CARD,
@@ -575,6 +578,12 @@ const styles = StyleSheet.create({
   },
   square: {
     borderRadius: 0,
+  },
+  gridEdge: {
+    borderRadius: 0,
+    boxShadow: "none",
+    borderLeftWidth: 1,
+    borderColor: GRID_LINE,
   },
   squareBottom: {
     borderBottomLeftRadius: 0,

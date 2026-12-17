@@ -33,6 +33,50 @@ final class LiveAVPlayerTests: XCTestCase {
         return session
     }
 
+    func testPlainHlsReloadsAcrossThreeKeyframesPerSegment() throws {
+        try checkBatchedReloads(segmentSeconds: 6)
+    }
+
+    func testPlainHlsReloadsAcrossFiveKeyframesPerSegment() throws {
+        try checkBatchedReloads(segmentSeconds: 10)
+    }
+
+    /// Each origin segment publishes several two-second GOPs at once.
+    private func checkBatchedReloads(segmentSeconds: Int) throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let feed = try startLiveFeed(in: root, segments: 3, segmentSeconds: segmentSeconds)
+        defer { feed.terminate(); feed.waitUntilExit() }
+        try "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=900000\nlive.m3u8\n"
+            .write(to: root.appendingPathComponent("master.m3u8"), atomically: true, encoding: .utf8)
+        let origin = try RecordingDirectoryServer(root: root)
+        defer { origin.stop() }
+        var config = makeConfig(durationSeconds: 0, inputUrl: "\(origin.base)/master.m3u8", audioTracks: [], isLive: true, liveSegmentSeconds: 1)
+        config.liveCopyCutSeconds = 0.4
+        config.liveTargetNearest = true
+        let session = try RemuxSession(config: config)
+        let server = LocalHTTPServer { path in session.route(String(path.split(separator: "/").last ?? "")) }
+        let port = try server.start()
+        defer { server.stop() }
+        let base = "http://127.0.0.1:\(port)/\(session.token)"
+        session.loopbackBase = base
+        session.start()
+        defer { session.stop() }
+        let player = AVPlayer(url: try XCTUnwrap(URL(string: "\(base)/master.m3u8")))
+        player.play()
+        defer { player.pause() }
+        XCTAssertTrue(spin(seconds: 20) { player.timeControlStatus == .playing })
+        let position = player.currentTime().seconds
+        let playback = Double(4 * segmentSeconds)
+        XCTAssertTrue(spin(seconds: playback + 15) { player.currentTime().seconds > position + playback })
+        XCTAssertTrue(origin.requests.contains { $0.path == "/live5.ts" }, "the session never reached the third new input segment")
+        let warnings = player.currentItem?.errorLog()?.events.filter { $0.errorStatusCode == -12888 } ?? []
+        XCTAssertEqual(warnings.count, 0)
+        XCTAssertEqual(session.liveTarget(), segmentSeconds)
+        XCTAssertEqual(player.currentItem?.accessLog()?.events.reduce(0) { $0 + $1.numberOfStalls }, 0)
+        XCTAssertNil(player.currentItem?.error)
+    }
+
     /// A source whose keyframe interval grows mid-stream (2s, then 10s) makes copied segments longer
     /// than the TARGETDURATION the first playlist published. Recorded: the target served across the
     /// change, the longest EXTINF, any wait, and whether the item fails.
@@ -491,6 +535,47 @@ final class LiveAVPlayerTests: XCTestCase {
 
     /// What a subtitle selection is visible as: the item's `tracks` (react-native-video reports text
     /// tracks only when those change) and the subtitle playlist requests the engine serves. Recorded.
+    /// The continuous teletext fixture has two copied AC-3 tracks. Select subtitles
+    /// after playback starts, exercising the same LL-HLS loader as the app.
+    func testLowLatencyTeletextSelectionKeepsPlaybackMoving() throws {
+        guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_TELETEXT"] else {
+            throw XCTSkip("set TOMO_LIVE_SOURCE_TELETEXT to the continuous teletext sample")
+        }
+        var config = makeConfig(durationSeconds: 0, inputUrl: source, videoRange: "", codecs: "", width: 0, height: 0,
+                                frameRate: 0, bandwidth: 0, isLive: true, liveSegmentSeconds: 1)
+        config.describesInput = true
+        config.liveBufferSeconds = 2
+        config.liveCopyCutSeconds = 0.4
+        config.liveTargetNearest = true
+        config.liveLowLatency = true
+        config.liveLowLatencyTargetSeconds = 0
+        let session = try RemuxSession(config: config)
+        session.start()
+        defer { session.stop() }
+        let (server, url) = try serve(session)
+        defer { server.stop() }
+        XCTAssertTrue(spin(seconds: 20) { session.servesParts && (session.progress()["bufferedSeconds"] as? Double ?? 0) >= 1 })
+        let item = AVPlayerItem(asset: try XCTUnwrap(LowLatencyPlayerAsset.asset(for: url)))
+        let player = AVPlayer(playerItem: item)
+        player.appliesMediaSelectionCriteriaAutomatically = false
+        player.play()
+        defer { player.pause() }
+        XCTAssertTrue(spin(seconds: 25) { player.currentTime().seconds >= 0.8 })
+        let group = try XCTUnwrap(item.asset.mediaSelectionGroup(forMediaCharacteristic: .legible))
+        let option = try XCTUnwrap(group.options.first { $0.mediaType == .subtitle })
+        let start = player.currentTime().seconds
+        item.select(option, in: group)
+        XCTAssertTrue(spin(seconds: 8) { player.currentTime().seconds >= start + 6 }, "stalled on subtitle selection")
+        XCTAssertEqual(item.currentMediaSelection.selectedMediaOption(in: group), option)
+        XCTAssertFalse(item.errorLog()?.events.contains { $0.errorStatusCode == -15411 } ?? false)
+        let audio = try XCTUnwrap(session.rendition(withPrefix: "a0"))
+        session.stateLock.lock()
+        let parts = audio.completed.compactMap { audio.liveParts[$0] }
+        session.stateLock.unlock()
+        XCTAssertTrue(parts.contains { $0.count > 1 }, "copied audio never cut a part before segment close")
+        XCTAssertTrue(parts.flatMap { $0 }.allSatisfy { $0.duration > 0.001 && $0.duration <= config.livePartSeconds + 0.0005 })
+    }
+
     /// Opt in with TOMO_LIVE_SOURCE_TELETEXT (an MPEG-TS or HLS source with a teletext or DVB track).
     func testASubtitleSelectionAsSeenByTracksAndByTheEngine() throws {
         guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_TELETEXT"] else {

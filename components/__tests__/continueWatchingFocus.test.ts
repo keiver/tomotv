@@ -2,7 +2,32 @@
  * Where focus lands when the Continue row reloads on the way back: the same card, else the same
  * show's card, else the card that took its slot.
  */
-import { resolveFocusAnchor } from "@/components/continue-watching-row";
+import { cardToHold, resolveFocusAnchor } from "@/components/continue-watching-row";
+
+describe("cardToHold", () => {
+  const painted = [{ video: { Id: "a" } }, { video: { Id: "b" } }];
+  const pressed = () => ({ id: "b", container: "B", index: 1 });
+
+  it("keeps the pressed card when the reload on the way back leaves it out", () => {
+    expect(cardToHold(pressed(), ["a"], painted, true)).toBe(painted[1]);
+  });
+
+  it("keeps nothing when the reload holds the pressed card", () => {
+    expect(cardToHold(pressed(), ["a", "b"], painted, true)).toBeUndefined();
+  });
+
+  it("keeps nothing on the reload that follows the stop report, so a finished item leaves the row", () => {
+    expect(cardToHold(pressed(), ["a"], painted, false)).toBeUndefined();
+  });
+
+  it("keeps the pressed card through one reload only", () => {
+    expect(cardToHold({ ...pressed(), held: true }, ["a"], painted, true)).toBeUndefined();
+  });
+
+  it("keeps nothing without a press", () => {
+    expect(cardToHold(null, ["a"], painted, true)).toBeUndefined();
+  });
+});
 
 const row = (...cards: string[]) => cards.map((card) => ({ id: card.split(":")[0], container: card.split(":")[1] }));
 

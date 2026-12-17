@@ -16,13 +16,14 @@ import {
   generatePlaySessionId,
   JELLYFIN_TIME,
   closeLiveStream,
+  isHardwareTunerSource,
   isLiveSource,
   readRecordingStart,
   type MediaSegmentWindow,
 } from "@/services/jellyfinApi";
 import { EMPTY_RECORDING_MESSAGE, holdsNoVideo, mayHoldNoVideo } from "@/hooks/videoPlayback/emptyRecording";
 import { alignSubtitleTiming as engineAlignSubtitleTiming, playerSourceUrl, setSubtitleTimeOffset, type SubtitleAlignment } from "@keiver/tomo-engine";
-import { LIVE_POOR_START_WINDOW_MS, LivePlayback, noteLiveCleanStart, noteLiveStall } from "@keiver/tomo-live";
+import { LIVE_POOR_START_WINDOW_MS, LIVE_START_STEPS, LivePlayback, liveStartBufferSeconds, noteLiveCleanStart, noteLiveStall, stepLiveStartBuffer } from "@keiver/tomo-live";
 import { linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock, type ServerTranscodeBlock } from "@/services/transcodePolicy";
 import { heldImageSubtitleForOrdinal, playsConverted, playsFromDisk, playsRepackaged } from "@/services/downloads/localSource";
 import { usePlaybackReporter } from "./usePlaybackReporter";
@@ -74,7 +75,7 @@ import {
   type SubtitleRendition,
   type ThroughputSample,
 } from "@/services/localRemux";
-import { retainLiveSession, takeRingSession, takeWarmDetails, yieldLiveRing } from "@/services/liveRing";
+import { channelOnOneConnection, retainLiveSession, takeRingSession, takeWarmDetails, yieldLiveRing } from "@/services/liveRing";
 import { takeLivePreview } from "@/services/livePreview";
 import { retainLiveTile, takeLiveTile } from "@/services/liveTiles";
 import { refreshLiveFrameWhilePlaying } from "@/services/liveFrames";
@@ -119,9 +120,10 @@ import { planLaneGates, selectLane } from "./videoPlayback/laneDecision";
 import { resolveResume } from "./videoPlayback/resume";
 import { stopVodPrewarm, takeVodPrewarm } from "@/services/vodPrewarm";
 import { openSkipTarget, segmentSkipTarget } from "./videoPlayback/segmentSkip";
-import { chosenAudioLanguage, isFreshManifestReport, orderAudioTracks, planAudioReport, serverLaneCarriesEveryTrack } from "./videoPlayback/audioTracks";
+import { chosenAudioLanguage, isFreshManifestReport, openingAudioStreamIndex, orderAudioTracks, planAudioReport, serverLaneCarriesEveryTrack } from "./videoPlayback/audioTracks";
 import {
   classifyObservedChoice,
+  forcedSubtitleLanguage,
   keepsCurrentPick,
   pinsCaptionsOn,
   planSubtitleApplication,
@@ -305,6 +307,9 @@ export interface VideoPlaybackResult {
   // State machine state
   state: VideoPlayerState;
 
+  /** A live channel ended with no reopen left: the host closes a detached window on it. */
+  liveEnded: boolean;
+
   // Video details
   videoDetails: JellyfinVideoItem | null;
 
@@ -434,6 +439,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   const copyRebuiltRef = useRef(false);
   /** The starving-source warning was logged for this live session. */
   const liveStarvedLoggedRef = useRef(false);
+  /** This live session already stepped its buffer up for sustained under-delivery; one step per session. */
+  const liveRebufferedRef = useRef(false);
   /** The provider this run owns on the non-engine lanes; the engine lane serves its own frames. */
   const frameProviderTokenRef = useRef<string | null>(null);
   /** The provider serving the server lanes' I-frame rendition, apart from the chapter one above. */
@@ -490,6 +497,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
   // Track stable playback for UI (state triggers re-renders, ref is for sync checks)
   const [hasStablePlayback, setHasStablePlayback] = useState(false);
+  // A live channel that ended with nothing left to try (no reopen fixes it). The host ends a detached
+  // PiP window on this, where there is no route left to show the error.
+  const [liveEnded, setLiveEnded] = useState(false);
 
   /**
    * Playback state that callbacks below mutate. Declared ahead of every
@@ -628,8 +638,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         stopSession: stopLocalRemux,
         openChannel: fetchVideoDetails,
         isChannel: isChannelItem,
-        // A full provider ends the play with no reopen, as the failures no open fixes do.
-        isPermanent: (error) => error instanceof LiveProviderFullError || isPermanentLiveError(classifyPlaybackError(error), error instanceof Error ? error.message : String(error)),
+        isPermanent: (error) => isPermanentLiveError(classifyPlaybackError(error), error instanceof Error ? error.message : String(error)),
       }),
   );
   // This player's playlist shim (EXT-X-START resume on the server lane) ,
@@ -639,22 +648,26 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   // AVPlayer's buffer-empty event. Direct play is the one lane with no
   // recovery of its own, a starving session stalls WITHOUT an error, so
   // nothing fires the ladder and playback hangs forever.
-  const stallWatchRef = useRef<{ pos: number; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const stallWatchRef = useRef<{ pos: number; earlyLiveStall?: boolean; timer: ReturnType<typeof setTimeout> } | null>(null);
   // A live attempt's first minute of picture: a stall in it steps the channel's start buffer up (tomo-live startBuffer).
-  type LiveStart = { attempt: number; at: number; stalled: boolean; clean: ReturnType<typeof setTimeout> | null; hold: ReturnType<typeof setTimeout> | null };
+  type LiveStart = { attempt: number; at: number; stalled: boolean; clean: ReturnType<typeof setTimeout> | null };
   const liveStartRef = useRef<LiveStart | null>(null);
-  const endLiveStartHold = useCallback(() => {
-    const start = liveStartRef.current;
-    if (start?.hold) clearTimeout(start.hold);
-    if (start) start.hold = null;
-  }, []);
   const endLiveStart = useCallback(() => {
     const start = liveStartRef.current;
     if (start?.clean) clearTimeout(start.clean);
-    endLiveStartHold();
     liveStartRef.current = null;
-  }, [endLiveStartHold]);
+  }, []);
   useEffect(() => endLiveStart, [endLiveStart]);
+  const noteLiveStart = useCallback(() => {
+    if (liveStartRef.current?.attempt === requestIdRef.current) return;
+    endLiveStart();
+    const start: LiveStart = { attempt: requestIdRef.current, at: Date.now(), stalled: false, clean: null };
+    start.clean = setTimeout(() => {
+      start.clean = null;
+      if (start.attempt === requestIdRef.current && !start.stalled) noteLiveCleanStart(videoId);
+    }, LIVE_POOR_START_WINDOW_MS);
+    liveStartRef.current = start;
+  }, [endLiveStart, videoId]);
 
   // Track last logged state for deduplication
   const lastLoggedAudioTracksRef = useRef<string>("");
@@ -781,7 +794,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       const lane = selectLane(gates, { canRemux, subtitlesOff: getSubtitlePreferenceSync().kind === "off" });
       const serverBlock = lane.mode === "transcode" && !gates.heldOnDisk ? serverTranscodeBlock(details) : null;
       if (serverBlock) failServerOff(serverBlock);
-      if (lane.unplayable) failWith(PLAYBACK_ERROR_IDS.LIVE_NOLANE, lane.unplayable);
+      if (lane.unplayable) failWith(gates.live ? PLAYBACK_ERROR_IDS.LIVE_NOLANE : PLAYBACK_ERROR_IDS.NOLANE, lane.unplayable);
       const selectedMode = lane.mode;
       burnInSubtitleIndexRef.current = lane.burnInSubtitleIndex;
 
@@ -848,10 +861,11 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
       // An attempt the viewer already left: its failure belongs to no channel on screen.
       if (!isMountedRef.current || requestIdRef.current !== currentRequestId) return;
-      // A channel whose lane check failed ends here; its retry goes to the controller.
-      if (isLiveRef.current) {
-        probeEmit("error", { mode: "metadata", message: String(err), willRetry: false });
-        dispatch({ type: "PLAYER_ERROR", error: { message: errorMessage, ref: { id: errorIdOf(err, PLAYBACK_ERROR_IDS.META) } }, mode: "localRemux", hasTriedTranscode: true });
+      // A relay can refuse before details establish isLiveRef. Only the live admission window allows another attempt.
+      if (isLiveRef.current || errorType === PlaybackErrorType.PROVIDER_LIMIT || errorType === PlaybackErrorType.RECORDING_HOLD) {
+        const admitting = reopensUntilAdmitted({ reopening: false, errorType, admitting: isAdmitting(videoId) });
+        probeEmit("error", { mode: "metadata", message: String(err), willRetry: admitting });
+        dispatch({ type: "PLAYER_ERROR", error: { message: errorMessage, ref: { id: errorIdOf(err, PLAYBACK_ERROR_IDS.META) } }, mode: "localRemux", hasTriedTranscode: !admitting });
         return;
       }
       // No lane takes the item, so no stage stopped and no retry can change the answer.
@@ -872,7 +886,12 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     } catch (err) {
       // A recording that took the one-connection provider between the hold check and the open rejects here
       // generically; re-check so the viewer gets the Watch Recording screen, not the plain error.
-      if (isLiveRef.current && classifyPlaybackError(err) !== PlaybackErrorType.RECORDING_HOLD && (await isChannelHeld(videoId))) {
+      // The failed open itself may have identified the provider for the first time.
+      const held =
+        err instanceof LiveProviderFullError && requestIdRef.current === currentRequestId
+          ? await admitOnOneConnection(videoId)
+          : isLiveRef.current && classifyPlaybackError(err) !== PlaybackErrorType.RECORDING_HOLD && (await isChannelHeld(videoId));
+      if (held) {
         failed(new IdentifiedError(PLAYBACK_ERROR_IDS.LIVE_RECORDING, "live origin is held by a recording"));
       } else {
         failed(err);
@@ -1200,26 +1219,45 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           const preflight = createPreflightGate();
           // Before the link subscription below: its first report can land in the first seconds,
           // and a cap under the smallest variant leaves AVPlayer nothing to play.
-          capFloorRef.current = offeredTierBandwidths(details, audioStreamIndexForReportingRef.current ?? undefined, { serverVideoOnly })[0] ?? 0;
+          capFloorRef.current = offeredTierBandwidths(details, { serverVideoOnly })[0] ?? 0;
           const stopThroughput = subscribeEngineThroughput(token, (sample) => {
             if (!ownsAttempt() || localRemuxTokenRef.current !== token) return;
+            if (isLiveRef.current) {
+              if (readBound(sample)) yieldLiveRing();
+              // The first minute belongs to onBuffer. Keep its samples out of the later reopen decision.
+              const start = liveStartRef.current;
+              if (start?.attempt !== currentRequestId || Date.now() - start.at <= LIVE_POOR_START_WINDOW_MS || stallWatchRef.current?.earlyLiveStall) {
+                preflight.settle(sample);
+                return;
+              }
+            }
             throughputRef.current.samples = [...throughputRef.current.samples.slice(-7), sample];
-            // A read-bound live segment measured the link at its limit: the playing channel gets it whole.
-            if (isLiveRef.current && readBound(sample)) yieldLiveRing();
             if (preflight.settle(sample)) return;
             // On the tier lane the primary is unproducible by design; its starvation is not
             // a reason to abandon the tier for a higher-bitrate server transcode.
             if (engineStarving(throughputRef.current.samples) && !onTierLaneRef.current) handOverToServer(details, sample);
             // A starving live feed has no lane to flee to: log it once per session.
-            if (isLiveRef.current && !liveStarvedLoggedRef.current && liveStarving(throughputRef.current.samples)) {
-              liveStarvedLoggedRef.current = true;
-              logger.warn("Live source under-delivering", {
-                service: "useVideoPlayback",
-                cushion: sample.cushion,
-                readSeconds: sample.readSeconds,
-                produceSeconds: sample.produceSeconds,
-                segmentSeconds: sample.segmentSeconds,
-              });
+            if (isLiveRef.current && liveStarving(throughputRef.current.samples)) {
+              if (!liveStarvedLoggedRef.current) {
+                liveStarvedLoggedRef.current = true;
+                logger.warn("Live source under-delivering", {
+                  service: "useVideoPlayback",
+                  cushion: sample.cushion,
+                  readSeconds: sample.readSeconds,
+                  produceSeconds: sample.produceSeconds,
+                  segmentSeconds: sample.segmentSeconds,
+                });
+              }
+              // Past startup (the poor-start ladder owns the first minute), step the channel's start buffer
+              // up and reopen it off the LL edge onto a plain-HLS cushion. Once per session; the step is sticky
+              // so the channel re-tunes cushioned. A one-connection provider keeps its quiet read: no slot to
+              // reopen on. A hardware tuner is the household's: never relinquish it on under-delivery alone.
+              const src = details.MediaSources?.[0];
+              if (hasStablePlaybackRef.current && !liveRebufferedRef.current && !channelOnOneConnection(videoId) && !(src && isHardwareTunerSource(src)) && stepLiveStartBuffer(videoId)) {
+                liveRebufferedRef.current = true;
+                logger.info("Live source under-delivering, reopening with a deeper buffer", { service: "useVideoPlayback", bufferSeconds: liveStartBufferSeconds(videoId) });
+                liveChannel.rebuffer();
+              }
             }
           });
           // The engine's measured link becomes AVPlayer's ceiling, so it picks among the
@@ -1446,7 +1484,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           }
           setVideoMaxBitRate(pinnedCapRef.current);
           // The playing track's Jellyfin index must reach the remux engine:
-          // it orders the HLS renditions so that track is DEFAULT=YES. In-
+          // that track is the rendition marked DEFAULT=YES. In-
           // playback switches are seamless (AVPlayer swaps renditions, no
           // rebuild), this matters for rebuilds (error recovery, seek
           // recovery), which would otherwise revert to Jellyfin's default.
@@ -1464,7 +1502,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           }
           if (!(await runEnginePreflight(url, serverVideoOnly))) return false;
           if (!ownsAttempt()) return false;
-          preparedMapping = orderAudioTracks(getAudioTracks(details), audioStreamIndexForReportingRef.current);
+          preparedMapping = orderAudioTracks(getAudioTracks(details));
           if (engineOffset != null && engineOffset > 0) {
             seekToPositionAfterLoadRef.current = null;
             currentTimeRef.current = engineOffset;
@@ -1529,7 +1567,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             url = await prepareMultiAudioPlayback(videoId, details, baseUrl, cachedConfig.apiKey, iframeLine);
             if (!ownsAttempt()) return;
             preparedMultiAudio = true;
-            preparedMapping = orderAudioTracks(getAudioTracks(details), null);
+            preparedMapping = orderAudioTracks(getAudioTracks(details));
           } else {
             // Regular transcoding. The reporting ref always carries the Jellyfin stream index;
             // selectedAudioTrackIndexRef holds AVPlayer's positional index after an auto-load,
@@ -1541,7 +1579,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             );
 
             if (!ownsAttempt()) return;
-            preparedMapping = audioStreamIndex === undefined ? orderAudioTracks(getAudioTracks(details), null) : [audioStreamIndex];
+            preparedMapping = audioStreamIndex === undefined ? orderAudioTracks(getAudioTracks(details)) : [audioStreamIndex];
 
             if (hasSelectedAudioTrack) {
               logger.info("🎯 Using single-track Jellyfin URL after restart", {
@@ -1578,7 +1616,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           transportRef.current = preparedTransport;
           isUsingMultiAudioRef.current = preparedMultiAudio;
           audioTrackMappingRef.current = preparedMapping;
-          if (audioStreamIndexForReportingRef.current === null) audioStreamIndexForReportingRef.current = preparedMapping[0] ?? null;
+          const flaggedStream = item ? openingAudioStreamIndex(getAudioTracks(item)) : null;
+          const openingStream = flaggedStream !== null && preparedMapping.includes(flaggedStream) ? flaggedStream : (preparedMapping[0] ?? null);
+          if (audioStreamIndexForReportingRef.current === null) audioStreamIndexForReportingRef.current = openingStream;
           // Held for the whole stream: unset means automatic, which drops a pick.
           const pickedPosition = viewerPickedAudioRef.current === null || preparedMapping.length < 2 ? -1 : preparedMapping.indexOf(viewerPickedAudioRef.current);
           setSelectedAudioTrack(pickedPosition < 0 ? undefined : ({ type: "index", value: String(pickedPosition) } as SelectedTrack));
@@ -1603,8 +1643,32 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           lastTickRef.current = null;
           // The player's wait belongs to what feeds it: the server's stream, the file itself, or the engine.
           setPlaybackStage(preparedTransport === "server" ? "server" : preparedTransport === "direct" ? "reading" : "player");
-          // A live reload keeps the one player.
+          // AVKit keeps one player across live URLs, but each new item needs its own
+          // autoplay and stable-playback edge. Its initial track reports are automatic.
+          if (reopened && isLiveRef.current) {
+            if (autoPlayTimerRef.current) clearTimeout(autoPlayTimerRef.current);
+            if (stablePlaybackTimerRef.current) clearTimeout(stablePlaybackTimerRef.current);
+            if (subtitleCaptureTimerRef.current) clearTimeout(subtitleCaptureTimerRef.current);
+            subtitleCaptureTimerRef.current = null;
+            if (stallWatchRef.current) clearTimeout(stallWatchRef.current.timer);
+            stallWatchRef.current = null;
+            endLiveStart();
+            autoPlayTriggeredRef.current = false;
+            isPlayingRef.current = false;
+            playerPlayingRef.current = false;
+            hasStablePlaybackRef.current = false;
+            setHasStablePlayback(false);
+            setPaused(true);
+            subtitlesAppliedForItemRef.current = false;
+            lastObservedKeyRef.current = null;
+            reportedTextTracksRef.current = [];
+            setTextTrackLanguages([]);
+            appliedSubtitlePreferenceRef.current = SUBTITLES_UNSET;
+            setAppliedSubtitlePreference(SUBTITLES_UNSET);
+          }
           if (!isLiveRef.current) playerPlayingRef.current = false;
+          // A reopened live session may step its buffer up again if it keeps under-delivering, toward the 15s cap.
+          else liveRebufferedRef.current = false;
           streamGenerationRef.current += 1;
           // Before the player exists, so it opens with captions shown; off picked on this item holds.
           if (viewerSubtitleStreamRef.current !== null && getSubtitlePreferenceSync().kind === "language") showCaptionsAlways();
@@ -1623,9 +1687,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
             // The mapping must match the order handed to the native side, or a switch targets the wrong stream.
             if (item.MediaStreams && audioTracks.length > 0) {
-              // First report of a fresh session: the default track at position 0 is what plays.
               if (audioStreamIndexForReportingRef.current === null) {
-                audioStreamIndexForReportingRef.current = audioTrackMappingRef.current[0] ?? null;
+                audioStreamIndexForReportingRef.current = openingStream;
               }
               logger.debug("Built audio track mapping", { service: "useVideoPlayback", mapping: audioTrackMappingRef.current });
             }
@@ -1647,7 +1710,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           if (!isMountedRef.current) return;
           // The player's own error, or a session the engine ended, is named as the player names it.
           const player = cause instanceof LivePlayerError ? cause.error : cause === undefined ? { errorString: message } : null;
-          const errorType = cause instanceof LiveProviderFullError ? PlaybackErrorType.PROVIDER_LIMIT : classifyPlaybackError(player ?? cause);
+          const errorType = classifyPlaybackError(player ?? cause);
           if (retry) setPlaybackStage("reopening");
           logger.error("Live channel dropped", cause ?? message, { service: "useVideoPlayback", videoId, next: retry ? "reopen" : "error" });
           probeEmit("error", { mode: "localRemux", message, willRetry: retry });
@@ -1664,6 +1727,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           playerPlayingRef.current = false;
           // With nothing left to try, the Stopped report ends the play.
           if (!retry) {
+            setLiveEnded(true);
             resetPlaybackSessionRef.current?.();
             // The dead player leaves the window on TV.
             if (Platform.isTV) {
@@ -1722,12 +1786,20 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
               onUrl: (url) => {
                 preparedMode = "localRemux";
                 preparedTransport = "gateway";
-                preparedMapping = orderAudioTracks(getAudioTracks(channel), audioStreamIndexForReportingRef.current);
+                preparedMapping = orderAudioTracks(getAudioTracks(channel));
                 bindStream(url, replaces, channel);
                 replaces = true;
               },
               onReopening: ({ reason }) => logger.warn("Live input lost, the engine reopens it in the session", { service: "useVideoPlayback", reason }),
               onReopened: ({ attempts }) => logger.info("Live input back in the session", { service: "useVideoPlayback", attempts }),
+              onRebuffer: () => {
+                resumePausedRef.current = viewerPaused();
+                // A deliberate reopen onto a deeper buffer, not a failure: hold the picture through the
+                // rebuffer with no error and let the next onUrl bind the deeper session.
+                replaces = true;
+                setPlaybackStage("reopening");
+                probeEmit("rebuffer", { mode: "localRemux" });
+              },
               onDrop: (message, cause) => {
                 replaces = true;
                 liveDropped(message, cause, true, channel);
@@ -1855,7 +1927,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     // The flag is read from its ref, never taken as a dependency: the fallback path
     // above sets it mid-run and a dependency here re-entered this effect on top of
     // itself. `state` is what legitimately re-runs it, the retry dispatches RETRY.
-  }, [state, videoId, handOverToServer, restartAtPlayhead, retryingForMs, liveChannel]);
+  }, [state, videoId, handOverToServer, restartAtPlayhead, retryingForMs, liveChannel, viewerPaused, endLiveStart]);
 
   /**
    * Step 3: Create video ref for Video component
@@ -1894,6 +1966,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     (data: OnLoadData) => {
       if (!isMountedRef.current) return;
       const attempt = requestIdRef.current;
+      const generation = streamGenerationRef.current;
+      const ownsLoad = () => isMountedRef.current && requestIdRef.current === attempt && streamGenerationRef.current === generation;
       const resumePaused = resumePausedRef.current ?? false;
       resumePausedRef.current = null;
       // The new session's pause rides on `paused`; a native edge from the player before it is spent.
@@ -1922,7 +1996,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         }
         seekTimerRef.current = setTimeout(() => {
           seekTimerRef.current = null;
-          if (!isMountedRef.current || requestIdRef.current !== attempt) return;
+          if (!ownsLoad()) return;
           // On a Mac the source's startPosition already did this at item-ready.
           // Seeking again after the first frame is decoded leaves the video render
           // chain torn down and never rebuilt: audio and the clock resume, the
@@ -1954,11 +2028,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
       // Deferred one tick, NOT hopped to another thread: this runs inside a native
       // callback, and dispatching synchronously there re-enters render from it.
-      // (RN 0.85's InteractionManager, which this replaced, was already a
-      // setImmediate stub, it never moved work off the JS thread either.)
       setPlaybackStage(transportRef.current === "server" ? "server" : transportRef.current === "direct" ? "reading" : "buffering");
       setImmediate(() => {
-        if (!isMountedRef.current || requestIdRef.current !== attempt) return;
+        if (!ownsLoad()) return;
         dispatch({ type: "PLAYER_READY" });
       });
 
@@ -1973,13 +2045,13 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
 
         // A zero timer then a tick, so play() lands clear of the load callback it was queued from.
         autoPlayTimerRef.current = setTimeout(() => {
-          if (!isMountedRef.current || requestIdRef.current !== attempt) {
-            logger.debug("Component unmounted, skipping auto-play", { service: "useVideoPlayback" });
+          if (!ownsLoad()) {
+            logger.debug("Player item changed, skipping auto-play", { service: "useVideoPlayback" });
             return;
           }
 
           setImmediate(() => {
-            if (!isMountedRef.current || requestIdRef.current !== attempt) return;
+            if (!ownsLoad()) return;
 
             try {
               logger.debug("Auto-playing video", { service: "useVideoPlayback" });
@@ -1999,7 +2071,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
               logger.error("Error auto-playing", error, { service: "useVideoPlayback" });
               // Deferred a tick, same reason as the PLAYER_READY dispatch above.
               setImmediate(() => {
-                if (!isMountedRef.current || requestIdRef.current !== attempt) return;
+                if (!ownsLoad()) return;
                 dispatch({
                   type: "PLAYER_ERROR",
                   error: {
@@ -2102,6 +2174,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         }
       }
       const nowPlaying = !paused && (playerPlayingRef.current || stepped);
+      if (nowPlaying && isLiveRef.current) noteLiveStart();
       const wasPlaying = isPlayingRef.current;
 
       // The windows are undefined until the item's markers are known; a resume seek still
@@ -2124,8 +2197,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
           probeFirstPlaying();
           // Video started playing
           if (!hasStablePlaybackRef.current) {
+            const generation = streamGenerationRef.current;
             setImmediate(() => {
-              if (!isMountedRef.current) return;
+              if (!isMountedRef.current || streamGenerationRef.current !== generation) return;
               dispatch({ type: "PLAYER_PLAYING" });
             });
 
@@ -2143,7 +2217,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
                 // stalled 37s on 30 -> 1.5 Mb/s), bounded in bytes for a variant rate that exhausts memory.
                 setForwardBufferSeconds(forwardBufferFor(variantBpsRef.current));
                 setImmediate(() => {
-                  if (!isMountedRef.current) return;
+                  if (!isMountedRef.current || streamGenerationRef.current !== generation) return;
                   setHasStablePlayback(true);
                 });
                 stablePlaybackTimerRef.current = null;
@@ -2159,7 +2233,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         }
       }
     },
-    [paused, state.type],
+    [paused, state.type, noteLiveStart],
   );
 
   const onBuffer = useCallback(
@@ -2171,24 +2245,19 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       // A frozen live channel raises no error and reports nothing, so the server's transcode for it
       // never ends; past the deadline it fails into the live ladder like any other live error.
       if (isLiveRef.current) {
-        const start = liveStartRef.current;
-        if (data.isBuffering && start?.attempt === requestIdRef.current && start.hold === null && Date.now() - start.at <= LIVE_POOR_START_WINDOW_MS) {
-          start.stalled = true;
-          const holdSeconds = noteLiveStall(videoId, Date.now() - start.at);
-          // The live edge moves on while the picture holds: the hold is the cushion the next step adds.
-          if (holdSeconds !== null && !pausedRef.current) {
-            logger.info("Live channel stalled early, holding to build its buffer", { service: "useVideoPlayback", holdSeconds });
-            setPaused(true);
-            start.hold = setTimeout(() => {
-              start.hold = null;
-              if (isMountedRef.current && liveStartRef.current === start) setPaused(false);
-            }, holdSeconds * 1000);
-          }
-        }
         if (data.isBuffering && stallWatchRef.current == null) {
+          // Learn once per stall for the next tune. Pausing here prevents AVPlayer from resuming when its buffer recovers.
+          const start = liveStartRef.current;
+          const now = Date.now();
+          const earlyLiveStall = start?.attempt === requestIdRef.current && now - start.at <= LIVE_POOR_START_WINDOW_MS;
+          if (earlyLiveStall) {
+            start.stalled = true;
+            noteLiveStall(videoId, now - start.at);
+          }
           const attempt = requestIdRef.current;
           const pos = currentTimeRef.current;
           stallWatchRef.current = {
+            earlyLiveStall,
             pos,
             timer: setTimeout(() => {
               stallWatchRef.current = null;
@@ -3049,6 +3118,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     hasTriedRemuxRestartRef.current = false;
     copyRebuiltRef.current = false;
     liveStarvedLoggedRef.current = false;
+    liveRebufferedRef.current = false;
+    setLiveEnded(false);
     liveChannel.reset();
     dropThroughputWatch(throughputRef.current);
     // One hand-over per item, like the transcode latch above it.
@@ -3135,21 +3206,23 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
    */
   useEffect(() => {
     if (!hasStablePlayback || subtitlesAppliedForItemRef.current) return;
-    // A downloaded file playing direct keeps AVKit's own selection: the system carries the
-    // viewer's last picker choice across items itself, and no track report ever reaches the
-    // capture on this lane, so an applied preference could never be corrected by a pick.
-    if (playsFromDisk(videoId) && transportRef.current === "direct") return;
     // Nothing reported means no legible group to select in. This effect re-runs when the
     // report lands, which is why the languages are state.
     if (textTrackLanguages.length === 0) return;
     subtitlesAppliedForItemRef.current = true;
 
-    const mappedAudio = (videoDetails?.MediaStreams ?? []).find((stream) => stream.Type === "Audio" && stream.Index === audioStreamIndexForReportingRef.current);
+    // A live channel's audio tracks come off its stream, so the player's selected track names the language.
+    const mappedAudio = isLiveRef.current ? undefined : (videoDetails?.MediaStreams ?? []).find((stream) => stream.Type === "Audio" && stream.Index === audioStreamIndexForReportingRef.current);
     const playingAudio = mappedAudio?.Language ?? reportedAudioLanguageRef.current;
     const plan = planSubtitleApplication({
       stored: getSubtitlePreferenceSync(playingAudio),
       languages: textTrackLanguages,
       defaultRenditionLanguage: subtitleRenditionsRef.current.find((rendition) => rendition.isDefault)?.language,
+      forcedLanguage: forcedSubtitleLanguage(
+        subtitleRenditionsRef.current,
+        playingAudio,
+        reportedTextTracksRef.current.some((track) => track.selected === true),
+      ),
     });
     if (plan.kind === "leave") {
       logger.debug("📝 Subtitles: leaving automatic selection alone", { service: "useVideoPlayback", reason: plan.reason, available: textTrackLanguages.join(", ") });
@@ -3217,7 +3290,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     const attempt = requestIdRef.current;
     const source = streamUrlRef.current;
     const ms = live ? LIVE_START_DEADLINE_MS : VOD_OPEN_DEADLINE_MS;
-    const timer = setTimeout(() => {
+    let active = true;
+    const expire = (ms: number) => {
+      if (!active) return;
       if (!isMountedRef.current || requestIdRef.current !== attempt || streamUrlRef.current !== source) return;
       logger.warn(live ? "Live channel did not start in time" : "Player did not open in time, bailing to the next lane", {
         service: "useVideoPlayback",
@@ -3225,8 +3300,24 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         seconds: ms / 1000,
       });
       playerErrorRef.current?.({ error: { errorString: `playback did not start within ${ms / 1000}s`, errorId: PLAYBACK_ERROR_IDS.OPEN_TIMEOUT } } as OnVideoErrorData);
-    }, ms);
-    return () => clearTimeout(timer);
+      active = false;
+    };
+    const timer = setTimeout(() => expire(ms), ms);
+    // Keep the full deadline for a slow origin. Once even the deepest live start buffer is ready
+    // and AVPlayer still hasn't loaded the item, let the live controller retry sooner.
+    const token = live ? localRemuxTokenRef.current : null;
+    const checkMs = 10_000;
+    const check = token
+      ? setTimeout(async () => {
+          const progress = await engineProgress(token);
+          if (localRemuxTokenRef.current === token && progress?.alive && !progress.recovering && (progress.bufferedSeconds ?? 0) >= Math.max(...LIVE_START_STEPS)) expire(checkMs);
+        }, checkMs)
+      : null;
+    return () => {
+      active = false;
+      clearTimeout(timer);
+      if (check) clearTimeout(check);
+    };
   }, [skip, state.type, streamUrl, videoDetails]);
 
   // Diagnostics records the ID the error screen shows, retried detours included.
@@ -3295,16 +3386,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
    * Playback control functions
    */
   const play = useCallback(() => {
-    endLiveStartHold();
     setPaused(false);
     reportPauseChange(false);
-  }, [reportPauseChange, endLiveStartHold]);
+  }, [reportPauseChange]);
 
   const pause = useCallback(() => {
-    endLiveStartHold();
     setPaused(true);
     reportPauseChange(true);
-  }, [reportPauseChange, endLiveStartHold]);
+  }, [reportPauseChange]);
 
   const togglePlay = useCallback(() => {
     if (!viewerPaused()) return pause();
@@ -3359,22 +3448,14 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
       if (event.isPlaying && isLiveRef.current) {
         liveChannel.notePlaying();
         admitUntilPlaying(null);
-        if (liveStartRef.current?.attempt !== requestIdRef.current) {
-          endLiveStart();
-          const start: LiveStart = { attempt: requestIdRef.current, at: Date.now(), stalled: false, clean: null, hold: null };
-          start.clean = setTimeout(() => {
-            start.clean = null;
-            if (!start.stalled) noteLiveCleanStart(videoId);
-          }, LIVE_POOR_START_WINDOW_MS);
-          liveStartRef.current = start;
-        }
+        noteLiveStart();
       }
       // RNV's programmatic seek pauses the player itself and reports it with isSeeking.
       if (event.isPlaying) nativePausedRef.current = false;
       else if (!event.isSeeking) nativePausedRef.current = true;
       reportPauseChange(!event.isPlaying);
     },
-    [reportPauseChange, liveChannel, videoId, endLiveStart],
+    [reportPauseChange, liveChannel, noteLiveStart],
   );
 
   const onBandwidthUpdate = useCallback((event: OnBandwidthUpdateData) => {
@@ -3470,6 +3551,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     hasTriedRemuxRestartRef.current = false;
     copyRebuiltRef.current = false;
     liveStarvedLoggedRef.current = false;
+    liveRebufferedRef.current = false;
+    setLiveEnded(false);
     liveChannel.reset();
     heldEngineSpentRef.current = false;
     resetPlaybackStages();
@@ -3550,11 +3633,11 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     };
   }, [streamUrl, onLoad, onProgress, onError, onEnd, onSeek, onBuffer, onAudioTracks, onTextTracks, onPlaybackStateChanged, onBandwidthUpdate, onReadyForDisplay]);
 
-  // A tuner channel's card takes its picture off this session, so nothing opens the tuner a second time for it.
+  // A tuner or relayed channel's card takes its picture off this session, so nothing opens the tuner a second time for it.
   useEffect(() => {
     if (!isLiveRef.current || !hasStablePlayback || !streamUrl || !localRemuxToken(streamUrl)) return;
-    return refreshLiveFrameWhilePlaying(videoId, playerSourceUrl(streamUrl));
-  }, [videoId, hasStablePlayback, streamUrl]);
+    return refreshLiveFrameWhilePlaying(videoId, playerSourceUrl(streamUrl), videoDetails?.liveSessionOnly);
+  }, [videoId, hasStablePlayback, streamUrl, videoDetails?.liveSessionOnly]);
 
   // Hand the manager a way to drive this player while a group is joined. Re-registered
   // per item so a queue advance never leaves the manager holding the previous session.
@@ -3581,6 +3664,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     forwardBufferSeconds,
     videoCallbacks,
     state,
+    liveEnded,
     videoDetails,
     isAudioOnly: isAudioOnlyFile,
     isLoading,

@@ -15,19 +15,21 @@ import { GRID, gridEdgePadding, itemSlotRatio, itemSlotShape, liveRowHeight, slo
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useLiveFrameViewport } from "@/hooks/useLiveFrameViewport";
+import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
 import { clearLiveFrameFocus, setLiveFrameFocus } from "@/services/liveFrames";
 import { COLORS } from "@/constants/colors";
+import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
 import { isFolder, signOut } from "@/services/jellyfinApi";
 import { FolderStackEntry, JellyfinItem } from "@/types/jellyfin";
-import { heldLayout, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "@/utils/artworkRows";
+import { heldLayout, isBarStrandedAboveRows, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "@/utils/artworkRows";
 import { cleanLabel } from "@/utils/cleanLabel";
 import { logger } from "@/utils/logger";
 import { cardResumeProgress } from "@/utils/resumeProgress";
 import { Ionicons } from "@expo/vector-icons";
 import { useIsFocused, useRouter } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { findNodeHandle, FlatList, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { findNodeHandle, FlatList, LayoutChangeEvent, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View, type ViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { t } from "@/services/i18n";
 
@@ -39,12 +41,18 @@ const ROW_VERTICAL_PADDING = IS_TV ? 24 : 6;
 /** Padding around the centred empty, loading and error block, on top of the side insets. */
 const CENTER_PAD = 40;
 
+/** TV: what an empty body's button takes so Down from the bar's trailing capsule reaches it and Up returns there. */
+export interface GridEmptyFocus {
+  ref: (node: ViewInstance | null) => void;
+  nextFocusUp?: number;
+}
+
 /**
  * Native node handle for TV directional focus (nextFocusUp). findNodeHandle is deprecated under
  * Fabric but is still the only way to target a specific view for nextFocus* in react-native-tvos.
  * Mirrors the helper in app/(tabs)/search.tsx.
  */
-function getNativeHandle(node: View | null): number | undefined {
+function getNativeHandle(node: ViewInstance | null): number | undefined {
   if (!node || !Platform.isTV) return undefined;
   const handle = findNodeHandle(node);
   return handle ?? undefined;
@@ -101,12 +109,12 @@ interface LibraryGridProps {
   headerAction?: HeaderAction;
   /** TV: a capsule left of headerAction (the wall's favorites filter toggle). */
   headerSecondaryAction?: HeaderAction;
-  /** TV: a control leading the bar's right cluster (the wall's Live TV search reveal). */
-  headerTrailing?: React.ReactNode;
+  /** TV: controls leading the bar's right cluster (the wall's Live TV search reveal). A function takes the native node Down from them goes to. */
+  headerTrailing?: React.ReactNode | ((nextFocusDown: number | undefined) => React.ReactNode);
   /** The host screen paints the ambient canvas itself (the wall's phone search head sits on it). */
   noAmbient?: boolean;
-  /** The loaded-empty body in place of the folder's own, under the same bar (the wall's no-channels state). */
-  emptyContent?: React.ReactNode;
+  /** The loaded-empty body in place of the folder's own, under the same bar (the wall's no-channels state). A function takes the focus wiring for the body's button. */
+  emptyContent?: React.ReactNode | ((focus: GridEmptyFocus) => React.ReactNode);
   /** Above the cards, inside the list's header: the Recordings screen's schedule. */
   leadContent?: React.ReactNode;
 }
@@ -208,16 +216,16 @@ export function LibraryGrid({
   // only on the top row being the row that asks for it, which is the row the bar is next to.
   const [filtersButtonHandle, setFiltersButtonHandle] = useState<number | undefined>(undefined);
   // The node itself too: the focus recovery's fallback target when no card is mounted.
-  const filtersNodeRef = useRef<View | null>(null);
-  const handleFiltersButtonRef = useCallback((node: View | null) => {
+  const filtersNodeRef = useRef<ViewInstance | null>(null);
+  const handleFiltersButtonRef = useCallback((node: ViewInstance | null) => {
     filtersNodeRef.current = node;
     setFiltersButtonHandle(getNativeHandle(node));
   }, []);
 
   // Native node of the card the post-load focus handoff targets (TV folder variant only): the
   // first card, or `focusItemId`'s card once that item has loaded.
-  const focusCellRef = useRef<View | null>(null);
-  const handleFocusCellRef = useCallback((node: View | null) => {
+  const focusCellRef = useRef<ViewInstance | null>(null);
+  const handleFocusCellRef = useCallback((node: ViewInstance | null) => {
     focusCellRef.current = node;
   }, []);
   // Last card's native node, so the cards stranded above a PARTIAL last row have a Down target.
@@ -225,10 +233,10 @@ export function LibraryGrid({
   // card with empty space beneath it dead-ends; UICollectionView solves this for Apple's own grids,
   // a FlatList has to name the target itself. Same deterministic-handle approach as nextFocusUp.
   const [lastCardHandle, setLastCardHandle] = useState<number | undefined>(undefined);
-  const handleLastCellRef = useCallback((node: View | null) => setLastCardHandle(getNativeHandle(node)), []);
+  const handleLastCellRef = useCallback((node: ViewInstance | null) => setLastCardHandle(getNativeHandle(node)), []);
   // A card can be both the focus target and the last card; each role needs its own node.
   const handleFocusAndLastCellRef = useCallback(
-    (node: View | null) => {
+    (node: ViewInstance | null) => {
       focusCellRef.current = node;
       handleLastCellRef(node);
     },
@@ -282,7 +290,8 @@ export function LibraryGrid({
   // there, and padding the list by 210px created a phantom band of scrollable space below the last
   // row, which the focus engine then scrolled to reveal.
   const topClearance = topClearanceProp ?? (IS_TV ? 40 + insets.top : IS_PAD ? 28 : 16);
-  const bottomClearance = IS_TV ? 40 + insets.bottom : 20;
+  const miniPlayerInset = useMiniPlayerInset();
+  const bottomClearance = IS_TV ? 40 + insets.bottom : miniPlayerPadding(20, miniPlayerInset);
   // Edge padding subsumes the safe-area inset instead of stacking on top of it, so cards fill the
   // safe area (see gridEdgePadding). The home shelves derive their card widths the same way,
   // which is what keeps every screen on identical column boundaries.
@@ -833,20 +842,21 @@ export function LibraryGrid({
       );
     }
 
-    if (emptyContent) return <View style={centered}>{emptyContent}</View>;
+    if (emptyContent) return <View style={centered}>{typeof emptyContent === "function" ? emptyContent({ ref: handleLastCellRef, nextFocusUp: filtersButtonHandle }) : emptyContent}</View>;
     return (
       <View style={centered}>
         <Ionicons name="folder-open-outline" size={64} color={COLORS.TEXT_SECONDARY} />
         <Text style={styles.emptyText}>{activeFilterCount > 0 ? t("library.emptyNoMatch") : t("library.emptyFolder")}</Text>
       </View>
     );
-  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, handleSwitchServer, emptyContent, palette]);
+  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, handleSwitchServer, emptyContent, palette, handleLastCellRef, filtersButtonHandle]);
 
   // TV only: the breadcrumb bar with the Filters suffix action. Phone gets the screen's native
   // navigation bar instead (app/(tabs)/(library)/[folderId].tsx). Rendered in the loaded-empty
   // branch too: a filter selection that matches nothing must still leave a way back into the panel.
   // The bar waits for the folder content (hidden while isFolderLoading) because rendering it early
   // would flicker when the CTA lands and let Filters claim focus before the first card exists.
+  const barNextFocusDown = (items.length === 0 || isBarStrandedAboveRows(packedRows.length)) && !leadContent ? lastCardHandle : undefined;
   const folderHeader = hasListHeader ? (
     <View onLayout={handleHeaderLayout}>
       {hasFolderHeader ? (
@@ -857,10 +867,11 @@ export function LibraryGrid({
           onOpenFilters={onOpenFilters}
           action={headerAction}
           secondaryAction={headerSecondaryAction}
-          trailing={headerTrailing}
+          trailing={typeof headerTrailing === "function" ? headerTrailing(barNextFocusDown) : headerTrailing}
           activeFilterCount={activeFilterCount}
           onFiltersButtonRef={handleFiltersButtonRef}
           onFiltersFocusChange={handleFiltersFocusChange}
+          filtersNextFocusDown={barNextFocusDown}
           // Loaded-empty only (the bar doesn't render while loading): keeps focus on a visible
           // control when there is no card to take it. Never from a covered screen: that claim is
           // app-wide, not screen-local (see isScreenFocused).
@@ -869,7 +880,7 @@ export function LibraryGrid({
       ) : null}
       {leadContent}
     </View>
-  ) : null;
+  ) : undefined;
 
   const grid = (
     <CardZoomPinch>
@@ -983,20 +994,20 @@ const styles = StyleSheet.create({
     marginTop: 16,
     fontSize: 24,
     fontWeight: "700",
-    color: COLORS.TEXT_PRIMARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   errorText: {
     marginTop: 18,
     fontSize: 17,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
     lineHeight: 24,
   },
   emptyText: {
     marginTop: 16,
     fontSize: 20,
-    color: COLORS.TEXT_SECONDARY,
+    ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
   },
   footerLoading: {

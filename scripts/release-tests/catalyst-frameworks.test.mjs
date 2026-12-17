@@ -46,6 +46,76 @@ function assertLayout(framework) {
   }
 }
 
+function reactFixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "tomotv-catalyst-react-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const framework = path.join(root, "embedded", "React.framework");
+  const version = path.join(framework, "Versions/A");
+  fs.mkdirSync(path.join(version, "Resources"), { recursive: true });
+  fs.writeFileSync(path.join(version, "React"), "universal Catalyst binary");
+  fs.writeFileSync(
+    path.join(version, "Resources/Info.plist"),
+    `<plist version="1.0"><dict><key>CFBundlePackageType</key><string>FMWK</string><key>CFBundleExecutable</key><string>React</string></dict></plist>`,
+  );
+  fs.symlinkSync("A", path.join(framework, "Versions/Current"));
+  fs.symlinkSync("Versions/Current/React", path.join(framework, "React"));
+  fs.symlinkSync("Versions/Current/Resources", path.join(framework, "Resources"));
+  fs.mkdirSync(path.join(framework, "RCTI18nStrings.bundle/en.lproj"), { recursive: true });
+  fs.writeFileSync(path.join(framework, "RCTI18nStrings.bundle/en.lproj/Localizable.strings"), "strings");
+  fs.writeFileSync(path.join(framework, "PrivacyInfo.xcprivacy"), "privacy manifest");
+  return { root, framework, version };
+}
+
+function assertReactLayout(framework) {
+  assert.deepEqual(fs.readdirSync(framework).sort(), ["React", "Resources", "Versions"]);
+  assert.equal(fs.readlinkSync(path.join(framework, "React")), "Versions/Current/React");
+  assert.equal(fs.readFileSync(path.join(framework, "React"), "utf8"), "universal Catalyst binary");
+  assert.equal(fs.readFileSync(path.join(framework, "Versions/A/Resources/RCTI18nStrings.bundle/en.lproj/Localizable.strings"), "utf8"), "strings");
+  assert.equal(fs.readFileSync(path.join(framework, "Versions/A/Resources/PrivacyInfo.xcprivacy"), "utf8"), "privacy manifest");
+}
+
+function listing(framework) {
+  return fs
+    .readdirSync(framework, { recursive: true })
+    .map((entry) => `${entry}${fs.lstatSync(path.join(framework, entry)).isSymbolicLink() ? " -> link" : ""}`)
+    .sort();
+}
+
+test("React's root strings bundle and privacy manifest move into the version's resources; repeating is harmless", (t) => {
+  const { framework } = reactFixture(t);
+  for (let run = 0; run < 2; run++) {
+    const result = spawnSync("python3", [repairScript, framework], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    assertReactLayout(framework);
+  }
+});
+
+test("a root resource already in the version's resources is dropped when identical and refused when different", (t) => {
+  const { framework, version } = reactFixture(t);
+  fs.writeFileSync(path.join(version, "Resources/PrivacyInfo.xcprivacy"), "privacy manifest");
+  let result = spawnSync("python3", [repairScript, framework], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assertReactLayout(framework);
+
+  fs.writeFileSync(path.join(framework, "PrivacyInfo.xcprivacy"), "another manifest");
+  result = spawnSync("python3", [repairScript, framework], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Framework resource copies differ/);
+  assert.equal(fs.readFileSync(path.join(framework, "PrivacyInfo.xcprivacy"), "utf8"), "another manifest");
+  assert.equal(fs.readFileSync(path.join(version, "Resources/PrivacyInfo.xcprivacy"), "utf8"), "privacy manifest");
+});
+
+test("a framework the repair does not list is refused and left as it was", (t) => {
+  const { framework } = reactFixture(t);
+  const other = path.join(path.dirname(framework), "Other.framework");
+  fs.renameSync(framework, other);
+  const before = listing(other);
+  const result = spawnSync("python3", [repairScript, other], { encoding: "utf8" });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Unexpected framework/);
+  assert.deepEqual(listing(other), before);
+});
+
 test("flattened Catalyst links and privacy bundles are restored without changing the binary; repeating is harmless", (t) => {
   const { framework, version } = fixture(t);
   const original = fs.statSync(path.join(version, name));
@@ -88,18 +158,25 @@ test("different framework copies fail before replacing any links", (t) => {
   assert.equal(fs.readFileSync(path.join(framework, name), "utf8"), "different binary");
 });
 
+const embedded = [
+  { framework: `${name}.framework`, make: fixture, repaired: assertLayout },
+  { framework: "React.framework", make: reactFixture, repaired: assertReactLayout },
+];
+
 for (const configuration of ["Debug", "Release"]) {
   for (const platform of ["-maccatalyst", "-iphoneos", "-appletvos"]) {
-    test(`${configuration} embedding repairs only Catalyst before stripping and signing (${platform})`, (t) => {
-      const { root, framework } = fixture(t);
-      const pods = path.join(root, "macos/Pods");
-      fs.mkdirSync(pods, { recursive: true });
-      fs.mkdirSync(path.join(root, "scripts"));
-      fs.copyFileSync(repairScript, path.join(root, "scripts/fix-catalyst-framework.py"));
-      const embed = path.join(root, "embed.sh");
-      // The fixture uses CocoaPods' actual insertion point, before binary resolution,
-      // architecture stripping and codesign. No native tools are executed.
-      const input = `#!/bin/bash
+    for (const { framework: frameworkName, make, repaired } of embedded) {
+      test(`${configuration} embedding repairs ${frameworkName} only on Catalyst, before stripping and signing (${platform})`, (t) => {
+        const { root, framework } = make(t);
+        const before = listing(framework);
+        const pods = path.join(root, "macos/Pods");
+        fs.mkdirSync(pods, { recursive: true });
+        fs.mkdirSync(path.join(root, "scripts"));
+        fs.copyFileSync(repairScript, path.join(root, "scripts/fix-catalyst-framework.py"));
+        const embed = path.join(root, "embed.sh");
+        // The fixture uses CocoaPods' actual insertion point, before binary resolution,
+        // architecture stripping and codesign. No native tools are executed.
+        const input = `#!/bin/bash
 set -euo pipefail
 install_framework() {
   local destination="$EMBED_DESTINATION"
@@ -109,28 +186,29 @@ install_framework() {
   if [[ "$EFFECTIVE_PLATFORM_NAME" == "-maccatalyst" ]]; then
     test -L "$binary"
     test -L "$destination/$basename.framework/Versions/Current"
-  else
-    test ! -L "$binary"
+    test ! -e "$destination/$basename.framework/PrivacyInfo.xcprivacy"
   fi
 }
-if [[ "$CONFIGURATION" == "Debug" ]]; then install_framework "ReactNativeDependencies.framework"; fi
-if [[ "$CONFIGURATION" == "Release" ]]; then install_framework "ReactNativeDependencies.framework"; fi
+if [[ "$CONFIGURATION" == "Debug" ]]; then install_framework "${frameworkName}"; fi
+if [[ "$CONFIGURATION" == "Release" ]]; then install_framework "${frameworkName}"; fi
 `;
-      fs.writeFileSync(embed, input);
-      let patched;
-      for (let run = 0; run < 2; run++) {
-        const result = spawnSync("ruby", ["-r", hookScript, "-e", "TomoCatalystFrameworks.patch_embed_script(ARGV.fetch(0))", embed], { encoding: "utf8" });
+        fs.writeFileSync(embed, input);
+        let patched;
+        for (let run = 0; run < 2; run++) {
+          const result = spawnSync("ruby", ["-r", hookScript, "-e", "TomoCatalystFrameworks.patch_embed_script(ARGV.fetch(0))", embed], { encoding: "utf8" });
+          assert.equal(result.status, 0, result.stderr);
+          const contents = fs.readFileSync(embed, "utf8");
+          if (run) assert.equal(contents, patched);
+          patched = contents;
+        }
+        const result = spawnSync("bash", [embed], {
+          env: { ...process.env, PODS_ROOT: pods, EMBED_DESTINATION: path.dirname(framework), CONFIGURATION: configuration, EFFECTIVE_PLATFORM_NAME: platform },
+          encoding: "utf8",
+        });
         assert.equal(result.status, 0, result.stderr);
-        const contents = fs.readFileSync(embed, "utf8");
-        if (run) assert.equal(contents, patched);
-        patched = contents;
-      }
-      const result = spawnSync("bash", [embed], {
-        env: { ...process.env, PODS_ROOT: pods, EMBED_DESTINATION: path.dirname(framework), CONFIGURATION: configuration, EFFECTIVE_PLATFORM_NAME: platform },
-        encoding: "utf8",
+        if (platform === "-maccatalyst") repaired(framework);
+        else assert.deepEqual(listing(framework), before);
       });
-      assert.equal(result.status, 0, result.stderr);
-      if (platform === "-maccatalyst") assertLayout(framework);
-    });
+    }
   }
 }

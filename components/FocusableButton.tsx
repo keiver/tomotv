@@ -3,12 +3,19 @@ import { COLORS } from "@/constants/colors";
 import { themedStyles, useCardPalette } from "@/hooks/useCardPalette";
 import { withAlpha } from "@/utils/color";
 import React, { forwardRef } from "react";
-import { ActivityIndicator, Platform, Pressable, PressableProps, StyleSheet, Text, TextStyle, View, ViewStyle } from "react-native";
+import { ActivityIndicator, Platform, Pressable, PressableProps, StyleSheet, Text, TextStyle, View, type ViewInstance, ViewStyle } from "react-native";
 
 export type ButtonVariant = "primary" | "secondary" | "record" | "destructive" | "debug" | "retry" | "link";
 
 /** Transparent ring the pill reserves so a focus border costs no layout shift. */
 export const BUTTON_BORDER_WIDTH = Platform.isTV ? 4 : 3;
+
+const REST_SHADOW = "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)";
+const GLOW_BLUR = (Platform.isTV ? 20 : 12) * 2;
+
+function focusGlow(color: string, opacity: number): ViewStyle {
+  return Platform.OS === "ios" ? { boxShadow: `${REST_SHADOW}, 0 2px ${GLOW_BLUR}px ${withAlpha(color, opacity)}` } : {};
+}
 
 interface FocusableButtonProps extends Omit<PressableProps, "style"> {
   /** Button text label. Omit for an icon-only button — pass `accessibilityLabel` instead. */
@@ -42,7 +49,7 @@ interface FocusableButtonProps extends Omit<PressableProps, "style"> {
  * NOTE: bare `forwardRef<...>` (not `React.forwardRef<...>`) — Metro's Babel fails to parse
  * type arguments on a member-expression call ("Missing initializer in const declaration").
  */
-export const FocusableButton = forwardRef<View, FocusableButtonProps>(function FocusableButton(
+export const FocusableButton = forwardRef<ViewInstance, FocusableButtonProps>(function FocusableButton(
   { title, variant = "primary", isLoading = false, icon, hasTVPreferredFocus = false, disabled = false, style, textStyle, ...pressableProps }: FocusableButtonProps,
   ref,
 ) {
@@ -72,7 +79,7 @@ export const FocusableButton = forwardRef<View, FocusableButtonProps>(function F
       style,
     ].filter(Boolean) as ViewStyle[];
 
-    return StyleSheet.flatten(baseStyle);
+    return StyleSheet.flatten(baseStyle)!;
   };
 
   const getTextStyle = (): TextStyle => {
@@ -92,7 +99,7 @@ export const FocusableButton = forwardRef<View, FocusableButtonProps>(function F
       textStyle,
     ].filter(Boolean) as TextStyle[];
 
-    return StyleSheet.flatten(baseStyle);
+    return StyleSheet.flatten(baseStyle)!;
   };
 
   return (
@@ -142,13 +149,9 @@ const styles = StyleSheet.create({
     // Add transparent border to prevent layout shift on focus
     borderWidth: BUTTON_BORDER_WIDTH,
     borderColor: "transparent",
-    // Use consistent shadowRadius to prevent layout shift when focus changes
     shadowColor: COLORS.SHADOW,
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: Platform.isTV ? 20 : 12,
     elevation: 2,
-    boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
+    boxShadow: REST_SHADOW,
   },
   buttonContent: {
     flexDirection: "row",
@@ -184,8 +187,8 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 59, 48, 0.15)",
     borderColor: COLORS.DESTRUCTIVE,
     shadowColor: COLORS.DESTRUCTIVE,
-    shadowOpacity: 0.4,
     elevation: 6,
+    ...focusGlow(COLORS.DESTRUCTIVE, 0.4),
   },
   destructiveButtonText: {
     color: COLORS.DESTRUCTIVE,
@@ -201,8 +204,8 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(142, 142, 147, 0.15)",
     borderColor: COLORS.BORDER_FOCUSED,
     shadowColor: COLORS.TEXT_TERTIARY,
-    shadowOpacity: 0.4,
     elevation: 6,
+    ...focusGlow(COLORS.TEXT_TERTIARY, 0.4),
   },
   debugButtonText: {
     color: COLORS.TEXT_SECONDARY,
@@ -219,7 +222,6 @@ const styles = StyleSheet.create({
     minHeight: 0,
     paddingVertical: Platform.isTV ? 10 : 8,
     paddingHorizontal: Platform.isTV ? 20 : 10,
-    shadowOpacity: 0,
     elevation: 0,
     boxShadow: "none",
   },
@@ -244,8 +246,8 @@ const useThemedStyles = themedStyles((palette) => ({
     backgroundColor: palette.accentFocused,
     borderColor: COLORS.BORDER_FOCUSED,
     shadowColor: palette.accent,
-    shadowOpacity: 0.5,
     elevation: 8,
+    ...focusGlow(palette.accent, 0.5),
   },
   primaryButtonText: {
     color: palette.onAccent,
@@ -259,8 +261,8 @@ const useThemedStyles = themedStyles((palette) => ({
     backgroundColor: withAlpha(palette.accent, 0.15),
     borderColor: palette.accentFocused,
     shadowColor: palette.accent,
-    shadowOpacity: 0.4,
     elevation: 6,
+    ...focusGlow(palette.accent, 0.4),
   },
   secondaryButtonText: {
     color: palette.accent,

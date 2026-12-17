@@ -24,7 +24,7 @@ const file = {
   ],
   sidecars: [{ name: "T85 REMUX TrueHD real.en.srt", bytes: 1514, sha256: "ab", codec: "subrip" }],
 };
-const live = { id: "L01", title: "Live channel", live: { url: "https://origin.example/live.m3u8" }, expectLine: "Expected lane: On-device remux, validate live." };
+const live = { id: "L01", title: "Live channel", live: true, expectLine: "Expected lane: On-device remux, validate live." };
 
 describe("fixtures page", () => {
   it("tags a file by its stream codecs, sidecars and container, and a live channel as live HLS", () => {
@@ -40,7 +40,7 @@ describe("fixtures page", () => {
     expect(html).toContain('<span class="count" id="count">3 of 3</span>');
   });
 
-  it("renders every fact, stream and sidecar escaped, and keeps a live channel's origin", () => {
+  it("renders every fact, stream and sidecar escaped, and names the script that generates a live channel", () => {
     const html = evaluate(`fixturesPage({lede: "a < b", fixtures: [${JSON.stringify(file)}, ${JSON.stringify(live)}]})`);
     expect(html).toContain('<section class="fx" id="t85" data-tags="video:vc1|audio:truehd|subtitle:hdmv_pgs_subtitle|subtitle:subrip|container:matroska,webm">');
     expect(html).toContain("<h3>T85<span>REMUX TrueHD real</span></h3>");
@@ -48,7 +48,7 @@ describe("fixtures page", () => {
     expect(html).toContain("<td>&lt;b&gt;title&lt;/b&gt;</td>");
     expect(html).toContain("<code>T85 REMUX TrueHD real.en.srt</code>, 1,514 bytes, SHA-256 <code>ab</code>");
     expect(html).toContain("<p>a &lt; b</p>");
-    expect(html).toContain("origin <code>https://origin.example/live.m3u8</code>");
+    expect(html).toContain("generated locally by <code>scripts/playback-live-channels.mjs</code>");
     expect(html).not.toContain("<b>title</b>");
   });
 });

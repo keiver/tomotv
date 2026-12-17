@@ -16,9 +16,8 @@
 //  end to be back-filled from the NEXT set, which made a seek need an invented
 //  duration to close whatever was still open.
 //
-//  Times are ABSOLUTE SOURCE TIME from the packet PTS. The engine relabels its
-//  OUTPUT timeline on a seek-restart, which displaced WebVTT subtitles once
-//  already (memories/CLAUDE-lessons-learned.md); source time is not relabelled.
+//  File events keep absolute source time across seeks. Live events are mapped
+//  to the output clock once the generation's opening keyframe is known.
 //
 
 import Foundation
@@ -53,6 +52,44 @@ struct ImageSubtitleImage {
 struct ImageSubtitleEvent {
     let time: Double
     let images: [ImageSubtitleImage]
+    /// Live expiry belongs to this page only. A replacement cancels it.
+    var expires: Double? = nil
+    /// Original timestamp before mapping to the live clock. Synthetic clears
+    /// at a cut have no source timestamp and can always be replaced.
+    var liveSourceTime: Double? = nil
+}
+
+/// One per session, shared by local and server decoders. Never call the bridge
+/// under the decoder or session lock. A burst schedules one refresh per track.
+final class ImageSubtitleChanges {
+    private let lock = NSLock()
+    private var observers: [Int: Int] = [:]
+    private var pending: Set<Int> = []
+    var emit: ((Int) -> Void)?
+
+    func watch(_ index: Int, observing: Bool) {
+        lock.lock()
+        let count = observers[index, default: 0] + (observing ? 1 : -1)
+        observers[index] = count > 0 ? count : nil
+        lock.unlock()
+        // Cover changes between the overlay's first fetch and registration.
+        if observing { changed(index) }
+    }
+
+    func changed(_ index: Int) {
+        lock.lock()
+        let schedule = observers[index] != nil && pending.insert(index).inserted
+        lock.unlock()
+        guard schedule else { return }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + .milliseconds(50)) { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            self.pending.remove(index)
+            let listening = self.observers[index] != nil
+            self.lock.unlock()
+            if listening { self.emit?(index) }
+        }
+    }
 }
 
 final class ImageSubtitleDecoder {
@@ -86,11 +123,31 @@ final class ImageSubtitleDecoder {
     private let dir: URL
     private let namePrefix: String
 
-    /// Subtracted from every cue's source time. Live: the current generation's timeline anchor,
-    /// so cue times land on the output timeline the player reports. Set by the pipeline thread.
-    var sourceOffsetSeconds = 0.0
+    // The decoder must see every row of a teletext page, including rows before
+    // the first video keyframe. Hold decoded sets in source time until that
+    // keyframe establishes the output clock. Only the pipeline thread feeds it.
+    private var livePreroll: [ImageSubtitleEvent]?
+    private var liveOpening: Double?
+    private var sourceOffsetSeconds = 0.0
 
     private let lock = NSLock()
+    private let changes: ImageSubtitleChanges?
+    private let decoderID = UUID().uuidString
+    private var revision = 0
+
+    /// The revision and all renderable state are read under this same lock.
+    private func changedLocked() {
+        revision += 1
+        changes?.changed(Int(streamIndex))
+    }
+
+    private func setCanvasLocked(width: Int, height: Int) {
+        guard width != canvasWidth || height != canvasHeight else { return }
+        canvasWidth = width
+        canvasHeight = height
+        changedLocked()
+    }
+
     /// Display sets in source-time order.
     private var events: [ImageSubtitleEvent] = []
     /// Event times already recorded, in milliseconds, so a seek that re-reads a
@@ -121,13 +178,15 @@ final class ImageSubtitleDecoder {
 
     /// `reportedIndex` and `namePrefix` are for a stream read from somewhere other than the source,
     /// where its own index is not the track's and its files must not share the demuxer's names.
-    init?(stream: UnsafeMutablePointer<AVStream>, fallbackWidth: Int, fallbackHeight: Int, dir: URL, reportedIndex: Int32? = nil, namePrefix prefix: String? = nil) {
+    init?(stream: UnsafeMutablePointer<AVStream>, fallbackWidth: Int, fallbackHeight: Int, dir: URL, reportedIndex: Int32? = nil,
+          namePrefix prefix: String? = nil, changes: ImageSubtitleChanges? = nil) {
         guard let params = stream.pointee.codecpar, Self.handles(params.pointee.codec_id) else { return nil }
 
         streamIndex = reportedIndex ?? stream.pointee.index
         timeBase = stream.pointee.time_base
         isTeletext = params.pointee.codec_id == AV_CODEC_ID_DVB_TELETEXT
         self.dir = dir
+        self.changes = changes
         namePrefix = prefix ?? "pgs\(stream.pointee.index)"
         canvasWidth = params.pointee.width > 0 ? Int(params.pointee.width) : fallbackWidth
         canvasHeight = params.pointee.height > 0 ? Int(params.pointee.height) : fallbackHeight
@@ -194,6 +253,100 @@ final class ImageSubtitleDecoder {
 
     // MARK: - Feeding
 
+    /// Start a new live clock. Never carry the previous programme's page or
+    /// its scheduled erases into the new programme.
+    func beginLiveGeneration(at cut: Double? = nil) {
+        var discarded = livePreroll?.flatMap { $0.images } ?? []
+        livePreroll = []
+        liveOpening = nil
+        sourceOffsetSeconds = 0
+        if let cut {
+            if let decoder { avcodec_flush_buffers(decoder) }
+            if let bsf { av_bsf_flush(bsf) }
+            lock.lock()
+            let previousCount = events.count
+            while let last = events.last, Int(last.time * 1000) >= Int(cut * 1000) {
+                recordedTimes.remove(Int(last.time * 1000))
+                discarded += events.removeLast().images
+            }
+            if previousCount != events.count { changedLocked() }
+            if events.last?.images.isEmpty == false {
+                appendLocked(ImageSubtitleEvent(time: cut, images: []))
+            }
+            lock.unlock()
+        }
+        discardImages(discarded)
+    }
+
+    /// At the first visible frame only the latest preceding display set can
+    /// still be active. Later sets retain their own presentation times.
+    func openLiveGeneration(offset: Double, firstFrame: Double) {
+        sourceOffsetSeconds = offset
+        liveOpening = firstFrame
+        let pending = (livePreroll ?? []).sorted { $0.time < $1.time }
+        livePreroll = nil
+        let first = pending.lastIndex { $0.time - offset <= firstFrame } ?? 0
+        var discarded = pending.prefix(first).flatMap { $0.images }
+        lock.lock()
+        for event in pending.dropFirst(first) {
+            discarded += appendLiveLocked(event, firstFrame: firstFrame)
+        }
+        lock.unlock()
+        discardImages(discarded)
+    }
+
+    private func discardImages(_ images: [ImageSubtitleImage]) {
+        guard !images.isEmpty else { return }
+        lock.lock()
+        imageCount -= images.count
+        if imageCount < MAX_IMAGES_PER_STREAM { cappedLogged = false }
+        lock.unlock()
+        // An overlay may still hold the previous manifest. Allow two fallback
+        // polling intervals for in-flight PNG reads. Ordinals are never reused.
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 6) { [dir] in
+            for image in images { try? FileManager.default.removeItem(at: dir.appendingPathComponent(image.file)) }
+        }
+    }
+
+    /// Called under lock. A page starting at the cut replaces the old
+    /// clock's erase. Return any superseded files for deletion outside the lock.
+    private func appendLiveLocked(_ event: ImageSubtitleEvent, firstFrame: Double) -> [ImageSubtitleImage] {
+        let time = max(firstFrame, event.time - sourceOffsetSeconds)
+        let end = event.expires.map { $0 - sourceOffsetSeconds }
+        let key = Int(time * 1000)
+        var discarded: [ImageSubtitleImage] = []
+        if recordedTimes.contains(key), let at = events.lastIndex(where: { Int($0.time * 1000) == key }) {
+            // Several source times can collapse onto the opening frame. Keep
+            // the newest, allowing corrections at exactly the same source PTS.
+            if let previous = events[at].liveSourceTime, event.time < previous { return event.images }
+            discarded = events.remove(at: at).images
+            recordedTimes.remove(key)
+        }
+        if let end, end <= firstFrame {
+            // This page superseded the preceding one and then expired before
+            // video resumed. Keep its timestamp so a late page cannot revive it.
+            discarded += event.images
+            appendLocked(ImageSubtitleEvent(time: time, images: [], liveSourceTime: event.time))
+        } else {
+            appendLocked(ImageSubtitleEvent(time: time, images: event.images, expires: end, liveSourceTime: event.time))
+        }
+        return discarded
+    }
+
+    /// Live display sets enter in source time, including explicit clears.
+    func recordLiveDisplay(_ event: ImageSubtitleEvent) {
+        if let liveOpening {
+            lock.lock()
+            let discarded = appendLiveLocked(event, firstFrame: liveOpening)
+            lock.unlock()
+            discardImages(discarded)
+        } else {
+            // Distinct clears can bracket a page that arrives out of order.
+            if event.images.isEmpty, let last = livePreroll?.last, last.images.isEmpty, last.time == event.time { return }
+            livePreroll?.append(event)
+        }
+    }
+
     /// Called on the pipeline thread for every packet belonging to this stream.
     func handle(packet: UnsafeMutablePointer<AVPacket>) {
         guard let bsf, let bsfPacket else {
@@ -228,7 +381,10 @@ final class ImageSubtitleDecoder {
         // A seek back over that region decodes display sets for the first time,
         // and a decoder still claiming completeness would have told the app to
         // stop asking for them.
-        finished = false
+        if finished {
+            finished = false
+            changedLocked()
+        }
         lock.unlock()
     }
 
@@ -238,7 +394,10 @@ final class ImageSubtitleDecoder {
         if let newest = events.last, !newest.images.isEmpty, endTime > newest.time {
             appendLocked(ImageSubtitleEvent(time: endTime, images: []))
         }
-        finished = true
+        if !finished {
+            finished = true
+            changedLocked()
+        }
         lock.unlock()
     }
 
@@ -262,8 +421,7 @@ final class ImageSubtitleDecoder {
             let width = Int(decoder.pointee.width)
             let height = Int(decoder.pointee.height)
             lock.lock()
-            canvasWidth = width
-            canvasHeight = height
+            setCanvasLocked(width: width, height: height)
             lock.unlock()
         }
 
@@ -275,12 +433,14 @@ final class ImageSubtitleDecoder {
         } else {
             return
         }
-        let time = base - sourceOffsetSeconds + Double(sub.start_display_time) / 1000.0
-
-        lock.lock()
-        let alreadyRecorded = recordedTimes.contains(Int(time * 1000))
-        lock.unlock()
-        if alreadyRecorded { return }
+        let time = base + Double(sub.start_display_time) / 1000.0
+        let live = livePreroll != nil || liveOpening != nil
+        if !live {
+            lock.lock()
+            let alreadyRecorded = recordedTimes.contains(Int(time * 1000))
+            lock.unlock()
+            if alreadyRecorded { return }
+        }
 
         // Rects are rendered outside the lock: encoding a PNG is the slow part
         // and the HTTP queue reads the manifest while this runs.
@@ -300,27 +460,28 @@ final class ImageSubtitleDecoder {
         // rows of 10px), which replaces the video-sized fallback on the first drawn page.
         if isTeletext, pageWidth > 0 {
             lock.lock()
-            canvasWidth = pageMeasured ? max(canvasWidth, pageWidth) : pageWidth
-            canvasHeight = pageMeasured ? max(canvasHeight, pageHeight) : pageHeight
+            setCanvasLocked(width: pageMeasured ? max(canvasWidth, pageWidth) : pageWidth,
+                            height: pageMeasured ? max(canvasHeight, pageHeight) : pageHeight)
             pageMeasured = true
             lock.unlock()
         }
 
+        let end = sub.end_display_time > sub.start_display_time && sub.end_display_time != UInt32.max
+            ? base + Double(sub.end_display_time) / 1000.0 : nil
+        if live {
+            recordLiveDisplay(ImageSubtitleEvent(time: time, images: images, expires: end))
+            return
+        }
         lock.lock()
+        defer { lock.unlock() }
         appendLocked(ImageSubtitleEvent(time: time, images: images))
-        lock.unlock()
 
         // Formats that carry a real duration (DVD/VobSub, DVB) say when the set
         // ends rather than waiting for an erase. PGS leaves this at zero and is
         // ended by the next display set instead. Emitting the erase here keeps
         // one model for all four.
-        if !images.isEmpty, sub.end_display_time > 0, sub.end_display_time != UInt32.max {
-            let end = base - sourceOffsetSeconds + Double(sub.end_display_time) / 1000.0
-            if end > time {
-                lock.lock()
-                appendLocked(ImageSubtitleEvent(time: end, images: []))
-                lock.unlock()
-            }
+        if !images.isEmpty, let end, end > time {
+            appendLocked(ImageSubtitleEvent(time: end, images: []))
         }
     }
 
@@ -333,12 +494,9 @@ final class ImageSubtitleDecoder {
         let doomed = Array(events.prefix(keepFrom))
         events.removeFirst(keepFrom)
         for event in doomed { recordedTimes.remove(Int(event.time * 1000)) }
-        imageCount -= doomed.reduce(0) { $0 + $1.images.count }
-        if imageCount < MAX_IMAGES_PER_STREAM { cappedLogged = false }
+        if !doomed.isEmpty { changedLocked() }
         lock.unlock()
-        for event in doomed {
-            for image in event.images { try? FileManager.default.removeItem(at: dir.appendingPathComponent(image.file)) }
-        }
+        discardImages(doomed.flatMap { $0.images })
     }
 
     /// Insert in source-time order and remember the time. Caller holds the lock.
@@ -350,6 +508,7 @@ final class ImageSubtitleDecoder {
         // in order; keep the array sorted rather than sorting on every serve.
         let at = events.firstIndex { $0.time > event.time } ?? events.count
         events.insert(event, at: at)
+        changedLocked()
     }
 
     // MARK: - Pixels
@@ -432,18 +591,31 @@ final class ImageSubtitleDecoder {
     func manifestJSON(demuxedUpTo: Double) -> Data? {
         lock.lock()
         let snapshot = events
+        let snapshotRevision = revision
         let width = canvasWidth
         let height = canvasHeight
         let complete = finished
         lock.unlock()
 
+        // A live page can be replaced before its timeout. Never let its
+        // timeout erase a newer page, including one after a clock reset.
+        var display = [ImageSubtitleEvent]()
+        for (i, event) in snapshot.enumerated() {
+            display.append(event)
+            if !event.images.isEmpty, let end = event.expires, i + 1 == snapshot.count || end < snapshot[i + 1].time {
+                display.append(ImageSubtitleEvent(time: end, images: []))
+            }
+        }
         let payload: [String: Any] = [
+            "decoderId": decoderID,
+            "revision": snapshotRevision,
             "streamIndex": Int(streamIndex),
+            "isTeletext": isTeletext,
             "canvasWidth": width,
             "canvasHeight": height,
             "demuxedUpTo": demuxedUpTo,
             "complete": complete,
-            "events": snapshot.map { event in
+            "events": display.map { event in
                 [
                     "time": event.time,
                     "images": event.images.map { image in

@@ -82,20 +82,26 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Feature                                                                 | Apple TV | iPhone, iPad | Mac | Notes                                                     |
 | ----------------------------------------------------------------------- | -------- | ------------ | --- | --------------------------------------------------------- |
 | Home: Libraries, Continue, Favorites and New                            | Yes      | Yes          | Yes |                                                           |
+| Home with the account's Jellyfin sections, in the account's order       | Yes      | Yes          | Yes | Appearance, Home Sections, Server defined                 |
+| "New in" before the library names on Home, or the name alone            | Yes      | Yes          | Yes | Appearance, Home Sections, Server defined                 |
+| Favorites on Home as one section, a section per type, or hidden         | Yes      | Yes          | Yes | Appearance, Favorites on Home                             |
+| A server places the favorites rows among its home sections              | Yes      | Yes          | Yes | Values in `memories/CLAUDE-api-reference.md`              |
 | Movies, shows, music videos, trailers and home videos                   | Yes      | Yes          | Yes |                                                           |
 | Collections and playlists                                               | Yes      | Yes          | Yes |                                                           |
 | Cards show progress, watched, favorite and episode numbers              | Yes      | Yes          | Yes |                                                           |
+| A switch per card badge: item count, episode number, Live TV status     | Yes      | Yes          | Yes | Appearance, Cards                                         |
 | Pinch to make cards bigger or smaller                                   | No       | Yes          | Yes | Home, folders and search; Command-plus and minus on Mac   |
 | A folder with no picture shows a collage of what it holds               | Yes      | Yes          | Yes |                                                           |
 | Info panel: cast, ratings, plot, technical details                      | Yes      | Yes          | Yes | Hold a card to open it                                    |
 | Info panel shows how the file will play                                 | Yes      | Yes          | Yes | On the device, re-encoded on the device, or by the server |
 | Play All, Play Videos, Play Music, Play Audio or Slideshow for a folder | Yes      | Yes          | Yes |                                                           |
-| Show in Folder                                                          | Yes      | Yes          | Yes |                                                           |
+| Show in folder                                                          | Yes      | Yes          | Yes |                                                           |
 | Favorite, mark watched, clear progress                                  | Yes      | Yes          | Yes |                                                           |
 | Delete an item from the server                                          | Yes      | Yes          | Yes | Admin accounts, where the server allows it                |
 | Swipe an info panel to the next item                                    | No       | Yes          | Yes |                                                           |
 | Sort by name, date added, release date, year, rating or runtime         | Yes      | Yes          | Yes | Per library, saved on the account; shows and music differ |
 | Filters: favorite, played, unplayed, genre, artist, year                | Yes      | Yes          | Yes | Per library, saved on the account                         |
+| Filtered results In folders or All together                             | Yes      | Yes          | Yes | In folders is the default                                 |
 | Shuffle                                                                 | Yes      | Yes          | Yes |                                                           |
 | Posters generated on the device when the server has none                | Yes      | Yes          | Yes | A setting, on by default                                  |
 
@@ -157,6 +163,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Offline playback                                                        | No       | Yes          | Yes | Progress syncs when the app next reaches the server |
 | Losing the connection says so and opens Downloads                       | No       | Yes          | Yes | Downloads opens when a finished download can play   |
 | Shuffle a downloaded folder                                             | No       | Yes          | Yes |                                                     |
+| Downloads in Finder and the Files app                                   | No       | Yes          | No  | iPhone and iPad                                     |
 | Remove one, a folder, or everything                                     | No       | Yes          | Yes | Hold the storage gauge to remove everything         |
 
 ## Music, photos and books
@@ -214,8 +221,11 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Themes: Tomo, Green, Blue, Purple, or your own          | Yes      | Yes          | Yes | Saved themes follow the Jellyfin account |
 | Theme editor: hue, saturation, brightness or a hex code | Yes      | Yes          | Yes |                                          |
 | Background: Folder artwork, Theme color, Clear          | Yes      | Yes          | Yes |                                          |
+| Background: any poster, fanart or photo in the library  | Yes      | Yes          | Yes | Appearance; kept on the device           |
+| Background: a picture from the Photos library           | No       | Yes          | Yes |                                          |
+| Background picture blur: Off, Light, Medium, Strong     | Yes      | Yes          | Yes |                                          |
 | Card size, saved on the device                          | Yes      | Yes          | Yes | Appearance; a pinch sets it off Apple TV |
-| English, German, French, Spanish                        | Yes      | Yes          | Yes | Follows the device or picked in Settings |
+| English, German, French, Spanish, Russian               | Yes      | Yes          | Yes | Follows the device or picked in Settings |
 | Reduce Motion is honored                                | Yes      | Yes          | Yes |                                          |
 
 ## Platform extras

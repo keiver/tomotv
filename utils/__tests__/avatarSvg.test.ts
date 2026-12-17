@@ -1,4 +1,4 @@
-import { avatarFace, avatarSvg, avatarSvgDataUri } from "@/utils/avatarSvg";
+import { avatarFace, avatarSeed, avatarSvg, avatarSvgDataUri } from "@/utils/avatarSvg";
 
 const HEX = /^#[0-9A-F]{6}$/;
 
@@ -42,5 +42,16 @@ describe("avatarSvg", () => {
     const uri = avatarSvgDataUri("probe");
     expect(uri.startsWith("data:image/svg+xml;utf8,")).toBe(true);
     expect(decodeURIComponent(uri.slice("data:image/svg+xml;utf8,".length))).toBe(avatarSvg("probe"));
+  });
+});
+
+describe("avatarSeed", () => {
+  it("gives one name different faces on different servers", () => {
+    expect(avatarFace(avatarSeed("admin", "sys-home")).palette).not.toEqual(avatarFace(avatarSeed("admin", "sys-office")).palette);
+  });
+
+  it("gives one account the same face wherever it is drawn", () => {
+    expect(avatarSeed("Ana", "sys-home")).toBe(avatarSeed("Ana", "sys-home"));
+    expect(avatarSeed("Ana", null)).toBe("Ana");
   });
 });

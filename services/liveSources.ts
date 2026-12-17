@@ -53,6 +53,12 @@ export function isTunerGroupsAvailable(): boolean {
   return Platform.OS === "ios" && !!TunerGroups?.loadTunerGroups;
 }
 
+/** A missing bridge is distinct from an exact lookup that found no matching playlist. */
+export async function matchingTuner(channelId: string, streamUrl: string, tunerUrls: string[]): Promise<string | null | undefined> {
+  if (!TunerGroups?.matchingTuner) return undefined;
+  return (await TunerGroups.matchingTuner({ channelId, streamUrl, tunerUrls })) ?? null;
+}
+
 /**
  * Streams the M3U tuner at `url` natively and resolves its `group-title` groups and per-channel
  * tvg-ids, keyed by the item ids the server gave the entries. `fetchUrl` is where this device reads
