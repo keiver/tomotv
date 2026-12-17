@@ -13,6 +13,7 @@ import { DIRECT_STALL_DEADLINE_MS, ENGINE_SEGMENT_DEADLINE_MS, LIVE_STALL_DEADLI
 import { AUTOMATIC_RETRY_BUDGET_MS } from "@/hooks/videoPlayback/errorRecovery";
 import { LiveProviderFullError } from "@keiver/tomo-engine";
 import * as recordingHold from "@/services/recordingHold";
+import { HDR_FIRST_REQUEST_GRACE_MS } from "@/hooks/videoPlayback/hdrFlatten";
 import { liveStartBufferSeconds, resetLiveStartBuffersForTests } from "@keiver/tomo-live";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import {
@@ -112,6 +113,7 @@ let mockProgress: () => {
   hasPlayableSupplier?: boolean;
 } | null = () => null;
 let throughputListener: ((sample: unknown) => void) | null = null;
+let mockStageListener: ((stage: { token: string; stage: string; elapsed: number }) => void) | null = null;
 /** The live session's subtitle playlist requests, as the engine reports them. */
 let mockSubtitleRequest: ((request: { token: string; streamIndex: number; requestedAt: number }) => void) | null = null;
 
@@ -152,7 +154,10 @@ jest.mock("@/services/localRemux", () => ({
   subscribeEngineLink: jest.fn(() => jest.fn()),
   reportPlayerBuffer: jest.fn(async () => 0),
   prepareRemainingTracks: jest.fn(async () => true),
-  subscribeEngineStage: jest.fn(() => jest.fn()),
+  subscribeEngineStage: jest.fn((_token: string, listener: (stage: { token: string; stage: string; elapsed: number }) => void) => {
+    mockStageListener = listener;
+    return jest.fn();
+  }),
   subscribeEngineTier: jest.fn(() => jest.fn()),
   subscribeEngineFailure: jest.fn((_token: string, listener: (failure: unknown) => void) => {
     queueMicrotask(() => {
@@ -2576,6 +2581,9 @@ describe("useVideoPlayback (mounted)", () => {
     });
 
     it("gives up on a player that never opens an engine that produced in realtime, and flattens the picture", async () => {
+      // The engine is healthy and still reading: the open deadline's error must not wait on the engine to recover.
+      let bytes = 0;
+      mockProgress = () => ({ alive: true, bytesRead: (bytes += 500_000), readSeconds: 19, elapsedSeconds: 20, recovering: false, hasPlayableSupplier: true });
       const { ref } = await mount({ videoId: "video-1" });
       expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
       expect(hdrFlattenRemembered()).toBe(false);
@@ -2587,6 +2595,41 @@ describe("useVideoPlayback (mounted)", () => {
       expect(hdrFlattenRemembered()).toBe(true);
       expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
       expect(ref.current!.get().state.type).not.toBe("ERROR");
+    });
+
+    describe("a player that reads the media playlist and asks for no media", () => {
+      const stage = (name: string) => act(async () => mockStageListener!({ token: "token:http://127.0.0.1:9999/s/abc/master.m3u8", stage: name, elapsed: 1 }));
+
+      it("flattens after the grace, long before the open deadline", async () => {
+        await mount({ videoId: "video-1" });
+        await settle(100);
+        await stage("media_playlist_served");
+        await settle(HDR_FIRST_REQUEST_GRACE_MS - 1_000);
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+        await settle(1_500);
+        expect(hdrFlattenRemembered()).toBe(true);
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
+      });
+
+      it("leaves a player that asks for the init alone", async () => {
+        await mount({ videoId: "video-1" });
+        await settle(100);
+        await stage("media_playlist_served");
+        await stage("first_media_request");
+        await settle(HDR_FIRST_REQUEST_GRACE_MS + 1_000);
+        expect(hdrFlattenRemembered()).toBe(false);
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+      });
+
+      it("does not watch an SDR source", async () => {
+        mockDetails.mockResolvedValue(videoItem({ MediaStreams: [{ Type: "Video", Index: 0, Codec: "hevc", VideoRangeType: "SDR" }] }));
+        await mount({ videoId: "video-1" });
+        await settle(100);
+        await stage("media_playlist_served");
+        await settle(HDR_FIRST_REQUEST_GRACE_MS + 1_000);
+        expect(hdrFlattenRemembered()).toBe(false);
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+      });
     });
 
     it("flattens on AVPlayer refusing the open, without waiting for the deadline", async () => {

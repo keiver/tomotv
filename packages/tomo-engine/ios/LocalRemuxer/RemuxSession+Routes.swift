@@ -13,9 +13,34 @@ extension RemuxSession {
         onSubtitleRequest?(["token": token, "streamIndex": streamIndex, "requestedAt": Date().timeIntervalSince1970 * 1000])
     }
 
+    /// The stage a player's request raises: the media playlist going out, or the video init or a video segment
+    /// being asked for. A player that fetches the playlist and then asks for neither has refused the variant.
+    static func requestStage(for name: String) -> String? {
+        if name == "media.m3u8" { return "media_playlist_served" }
+        if name == "init.mp4" || (name.hasPrefix("seg") && name.hasSuffix(".m4s")) { return "first_media_request" }
+        return nil
+    }
+
+    /// Reports each request stage once, for a movie.
+    func noteRequest(_ name: String) {
+        guard !config.isLive, let stage = Self.requestStage(for: name) else { return }
+        stateLock.lock()
+        let first: Bool
+        if stage == "media_playlist_served" {
+            first = !mediaPlaylistReported
+            mediaPlaylistReported = true
+        } else {
+            first = !firstVideoRequestReported
+            firstVideoRequestReported = true
+        }
+        stateLock.unlock()
+        if first { onStage?(["token": token, "stage": stage, "elapsed": Date().timeIntervalSince(startedAt)]) }
+    }
+
     /// Routes one file name under this session's token.
     func route(_ name: String, query: [String: String] = [:]) -> LocalHTTPResponse {
         let m3u8 = "application/vnd.apple.mpegurl"
+        noteRequest(name)
 
         switch name {
         case "master.m3u8":

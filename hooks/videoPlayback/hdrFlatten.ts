@@ -4,6 +4,7 @@
  * the open with one of the codes below. The app learns the screen from that failure (no display API
  * tells the two apart, see services/hdrFlatten.ts) and asks the engine for an SDR picture instead.
  */
+import { REQUEST_STAGES } from "@keiver/tomo-engine";
 import { sourceVideoRange } from "@/services/jellyfin/media";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import { PLAYBACK_ERROR_IDS } from "@/utils/errorIds";
@@ -39,4 +40,32 @@ export function boundsOpen(input: { live: boolean; gateway: boolean; mode: Playb
   if (input.live) return true;
   if (!(input.gateway || input.mode === "localRemux" || input.mode === "direct")) return false;
   return !(input.mode === "localRemux" && input.linkHeld && !input.engineProven);
+}
+
+/** How long a player may hold the media playlist without asking for the video init or a segment before the copy counts as refused. */
+export const HDR_FIRST_REQUEST_GRACE_MS = 8_000;
+
+/**
+ * The early refusal signal. AVPlayer reads the master and the media playlist of an HDR copy it will not play, then
+ * asks for no init and no segment, while the engine has the data ready. This watch calls `onRefused` once the grace
+ * passes after the media playlist went out with no video request, instead of waiting for the open deadline.
+ */
+export function watchHdrRefusal(onRefused: () => void, graceMs: number = HDR_FIRST_REQUEST_GRACE_MS) {
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let asked = false;
+  const clear = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+  };
+  return {
+    stage(stage: string) {
+      if (stage === REQUEST_STAGES.firstMediaRequest) {
+        asked = true;
+        clear();
+      } else if (stage === REQUEST_STAGES.mediaPlaylistServed && !asked && !timer) {
+        timer = setTimeout(onRefused, graceMs);
+      }
+    },
+    cancel: clear,
+  };
 }

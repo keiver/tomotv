@@ -1,4 +1,4 @@
-import { boundsOpen, HDR_OPEN_REFUSAL_CODES, isHdrCopyRefusal, isHdrSource, shouldFlattenHdr } from "@/hooks/videoPlayback/hdrFlatten";
+import { boundsOpen, HDR_FIRST_REQUEST_GRACE_MS, HDR_OPEN_REFUSAL_CODES, isHdrCopyRefusal, isHdrSource, shouldFlattenHdr, watchHdrRefusal } from "@/hooks/videoPlayback/hdrFlatten";
 import { PLAYBACK_ERROR_IDS } from "@/utils/errorIds";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 
@@ -69,5 +69,48 @@ describe("boundsOpen", () => {
     expect(boundsOpen({ ...base, mode: "direct", linkHeld: false })).toBe(true);
     expect(boundsOpen({ ...base, mode: "transcode", linkHeld: false })).toBe(false);
     expect(boundsOpen({ ...base, mode: "transcode", gateway: true, linkHeld: false })).toBe(true);
+  });
+});
+
+describe("watchHdrRefusal", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it("calls back once the grace passes after the media playlist with no video request", () => {
+    const refused = jest.fn();
+    const watch = watchHdrRefusal(refused);
+    watch.stage("media_playlist_served");
+    jest.advanceTimersByTime(HDR_FIRST_REQUEST_GRACE_MS - 1);
+    expect(refused).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(refused).toHaveBeenCalledTimes(1);
+  });
+
+  it("stays quiet when the player asks for the init or a segment, even after the playlist", () => {
+    const refused = jest.fn();
+    const watch = watchHdrRefusal(refused);
+    watch.stage("media_playlist_served");
+    watch.stage("first_media_request");
+    jest.advanceTimersByTime(HDR_FIRST_REQUEST_GRACE_MS * 2);
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("does not start on a request that came first, or on another stage", () => {
+    const refused = jest.fn();
+    const watch = watchHdrRefusal(refused);
+    watch.stage("first_media_request");
+    watch.stage("media_playlist_served");
+    watch.stage("open_input");
+    jest.advanceTimersByTime(HDR_FIRST_REQUEST_GRACE_MS * 2);
+    expect(refused).not.toHaveBeenCalled();
+  });
+
+  it("can be cancelled", () => {
+    const refused = jest.fn();
+    const watch = watchHdrRefusal(refused);
+    watch.stage("media_playlist_served");
+    watch.cancel();
+    jest.advanceTimersByTime(HDR_FIRST_REQUEST_GRACE_MS * 2);
+    expect(refused).not.toHaveBeenCalled();
   });
 });

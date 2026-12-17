@@ -206,6 +206,9 @@ final class RemuxSession {
     var firstMediaRequestSeen = false
     /// Once the first local VOD picture is served, AVPlayer owns subsequent audio picks.
     var servedOpeningVideo = false
+    /// The first media playlist served and the first video init or segment asked for, each reported once as a stage.
+    var mediaPlaylistReported = false
+    var firstVideoRequestReported = false
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
     /// index the playlist declares when the container runs slightly shorter

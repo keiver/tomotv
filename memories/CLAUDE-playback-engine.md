@@ -359,6 +359,16 @@ trigger is AVPlayer's refusal (-11868, -12927) or the open deadline. `services/h
 refusal for a week per device, so the next HDR file flattens from the first request; a flattened session
 that fails too forgets it. The three test files ran at about 1.35x realtime.
 
+The refusal is visible early: AVPlayer reads `master.m3u8` and `media.m3u8` of the copy, then asks for no
+`init.mp4`, no segment and no `a0.m3u8`, while the engine has the data ready. The engine reports the media
+playlist going out (`media_playlist_served`) and the first video init or segment asked for
+(`first_media_request`) as stages (`REQUEST_STAGES`), and `watchHdrRefusal` counts 8 s
+(`HDR_FIRST_REQUEST_GRACE_MS`) from the first without the second as the refusal. The open deadline stays as the
+general net. Its error text matches `did not start`, which `classifyPlaybackError` reads as a stall, and a stall
+on the engine waits `ENGINE_SEGMENT_DEADLINE_MS` more for the engine to recover; `onError` skips that wait for a
+refused HDR copy, because the engine is healthy there. Measured on the Apple TV (first HDR play, resume at 2.5 min):
+79.9 s from launch to first frame before, 33.8 s after.
+
 The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
 server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the
 engine has produced its first segment in realtime (`engineProvenRef` in `useVideoPlayback`): the link is
