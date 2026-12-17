@@ -7,6 +7,7 @@ import {
   engineInputOverLimit,
   engineProgress,
   engineStarving,
+  fitInsideFlattenBox,
   liveStarving,
   imagesAt,
   isLocalRemuxAvailable,
@@ -33,6 +34,8 @@ import {
   type ThroughputSample,
 } from "../localRemux";
 import type { VideoDecodeSupport } from "@/constants/codecs";
+import { HDR_FLATTEN_KEY } from "@/services/hdrFlatten";
+import { Settings } from "react-native";
 import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { getAudioTracks } from "../multiAudioLoader";
 import { getCachedConfig } from "@/services/jellyfin/session";
@@ -2179,6 +2182,66 @@ describe("startLocalRemux Slipstream tier config", () => {
       const track = mockStartRemux.mock.calls[0][0].audioTracks[0];
       expect(track.usesServerAudio).toBe(true);
       expect(track.serverAudioUrl).toContain("/Videos/item1/main.m3u8");
+    });
+  });
+
+  describe("HDR flattened to SDR for a screen that refuses HDR", () => {
+    const hdrSource = () =>
+      item({
+        MediaSources: [{ Id: "item1", Container: "mkv", Bitrate: 20_000_000 }],
+        streams: [
+          { Type: "Video", Codec: "hevc", Profile: "Main 10", Level: 153, Index: 0, BitRate: 20_000_000, VideoRangeType: "HDR10", BitDepth: 10, Width: 3840, Height: 2160 },
+          { Type: "Audio", Codec: "ac3", Index: 1, Channels: 6, Language: "eng" },
+        ],
+      });
+
+    it("copies the HDR picture and says PQ when nothing asks for a flatten", async () => {
+      await startLocalRemux(hdrSource(), 1);
+      const config = mockStartRemux.mock.calls[0][0];
+      expect(config.flattenHdr).toBeUndefined();
+      expect(config.videoRange).toBe("PQ");
+      expect(config.primaryVideoCodecs).toMatch(/^hvc1\./);
+      expect(config.width).toBe(3840);
+    });
+
+    it("asks the engine to flatten, says SDR and names the picture inside 1920x1080 when the session asks for it", async () => {
+      await startLocalRemux(hdrSource(), 1, undefined, { flattenHdr: true });
+      const config = mockStartRemux.mock.calls[0][0];
+      expect(config.flattenHdr).toBe(true);
+      expect(config.videoRange).toBe("SDR");
+      expect(config.primaryVideoCodecs).toBe("");
+      expect(config.supplementalCodecs).toBe("");
+      expect([config.width, config.height]).toEqual([1920, 1080]);
+    });
+
+    it("flattens on its own while the device remembers a refused HDR copy", async () => {
+      (Settings.get as jest.Mock).mockImplementation((key: string) => (key === HDR_FLATTEN_KEY ? Date.now() : undefined));
+      try {
+        await startLocalRemux(hdrSource(), 1);
+      } finally {
+        (Settings.get as jest.Mock).mockReset();
+      }
+      expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ flattenHdr: true, videoRange: "SDR" });
+    });
+
+    it("leaves an SDR source alone whatever was asked", async () => {
+      await startLocalRemux(
+        item({ streams: [{ Type: "Video", Codec: "hevc", Profile: "Main", Level: 120, Index: 0, BitDepth: 8, VideoRangeType: "SDR", Width: 1920, Height: 1080 }] }),
+        undefined,
+        undefined,
+        { flattenHdr: true },
+      );
+      const config = mockStartRemux.mock.calls[0][0];
+      expect(config.flattenHdr).toBeUndefined();
+      expect(config.videoRange).toBe("SDR");
+    });
+
+    it("fits a picture inside 1920x1080 with even sides and leaves a smaller one as it is", () => {
+      expect(fitInsideFlattenBox(3840, 2160)).toEqual({ width: 1920, height: 1080 });
+      expect(fitInsideFlattenBox(3840, 1600)).toEqual({ width: 1920, height: 800 });
+      expect(fitInsideFlattenBox(3840, 2072)).toEqual({ width: 1920, height: 1036 });
+      expect(fitInsideFlattenBox(1280, 720)).toEqual({ width: 1280, height: 720 });
+      expect(fitInsideFlattenBox(0, 0)).toEqual({ width: 0, height: 0 });
     });
   });
 

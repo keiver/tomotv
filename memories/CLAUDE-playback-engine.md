@@ -337,6 +337,33 @@ generation. The master playlist omits `VIDEO-RANGE`, `RESOLUTION` and
 AVPlayer decodes Vorbis in nothing, and refuses an Ogg container whatever is
 inside it.
 
+## HDR on a screen that refuses it
+
+The engine copies an HDR source into a PQ or HLG variant. An Apple TV on an SDR-only screen does not
+play that copy. Measured 2026-12-17 on an Apple TV 4K (3rd gen), tvOS 27.3, a 1080p SDR television,
+Match Dynamic Range on, for HEVC Main 10 HDR10 and Dolby Vision 8.1 sources:
+
+- With the I-frame line, AVPlayer asks for `master.m3u8`, `iframes.m3u8` and `media.m3u8`, then nothing:
+  item status stays unknown, no error. Without the I-frame line it fails the open at once with
+  AVFoundation -11868 (CoreMedia -17223 under it). Declaring the variant SDR gets as far as segments,
+  then -12927 (PQ in a variant that says SDR).
+- Not the CODECS tag (tier L or H, `.90` or `.B0`, tested), not the RESOLUTION (1920x1080 declared, tested).
+- No display API tells the screens apart: EDR headroom current and potential 1.0, `availableHDRModes`
+  still HDR10, `eligibleForHDRPlayback` true, `displayGamut` 0, all identical while SDR content plays.
+
+So the app learns it from the failure. `hooks/videoPlayback/hdrFlatten.ts` `shouldFlattenHdr` restarts the
+engine once, at the playhead, with `flattenHdr` on the session config: `VideoTranscoder.flattensHdr` then
+re-encodes PQ and HLG HEVC to 8-bit SDR H.264 inside 1920x1080 through VideoToolbox (the tone-mapping pixel
+transfer the I-frame rendition uses, hardware decode), and `localRemux.ts` declares the variant SDR. The
+trigger is AVPlayer's refusal (-11868, -12927) or the open deadline. `services/hdrFlatten.ts` remembers the
+refusal for a week per device, so the next HDR file flattens from the first request; a flattened session
+that fails too forgets it. The three test files ran at about 1.35x realtime.
+
+The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
+server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the
+engine has produced its first segment in realtime (`engineProvenRef` in `useVideoPlayback`): the link is
+cleared by then, so a player that still does not open is what failed.
+
 ## Scrub previews: the I-frame rendition
 
 Every VOD session with video lists an `#EXT-X-I-FRAME-STREAM-INF` beside the

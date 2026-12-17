@@ -57,6 +57,7 @@ import { getAudioTracks, isMultiAudioAvailable, prepareMultiAudioPlayback, shoul
 import { getSubtitlePreferenceSync, observedFromReport, selectedTextTrackFor } from "@/services/subtitlePreference";
 import { getAudioPreferenceSync, readAudioPreference, saveAudioPreference } from "@/services/audioPreference";
 import { updateUiPreferences } from "@/services/uiPreferences";
+import { clearHdrFlatten, hdrFlattenRemembered, rememberHdrFlatten } from "@/services/hdrFlatten";
 import { logger } from "@/utils/logger";
 
 jest.mock("@/utils/logger", () => ({ logger: { error: jest.fn(), info: jest.fn(), debug: jest.fn(), warn: jest.fn() } }));
@@ -2547,6 +2548,78 @@ describe("useVideoPlayback (mounted)", () => {
       });
 
       expect(mockStopLocalRemux).toHaveBeenCalledWith(null);
+    });
+  });
+
+  describe("an HDR copy the screen refuses", () => {
+    const hdrItem = () => videoItem({ MediaStreams: [{ Type: "Video", Index: 0, Codec: "hevc", VideoRangeType: "HDR10" }] });
+    const settle = async (ms: number) => {
+      await act(async () => {
+        jest.advanceTimersByTime(ms);
+        for (let hop = 0; hop < 30; hop++) await Promise.resolve();
+      });
+    };
+    beforeEach(() => {
+      jest.useFakeTimers();
+      (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
+      mockNeedsTranscoding.mockReturnValue(true);
+      mockCanRemux.mockResolvedValue(true);
+      mockDetails.mockResolvedValue(hdrItem());
+      // The server cannot relieve the link, the case whose open deadline was skipped.
+      updateUiPreferences({ serverTranscoding: "never" });
+      clearHdrFlatten();
+    });
+    afterEach(() => {
+      jest.useRealTimers();
+      clearHdrFlatten();
+      updateUiPreferences({ serverTranscoding: "linkOrFile" });
+    });
+
+    it("gives up on a player that never opens an engine that produced in realtime, and flattens the picture", async () => {
+      const { ref } = await mount({ videoId: "video-1" });
+      expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+      expect(hdrFlattenRemembered()).toBe(false);
+
+      await settle(100);
+      await settle(VOD_OPEN_DEADLINE_MS);
+      await settle(1_000);
+
+      expect(hdrFlattenRemembered()).toBe(true);
+      expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
+      expect(ref.current!.get().state.type).not.toBe("ERROR");
+    });
+
+    it("flattens on AVPlayer refusing the open, without waiting for the deadline", async () => {
+      const { ref } = await mount({ videoId: "video-1" });
+      await settle(100);
+      await act(async () => {
+        ref.current!.get().videoCallbacks.onError({ error: { code: -11868, domain: "AVFoundationErrorDomain" } } as never);
+      });
+      await settle(1_000);
+      expect(hdrFlattenRemembered()).toBe(true);
+      expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
+    });
+
+    it("starts flattened at once while the device remembers a refusal, and does not retry the flatten", async () => {
+      rememberHdrFlatten();
+      await mount({ videoId: "video-1" });
+      await settle(100);
+      expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+      await settle(VOD_OPEN_DEADLINE_MS);
+      await settle(1_000);
+      // The flattened session failed to open as well: the flatten is not the answer, so it is forgotten.
+      expect(hdrFlattenRemembered()).toBe(false);
+      expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+    });
+
+    it("leaves an SDR source on the plain deadline path", async () => {
+      mockDetails.mockResolvedValue(videoItem({ MediaStreams: [{ Type: "Video", Index: 0, Codec: "hevc", VideoRangeType: "SDR" }] }));
+      await mount({ videoId: "video-1" });
+      await settle(100);
+      await settle(VOD_OPEN_DEADLINE_MS);
+      await settle(1_000);
+      expect(hdrFlattenRemembered()).toBe(false);
+      expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
     });
   });
 

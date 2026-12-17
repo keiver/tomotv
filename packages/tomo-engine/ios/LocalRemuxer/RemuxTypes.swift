@@ -191,6 +191,8 @@ struct RemuxConfig {
     var primaryVideoBandwidth = 0
     var sourceBandwidth = 0
     var serverVideoOnly = false
+    /// PQ and HLG video is re-encoded to SDR H.264 inside 1920x1080 rather than copied.
+    var flattenHdr = false
     /// Requests fired once, unawaited, when the session stops: the app's way to end whatever a
     /// tier or audio rendition started on its server.
     var stopRequests: [StopRequest] = []
