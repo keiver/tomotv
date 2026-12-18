@@ -3,9 +3,10 @@ import { WhoIsWatchingScreen } from "@/components/settings/WhoIsWatchingScreen";
 import { useAuth } from "@/contexts/AuthContext";
 import { useFolderContents } from "@/hooks/useFolderContents";
 import { isFolder } from "@/services/jellyfinApi";
+import { startUserDataSync } from "@/services/jellyfin/userDataSync";
 import { FolderStackEntry, JellyfinItem } from "@/types/jellyfin";
 import { useRouter } from "expo-router";
-import React, { useCallback } from "react";
+import React, { useCallback, useEffect } from "react";
 import { Platform } from "react-native";
 import { t } from "@/services/i18n";
 
@@ -17,6 +18,8 @@ import { t } from "@/services/i18n";
 function LibrariesRootScreen() {
   const router = useRouter();
   const { items, isLoading, error, refresh } = useFolderContents(null);
+  // Progress made on another device reaches the Continue Watching row while Home stays open.
+  useEffect(() => startUserDataSync(), []);
 
   const handleItemPress = useCallback(
     (item: JellyfinItem) => {

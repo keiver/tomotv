@@ -1,7 +1,8 @@
 /**
  * One websocket to the active server, open only while something wants it (a SyncPlay
- * group). Messages are {MessageType, Data, MessageId}; subscribers register per type.
- * Keepalive and reconnect are handled here; the caller only opens and closes.
+ * group, the Home screen's user-data sync). Each holder opens and closes under its own
+ * name; the socket stays up while any holder wants it. Messages are {MessageType, Data,
+ * MessageId}; subscribers register per type. Keepalive and reconnect are handled here.
  */
 import { logger } from "@/utils/logger";
 import { AppState, AppStateStatus, NativeEventSubscription } from "react-native";
@@ -19,6 +20,7 @@ type Listener = (data: unknown) => void;
 
 let socket: WebSocket | null = null;
 let wanted = false;
+const holders = new Set<string>();
 let attempt = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -177,16 +179,28 @@ function handleAppState(state: AppStateStatus): void {
   }
 }
 
-export function openServerSocket(): void {
+/** A new account or server: the open socket speaks for the old credentials, so it reconnects. */
+function handleAuthChange(): void {
+  teardownSocket();
+  if (!wanted || AppState.currentState === "background") return;
+  attempt = 0;
+  void connect();
+}
+
+export function openServerSocket(holder = "syncplay"): void {
+  holders.add(holder);
   wanted = true;
   if (!appStateSubscription) appStateSubscription = AppState.addEventListener("change", handleAppState);
-  if (!authSubscription) authSubscription = subscribeAuthChange(closeServerSocket);
+  if (!authSubscription) authSubscription = subscribeAuthChange(handleAuthChange);
   if (AppState.currentState === "background") return;
   attempt = 0;
   void connect();
 }
 
-export function closeServerSocket(): void {
+/** Releases this holder; the socket closes once no holder wants it. */
+export function closeServerSocket(holder = "syncplay"): void {
+  holders.delete(holder);
+  if (holders.size > 0) return;
   wanted = false;
   teardownSocket();
   appStateSubscription?.remove();
@@ -196,6 +210,7 @@ export function closeServerSocket(): void {
 }
 
 export function resetServerSocketForTests(): void {
+  holders.clear();
   closeServerSocket();
   listeners.clear();
   openListeners.clear();
