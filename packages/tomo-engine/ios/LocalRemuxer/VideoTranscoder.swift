@@ -12,14 +12,8 @@
 //  only the encode, which runs on dedicated silicon; the software decode is
 //  identical and is the dominant cost either way.
 //
-//  Input contract (verified against FFmpeg's videotoolboxenc.c, not assumed):
-//  h264_videotoolbox accepts exactly nv12 and yuv420p, both 8-bit. Anything
-//  else has to be converted, which is what lets 4:2:2, 10-bit and full-range
-//  sources (MJPEG, FFV1, HuffYUV, 10-bit VP9) reach the encoder at all.
-//
-//  Two conversion paths. yuv420p/yuvj420p/nv12 wrap straight out of the decoder
-//  (CVPixelBufferCreateWithPlanarBytes, no copy) and go through a
-//  VTPixelTransferSession. Everything else goes through libswscale, into the encoder's own layout.
+//  Local HDR-to-SDR renditions can feed pooled VideoToolbox surfaces directly
+//  to the encoder. Other conversions use the existing NV12 or P010 path.
 //
 //  Interlaced sources go through libavfilter's bwdif (single-rate, one frame
 //  out per frame in) BEFORE the conversion. The filter lives in the FFmpeg
@@ -28,7 +22,9 @@
 //  every Debug build.
 //
 
+import CoreImage
 import CoreVideo
+import Metal
 import Foundation
 import Libavcodec
 import Libavfilter
@@ -88,7 +84,11 @@ final class VideoTranscoder {
     /// A frame closer than this to the last one encoded is dropped; 0 keeps every frame.
     private var minFrameTicks: Int64 = 0
     private var lastEncodedPts: Int64?
-    /// SDR output (see init): every frame goes through the tagged pixel transfer.
+    typealias SDRRender = (CVPixelBuffer, CVPixelBuffer, CGColorSpace) throws -> Void
+    private var renderSDR: SDRRender?
+    private var streamTransfer = AVCOL_TRC_UNSPECIFIED
+    private static let pq = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
+    private static let hlg = CGColorSpace(name: CGColorSpace.itur_2100_HLG)
     private let sdr: Bool
     /// The container declares more than 8 bits, so the SDR path keeps 10 bits until the transfer.
     private var sourceDeep = false
@@ -134,12 +134,47 @@ final class VideoTranscoder {
         return flattensHdr(transfer: par.pointee.color_trc, codec: par.pointee.codec_id, enabled: enabled)
     }
 
+    static func hdrSpace(_ transfer: AVColorTransferCharacteristic) -> (space: CFString, name: String)? {
+        switch transfer {
+        case AVCOL_TRC_SMPTE2084: return (CGColorSpace.itur_2100_PQ, "pq")
+        case AVCOL_TRC_ARIB_STD_B67: return (CGColorSpace.itur_2100_HLG, "hlg")
+        default: return nil
+        }
+    }
+
+    /// Reuse one Metal context per run. Wait for GPU errors before handing the surface to the encoder.
+    static func metalRenderer() -> SDRRender? {
+        guard let device = MTLCreateSystemDefaultDevice(), let output = CGColorSpace(name: CGColorSpace.itur_709) else { return nil }
+        let context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
+        return { source, dst, input in
+            try autoreleasepool {
+                let image = CIImage(cvPixelBuffer: source, options: [.colorSpace: input, .toneMapHDRtoSDR: true])
+                let size = CGSize(width: CVPixelBufferGetWidth(dst), height: CVPixelBufferGetHeight(dst))
+                let scaled = image.transformed(by: CGAffineTransform(scaleX: size.width / image.extent.width,
+                                                                     y: size.height / image.extent.height))
+                let target = CIRenderDestination(pixelBuffer: dst)
+                target.colorSpace = output
+                let task = try context.startTask(toRender: scaled, to: target)
+                _ = try task.waitUntilCompleted()
+            }
+        }
+    }
+
     /// A fragmented MP4 map has no samples to estimate a rate from.
-    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, frameRate: Double) -> VideoTranscoder? {
+    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, frameRate: Double,
+                        renderer: () -> SDRRender? = metalRenderer) -> VideoTranscoder? {
         if frameRate > 0 { stream.pointee.avg_frame_rate = av_d2q(frameRate, 100_000) }
         stream.pointee.codecpar.pointee.bit_rate = sdrBitrate
-        return VideoTranscoder(inputStream: stream, maxBitrate: sdrBitrate, maxHeight: 1080,
-                               hardwareDecode: DeviceDecode.canDecode(stream: stream), maxWidth: 1920, sdr: true)
+        let hardware = DeviceDecode.canDecode(stream: stream)
+        func open(_ render: SDRRender?) -> VideoTranscoder? {
+            VideoTranscoder(inputStream: stream, maxBitrate: sdrBitrate, maxHeight: 1080,
+                            hardwareDecode: hardware, maxWidth: 1920, sdr: true, renderSDR: render)
+        }
+        if hardware, flattensHdr(stream: stream, enabled: true), let render = renderer() {
+            if let converter = open(render) { return converter }
+            NSLog("[VideoTranscoder] Surface setup failed, retrying SDR with NV12")
+        }
+        return open(nil)
     }
 
     /// The session's video transcoder: the plain re-encode of a codec the device cannot decode, or, when the
@@ -222,10 +257,10 @@ final class VideoTranscoder {
     /// - Parameter maxHeight/maxFrameRate: 0 keeps the source's; `hardwareDecode` decodes through VideoToolbox when it can;
     ///   `quiet` skips the conversion log line, for callers that make one transcoder per short job.
     /// - Parameter sdr: H.264 High 4.0, 8-bit, BT.709, fitted inside `maxWidth` x `maxHeight`; a PQ or HLG
-    ///   source is tone-mapped by the pixel transfer, which reads the decoded frame's own colour tags.
+    ///   source is tone-mapped using the decoded frame’s colour tags.
     init?(inputStream: UnsafeMutablePointer<AVStream>, keyframeInterval: Double = 6.0, maxBitrate: Int64 = 12_000_000, openEncoder: Bool = true,
           maxHeight: Int32 = 0, maxFrameRate: Int32 = 0, hardwareDecode: Bool = false, quiet: Bool = false,
-          maxWidth: Int32 = 0, sdr: Bool = false) {
+          maxWidth: Int32 = 0, sdr: Bool = false, renderSDR: SDRRender? = nil) {
         conversionLogged = quiet
         self.sdr = sdr
         let params = inputStream.pointee.codecpar!
@@ -324,10 +359,21 @@ final class VideoTranscoder {
             encCtx.pointee.width = params.pointee.width
             encCtx.pointee.height = params.pointee.height
         }
-        // nv12 and p010 are what VideoToolbox wants natively and what
-        // VTPixelTransferSession produces, so the encoder is pinned to them
-        // rather than to yuv420p.
+        // The software-frame path uses NV12 or P010. Pooled SDR surfaces carry NV12 directly.
         encCtx.pointee.pix_fmt = tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12
+        if sdr, let renderSDR, let device = decCtx.pointee.hw_device_ctx {
+            guard let pool = av_hwframe_ctx_alloc(device) else { return nil }
+            encCtx.pointee.hw_frames_ctx = pool
+            let frames = UnsafeMutableRawPointer(pool.pointee.data).assumingMemoryBound(to: AVHWFramesContext.self)
+            frames.pointee.format = AV_PIX_FMT_VIDEOTOOLBOX
+            frames.pointee.sw_format = AV_PIX_FMT_NV12
+            frames.pointee.width = encCtx.pointee.width
+            frames.pointee.height = encCtx.pointee.height
+            guard av_hwframe_ctx_init(pool) >= 0 else { return nil }
+            encCtx.pointee.pix_fmt = AV_PIX_FMT_VIDEOTOOLBOX
+            self.renderSDR = renderSDR
+            streamTransfer = params.pointee.color_trc
+        }
         encCtx.pointee.sample_aspect_ratio = params.pointee.sample_aspect_ratio
 
         // The encoder runs on the input stream's clock (see encoderTimeBase).
@@ -569,6 +615,27 @@ final class VideoTranscoder {
         // The transfer converts from the source's tags to the destination keys; untagged it only reformats.
         if sdr { _ = av_vt_pixbuf_set_attachments(nil, source, decoded) }
         guard let dst = destinationBuffer() else { return nil }
+        if let renderSDR, decoded.pointee.format == AV_PIX_FMT_VIDEOTOOLBOX.rawValue,
+           decoded.pointee.color_primaries == AVCOL_PRI_BT2020 || decoded.pointee.color_primaries == AVCOL_PRI_UNSPECIFIED,
+           CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange {
+            let trc = decoded.pointee.color_trc == AVCOL_TRC_UNSPECIFIED ? streamTransfer : decoded.pointee.color_trc
+            if let space = Self.hdrSpace(trc), let input = trc == AVCOL_TRC_SMPTE2084 ? Self.pq : Self.hlg {
+                do {
+                    try renderSDR(source, dst, input)
+                    if toneMapReport == nil {
+                        let report = "Metal \(space.name) -> bt709"
+                        toneMapReport = report
+                        NSLog("[VideoTranscoder] %@", report)
+                    }
+                    return converted
+                } catch {
+                    // Keep the same frame, timestamp and encoder, including any pending output.
+                    self.renderSDR = nil
+                    toneMapReport = nil
+                    NSLog("[VideoTranscoder] Metal render failed, using pixel transfer: %@", String(describing: error))
+                }
+            }
+        }
 
         if transfer == nil {
             var session: VTPixelTransferSession?
@@ -599,7 +666,7 @@ final class VideoTranscoder {
             NSLog("[VideoTranscoder] pixel transfer failed (%d)", status)
             return nil
         }
-        return copyOut(dst)
+        return encoder.pointee.hw_frames_ctx == nil ? copyOut(dst) : converted
     }
 
     /// A VideoToolbox-decoded frame carries its CVPixelBuffer in data[3].
@@ -658,7 +725,7 @@ final class VideoTranscoder {
         conversion = "swscale"
         let srcFormat = AVPixelFormat(rawValue: frame.pointee.format)
         // The SDR path tone-maps in the transfer after this, so a deep source keeps its 10 bits until then.
-        let dstFormat = sdr && sourceDeep ? AV_PIX_FMT_P010LE : encoder.pointee.pix_fmt
+        let dstFormat = sdr ? (sourceDeep ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12) : encoder.pointee.pix_fmt
         let deep = dstFormat == AV_PIX_FMT_P010LE
         let cvFormat = deep ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 
@@ -714,10 +781,24 @@ final class VideoTranscoder {
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     }
 
-    /// The transfer target, in the encoder's format, allocated once.
+    /// The encoder may retain earlier surfaces. Only the copy path may reuse a single buffer.
     private func destinationBuffer() -> CVPixelBuffer? {
         if let destination { return destination }
         guard let encoder else { return nil }
+        if let pool = encoder.pointee.hw_frames_ctx {
+            if converted == nil { converted = av_frame_alloc() }
+            guard let frame = converted else { return nil }
+            av_frame_unref(frame)
+            guard av_hwframe_get_buffer(pool, frame, 0) >= 0, let dst = hardwareBuffer(frame) else { return nil }
+            frame.pointee.color_primaries = AVCOL_PRI_BT709
+            frame.pointee.color_trc = AVCOL_TRC_BT709
+            frame.pointee.colorspace = AVCOL_SPC_BT709
+            frame.pointee.color_range = AVCOL_RANGE_MPEG
+            CVBufferSetAttachment(dst, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(dst, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(dst, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+            return dst
+        }
         let format = Self.encoderCVFormat(encoder)
         var pb: CVPixelBuffer?
         let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary]
@@ -733,11 +814,6 @@ final class VideoTranscoder {
     }
 
     /// Copies the converted pixels into the AVFrame the encoder is fed.
-    ///
-    /// E2 proved a zero-copy route as well (AV_PIX_FMT_VIDEOTOOLBOX with a
-    /// hw_frames_ctx), which is the optimisation to take if profiling ever shows
-    /// this copy mattering. Correctness first: this route needs no hardware
-    /// frame pool and no change to how encoderParameters are derived.
     private func copyOut(_ pb: CVPixelBuffer) -> UnsafeMutablePointer<AVFrame>? {
         guard let encoder else { return nil }
         if converted == nil {

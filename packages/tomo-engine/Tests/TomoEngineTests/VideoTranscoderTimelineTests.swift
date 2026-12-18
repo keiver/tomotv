@@ -1,3 +1,5 @@
+import CoreGraphics
+import CoreVideo
 import Foundation
 import Libavcodec
 import Libavformat
@@ -82,6 +84,81 @@ final class VideoTranscoderTimelineTests: XCTestCase {
         // The transcoder deinterlaces exactly the sources whose container declares a field order.
         let order = stream.pointee.codecpar.pointee.field_order
         return (inputSpan, outputSpan, outPts.count, !(order == AV_FIELD_PROGRESSIVE || order == AV_FIELD_UNKNOWN))
+    }
+
+    private func sdrFrames(_ transfer: String, size: String = "320x180", outputSize: (Int32, Int32) = (320, 180),
+                           renderer: () -> VideoTranscoder.SDRRender?) throws -> String {
+        let url = try fixture("timeline-sdr-\(transfer)-\(size).mp4", [
+            "-f", "lavfi", "-i", "testsrc2=size=\(size):rate=24:duration=1",
+            "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
+            "-x265-params", "colorprim=bt2020:transfer=\(transfer):colormatrix=bt2020nc",
+            "-tag:v", "hvc1", "-an",
+        ])
+        var ctx: UnsafeMutablePointer<AVFormatContext>?
+        defer { avformat_close_input(&ctx) }
+        XCTAssertGreaterThanOrEqual(avformat_open_input(&ctx, url.path, nil, nil), 0)
+        let input = try XCTUnwrap(ctx)
+        XCTAssertGreaterThanOrEqual(avformat_find_stream_info(input, nil), 0)
+        let stream = try XCTUnwrap(input.pointee.streams[0])
+        let converter = try XCTUnwrap(VideoTranscoder.makeSdr(stream: stream, frameRate: 24, renderer: renderer))
+        let params = try XCTUnwrap(converter.encoderParameters).pointee
+        XCTAssertEqual(params.codec_id, AV_CODEC_ID_H264)
+        XCTAssertEqual(params.color_trc, AVCOL_TRC_BT709)
+        XCTAssertEqual(params.color_primaries, AVCOL_PRI_BT709)
+        XCTAssertEqual(params.color_space, AVCOL_SPC_BT709)
+        XCTAssertEqual(params.width, outputSize.0)
+        XCTAssertEqual(params.height, outputSize.1)
+        var packet = av_packet_alloc()
+        defer { av_packet_free(&packet) }
+        let pkt = try XCTUnwrap(packet)
+        var source: [Int64] = [], output: [Int64] = []
+        let collect = { (p: UnsafeMutablePointer<AVPacket>) in output.append(p.pointee.pts) }
+        while av_read_frame(input, pkt) >= 0 {
+            source.append(pkt.pointee.pts)
+            converter.process(packet: pkt, emit: collect)
+            av_packet_unref(pkt)
+        }
+        converter.process(packet: nil, emit: collect)
+        XCTAssertFalse(converter.failed)
+        XCTAssertEqual(source.count, 24)
+        XCTAssertEqual(output, source.sorted())
+        return try XCTUnwrap(converter.toneMapReport)
+    }
+
+    func testSdrWithoutMetalUsesPixelTransfer() throws {
+        let report = try sdrFrames("smpte2084") { nil }
+        XCTAssertTrue(report.contains("status 0"), report)
+    }
+
+    func testMetalFitsWideHdrIntoTheEncoderSurface() throws {
+        guard let render = VideoTranscoder.metalRenderer() else { throw XCTSkip("Metal unavailable") }
+        let report = try sdrFrames("smpte2084", size: "2048x864", outputSize: (1920, 810)) {
+            { src, dst, space in
+                XCTAssertEqual(CVPixelBufferGetWidth(src), 2048)
+                XCTAssertEqual(CVPixelBufferGetWidth(dst), 1920)
+                XCTAssertEqual(CVPixelBufferGetHeight(dst), 810)
+                XCTAssertEqual(CVPixelBufferGetPixelFormatType(dst), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
+                try render(src, dst, space)
+            }
+        }
+        XCTAssertEqual(report, "Metal pq -> bt709")
+    }
+
+    func testMetalUsesTheFrameTransferAndFallsBackOnTheFailedFrame() throws {
+        guard let render = VideoTranscoder.metalRenderer() else { throw XCTSkip("Metal unavailable") }
+        for (transfer, expected) in [("smpte2084", CGColorSpace.itur_2100_PQ), ("arib-std-b67", CGColorSpace.itur_2100_HLG)] {
+            var calls = 0
+            let report = try sdrFrames(transfer) {
+                { src, dst, space in
+                    calls += 1
+                    XCTAssertEqual(space.name, expected)
+                    if calls == 9 { throw CocoaError(.featureUnsupported) }
+                    try render(src, dst, space)
+                }
+            }
+            XCTAssertEqual(calls, 9)
+            XCTAssertTrue(report.contains("status 0"), report)
+        }
     }
 
     func testAnInterlacedSourceEncodesTheSpanOfTimeItWasFed() throws {
