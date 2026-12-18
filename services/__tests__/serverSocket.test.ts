@@ -5,8 +5,14 @@
 jest.mock("@/services/jellyfin/session", () => ({
   getConfig: jest.fn().mockResolvedValue({ server: "http://host:8096", apiKey: "tok", userId: "u", deviceId: "d" }),
 }));
+let authHandler: (() => void) | null = null;
 jest.mock("@/services/jellyfin/events", () => ({
-  subscribeAuthChange: jest.fn(() => () => {}),
+  subscribeAuthChange: jest.fn((cb: () => void) => {
+    authHandler = cb;
+    return () => {
+      authHandler = null;
+    };
+  }),
 }));
 
 import { AppState } from "react-native";
@@ -140,5 +146,29 @@ describe("server socket", () => {
     sockets[0].close();
     await Promise.resolve();
     expect(resolved).toBe(true);
+  });
+
+  it("stays open while another holder still wants it", async () => {
+    socketModule.openServerSocket("syncplay");
+    socketModule.openServerSocket("userdata");
+    await Promise.resolve();
+    sockets[0].open();
+    socketModule.closeServerSocket("syncplay");
+    expect(socketModule.isServerSocketOpen()).toBe(true);
+    socketModule.closeServerSocket("userdata");
+    expect(socketModule.isServerSocketOpen()).toBe(false);
+    jest.advanceTimersByTime(60_000);
+    await Promise.resolve();
+    expect(sockets.length).toBe(1);
+  });
+
+  it("reconnects with the new credentials on an auth change", async () => {
+    socketModule.openServerSocket("userdata");
+    await Promise.resolve();
+    sockets[0].open();
+    authHandler?.();
+    await Promise.resolve();
+    expect(sockets.length).toBe(2);
+    expect(sockets[0].readyState).toBe(FakeSocket.CLOSED);
   });
 });
