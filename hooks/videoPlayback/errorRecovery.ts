@@ -4,6 +4,17 @@ import { PlaybackErrorType } from "@/utils/errorClassification";
 import { IdentifiedError, PLAYBACK_ERROR_IDS } from "@/utils/errorIds";
 import type { PlaybackMode, ServerOff } from "./machine";
 
+/**
+ * Whether the open deadline bounds this play. A movie on the engine over a link the server cannot relieve
+ * waits out a slow open, because a slow link is not the engine's fault. Once the engine has produced its first
+ * segment in realtime the link is cleared, so an open that still does not happen is the player's.
+ */
+export function boundsOpen(input: { live: boolean; gateway: boolean; mode: PlaybackMode; linkHeld: boolean; engineProven: boolean }): boolean {
+  if (input.live) return true;
+  if (!(input.gateway || input.mode === "localRemux" || input.mode === "direct")) return false;
+  return !(input.mode === "localRemux" && input.linkHeld && !input.engineProven);
+}
+
 /** No lane takes the item: it needs the server, and the server is off for it. */
 export class ServerTranscodeOffError extends IdentifiedError {
   constructor(readonly by: ServerTranscodeBlock) {

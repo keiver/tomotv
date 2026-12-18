@@ -331,6 +331,7 @@ extension RemuxSession {
         let subtitles = inputSubtitles ?? config.subtitles
         let audioChannels = resolvedAudioChannels
         let described = inputDescription
+        let sdrRate = sdrVideoBandwidth
         stateLock.unlock()
         let videoRange = described?.videoRange ?? config.videoRange
         let supplementalCodecs = described?.supplementalCodecs ?? config.supplementalCodecs
@@ -339,7 +340,7 @@ extension RemuxSession {
         let frameRate = described?.frameRate ?? config.frameRate
         let declaredBandwidth = described?.bandwidth ?? config.bandwidth
         // Same predicate as the pipeline's splitAudio, or the master names a rendition never built.
-        let useAudioGroup = tracks.count > 1 || !config.tiers.isEmpty || tracks.contains(where: { $0.usesServerAudio })
+        let useAudioGroup = (sdrRate != nil && !tracks.isEmpty) || tracks.count > 1 || !config.tiers.isEmpty || tracks.contains(where: { $0.usesServerAudio })
         let audioNames = Self.renditionNames(tracks.map { (name: $0.name, index: $0.index) })
         let subtitleNames = Self.renditionNames(subtitles.map { (name: $0.name, index: $0.index) })
         let useServerAudioGroup = audioLoActive && ladder
@@ -520,6 +521,23 @@ extension RemuxSession {
             originals += bridge
         }
 
+        // A listed server ladder already supplies SDR. A copy-only master must also
+        // offer a playable SDR stream, independently of the scrub preview.
+        func localSdrLine() -> String {
+            guard let sdrRate else { return "" }
+            let rate = sdrRate + audioBandwidth
+            let codecs = ([FrameGrabber.iframeEncodedCodecs] + audioCodecs).joined(separator: ",")
+            var line = "#EXT-X-STREAM-INF:BANDWIDTH=\(rate),AVERAGE-BANDWIDTH=\(rate)"
+            line += ",VIDEO-RANGE=SDR,CODECS=\"\(codecs)\""
+            let size = VideoTranscoder.fittedSize(width: Int32(width), height: Int32(height), maxWidth: 1920, maxHeight: 1080)
+            if size.width > 0 && size.height > 0 { line += ",RESOLUTION=\(size.width)x\(size.height)" }
+            if frameRate > 0 { line += String(format: ",FRAME-RATE=%g", frameRate) }
+            if useAudioGroup { line += ",AUDIO=\"audio\"" }
+            if !subtitles.isEmpty { line += ",SUBTITLES=\"subs\"" }
+            line += captions ? ",CLOSED-CAPTIONS=\"cc\"" : ",CLOSED-CAPTIONS=NONE"
+            return line + "\nsdr.m3u8\n"
+        }
+
         // Slipstream ladder, only on a link that cannot carry the copy: the copy and the rungs in one
         // master on the SAME grid, sharing the subtitle group, a rung first. A link that carries the
         // copy gets the copy alone and never touches a server rung.
@@ -536,7 +554,7 @@ extension RemuxSession {
                 fail("the ladder was lost after the source was let go")
                 return "#EXTM3U\n"
             }
-            out += originals
+            out += originals + localSdrLine()
             out += iframeStreamInf(copyPeak: peaks.original)
             if copyOnly { NSLog("[LocalRemuxer] Slipstream: master starts on the copy alone (link %.1f Mb/s)", (testLinkBps ?? wireLinkBps ?? 0) / 1_000_000) }
             reportTier(listed: false, copyOnly: copyOnly)
@@ -599,7 +617,7 @@ extension RemuxSession {
             rungLeads = true
             stateLock.unlock()
         } else if copyFirst {
-            out += originals
+            out += originals + localSdrLine()
         } else if let startRung {
             out += rungLine(startRung) + listed.filter { $0 != startRung }.map(rungLine).joined()
             // Opening on a rung means the copy is not being played: a source still open holds its
@@ -710,7 +728,7 @@ extension RemuxSession {
         stateLock.unlock()
         // Authoring spec 9.12: the encoder opens every segment on an IDR (measured); a copy opens on the
         // source's keyframe, which an open-GOP encode makes a CRA.
-        if prefix.isEmpty, opensOnIdr { out += "#EXT-X-INDEPENDENT-SEGMENTS\n" }
+        if prefix == "sdr" || (prefix.isEmpty && opensOnIdr) { out += "#EXT-X-INDEPENDENT-SEGMENTS\n" }
         out += "#EXT-X-MAP:URI=\"\(initName)\"\n"
         for n in 0..<count {
             out += String(format: "#EXTINF:%.6f,\n", segmentDurationSeconds(n))
@@ -900,7 +918,7 @@ extension RemuxSession {
         let tracks = inputAudioTracks ?? config.audioTracks
         guard !tracks.isEmpty else { return nil }
         let slot = RemuxAudioTrack.openingPosition(tracks)
-        guard !tracks[slot].usesServerAudio, tracks.count > 1 || !config.tiers.isEmpty else { return nil }
+        guard !tracks[slot].usesServerAudio, sdrVideoBandwidth != nil || tracks.count > 1 || !config.tiers.isEmpty else { return nil }
         return audioPrefix(slot)
     }
 

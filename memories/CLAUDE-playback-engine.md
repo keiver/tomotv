@@ -351,23 +351,26 @@ Match Dynamic Range on, for HEVC Main 10 HDR10 and Dolby Vision 8.1 sources:
 - No display API tells the screens apart: EDR headroom current and potential 1.0, `availableHDRModes`
   still HDR10, `eligibleForHDRPlayback` true, `displayGamut` 0, all identical while SDR content plays.
 
-So the app learns it from the failure. `hooks/videoPlayback/hdrFlatten.ts` `shouldFlattenHdr` restarts the
-engine once, at the playhead, with `flattenHdr` on the session config: `VideoTranscoder.flattensHdr` then
-re-encodes PQ and HLG HEVC to 8-bit SDR H.264 inside 1920x1080 through VideoToolbox (the tone-mapping pixel
-transfer the I-frame rendition uses, hardware decode), and `localRemux.ts` declares the variant SDR. The
-trigger is AVPlayer's refusal (-11868, -12927) or the open deadline. `services/hdrFlatten.ts` remembers the
-refusal for a week per device, so the next HDR file flattens from the first request; a flattened session
-that fails too forgets it. The three test files ran at about 1.35x realtime.
+François-Xavier Ousselin (@fxousselin) diagnosed this on his Apple TV and demonstrated local
+tone mapping in [PR #127](https://github.com/keiver/tomotv/pull/127). The engine now offers the
+original and a playable SDR alternative in one master. The I-frame playlist remains for scrubbing.
 
-The refusal is visible early: AVPlayer reads `master.m3u8` and `media.m3u8` of the copy, then asks for no
-`init.mp4`, no segment and no `a0.m3u8`, while the engine has the data ready. The engine reports the media
-playlist going out (`media_playlist_served`) and the first video init or segment asked for
-(`first_media_request`) as stages (`REQUEST_STAGES`), and `watchHdrRefusal` counts 8 s
-(`HDR_FIRST_REQUEST_GRACE_MS`) from the first without the second as the refusal. The open deadline stays as the
-general net. Its error text matches `did not start`, which `classifyPlaybackError` reads as a stall, and a stall
-on the engine waits `ENGINE_SEGMENT_DEADLINE_MS` more for the engine to recover; `onError` skips that wait for a
-refused HDR copy, because the engine is healthy there. Measured on the Apple TV (first HDR play, resume at 2.5 min):
-79.9 s from launch to first frame before, 33.8 s after.
+For PQ or HLG HEVC and AV1 movies with a compatible HDR base layer, the local
+`sdr.m3u8` follows `media.m3u8` whenever the master has no SDR server rungs. This includes
+an AV1 picture the device re-encodes to Main 10 HEVC. Both variants share the segment grid,
+audio group and subtitles. The app stores no screen decision and performs no HDR restart.
+
+Only a request for SDR media or its init opens the converter. `RemuxSession` supplies completed
+local video fragments to `VideoRenditionPipeline`. One worker keeps the VideoToolbox decoder
+(where supported), tone mapper, H.264 encoder and muxer across consecutive fragments. It reads
+up to two local fragments ahead and cuts on encoded timestamps so delayed frames stay in the
+correct segment. A missing next fragment drains the codec immediately. A distant seek discards
+the old run. Requests for the original video suspend speculative conversion. Closing one socket
+leaves shared work available for a retry. Disk cleanup follows the original segment window.
+
+The loopback server sends an initial styp and periodic free boxes for pending SDR video and
+shared local audio. The first picture uses the existing opening audio check. On-demand previews
+remain available, while speculative I-frame sampling is suppressed once the converter opens.
 
 The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
 server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the

@@ -209,6 +209,9 @@ final class RemuxSession {
     /// The first media playlist served and the first video init or segment asked for, each reported once as a stage.
     var mediaPlaylistReported = false
     var firstVideoRequestReported = false
+    /// Set with the resolved input. The converter is created only on video demand.
+    var sdrVideoBandwidth: Int?
+    var sdrPipeline: VideoRenditionPipeline?
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
     /// index the playlist declares when the container runs slightly shorter

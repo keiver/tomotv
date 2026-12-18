@@ -761,7 +761,17 @@ async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath,
         });
       }
     }
-    if (expect.tier === "copy") {
+    if (expect.localSdr) {
+      const copy = variants.find((v) => v.uri === "media.m3u8");
+      const sdr = variants.find((v) => v.uri === "sdr.m3u8");
+      if (!copy?.line.includes(`VIDEO-RANGE=${expect.videoRange}`) || !sdr?.line.includes("VIDEO-RANGE=SDR") || !sdr.codecs.startsWith("avc1.")) {
+        problems.push("expected both the original HDR stream and local SDR video in the master");
+      } else if (copy.audio !== sdr.audio || copy.subs !== sdr.subs) {
+        problems.push("HDR and SDR versions use different rendition groups");
+      }
+      if (!streams.video.includes("h264")) problems.push("no playable H.264 SDR variant");
+    }
+    if (expect.tier === "copy" || expect.localSdr) {
       const rungs = variants.filter((v) => /^t\d+\.m3u8$/.test(v.uri));
       if (rungs.length > 0) problems.push(`master playlist lists ${rungs.length} server rungs on a link that carries the copy`);
       if (master.includes('GROUP-ID="audio-lo"')) problems.push("master playlist declares the server audio group on a link that carries the copy");
@@ -1127,7 +1137,8 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
   // long before the poll loop ends, so probing afterwards hits a dead port. Start their
   // probe as soon as the engine has published its plan and let it run beside playback.
   // The hash lanes stay post-loop: they compare a filled 30s window against a baseline.
-  const probeWhileLive = target.kind === "sim" && item.mode === "localRemux" && item.validate === "none" && Boolean(item.expect);
+  // A probe of both versions requests SDR media itself. Let the player choose first.
+  const probeWhileLive = !item.expect?.localSdr && target.kind === "sim" && item.mode === "localRemux" && item.validate === "none" && Boolean(item.expect);
   let liveValidation = null;
   while (Date.now() < deadline) {
     await probe.listener.next(deadline - Date.now());
@@ -1186,6 +1197,10 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
     const lastMode = events.filter((e) => e.event === "stream").at(-1) ?? events.filter((e) => e.event === "mode").at(-1);
     if (lastMode?.mode !== item.finalMode) result.problems.push(`final mode ${lastMode?.mode}, expected ${item.finalMode}`);
     result.actual = `${modeEvent.mode}->${lastMode?.mode}`;
+  }
+  if (item.expect?.localSdr) {
+    if (!events.some((e) => e.event === "displayReady")) result.problems.push("video never reached displayReady");
+    if (events.filter((e) => e.event === "stream").length !== 1) result.problems.push("expected one stream without a restart");
   }
   const fallback = events.find((e) => e.event === "fallback");
   if (fallback && !item.allowRetry) result.problems.push(`silently fell back ${fallback.from} -> ${fallback.to}: ${fallback.reason}`);

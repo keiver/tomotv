@@ -52,7 +52,6 @@ import { audioCatalogue, playbackMediaStreams, sourcePosition, type AudioCatalog
 import { generatePlaySessionId, getCachedConfig } from "@/services/jellyfin/session";
 import { getAudioPreferenceSync } from "@/services/audioPreference";
 import { getSubtitleUrl, isImageBasedSubtitleCodec, isTextSidecar } from "@/services/jellyfin/subtitles";
-import { hdrFlattenRemembered } from "@/services/hdrFlatten";
 import { deviceDecodes, isLiveSource, sourceVideoRange } from "@/services/jellyfin/media";
 import { linkRungsAllowed, serverTranscodeAllowed } from "@/services/transcodePolicy";
 import { rememberedVerdict } from "@/services/engineVerdicts";
@@ -304,17 +303,6 @@ export function offeredTierBandwidths(videoItem: JellyfinVideoItem, options: Sli
 }
 
 /** Copy the video where this device's AVPlayer opens it as it stands; re-encode it otherwise. */
-/** The picture an HDR flatten leaves: the source's shape inside 1920x1080, sides even like the encoder's. */
-export function fitInsideFlattenBox(width: number, height: number): { width: number; height: number } {
-  if (!(width > 0) || !(height > 0)) return { width, height };
-  const scale = Math.min(1, FLATTEN_MAX_WIDTH / width, FLATTEN_MAX_HEIGHT / height);
-  if (scale === 1) return { width, height };
-  return { width: Math.floor((width * scale) / 2) * 2, height: Math.floor((height * scale) / 2) * 2 };
-}
-
-const FLATTEN_MAX_WIDTH = 1920;
-const FLATTEN_MAX_HEIGHT = 1080;
-
 async function copiesVideo(videoStream: JellyfinMediaStream | undefined): Promise<boolean> {
   const codec = videoStream?.Codec?.toLowerCase() ?? "";
   if (!codec) return false;
@@ -737,8 +725,6 @@ export async function startLocalRemux(
     livePriority?: "preview" | "ring" | "playback";
     selectedSubtitleIndex?: number | null;
     audioLanguage?: string;
-    // HDR video is re-encoded to SDR: forced for a session, or by what this device remembered (services/hdrFlatten.ts).
-    flattenHdr?: boolean;
   } = {},
 ): Promise<string> {
   if (!isLocalRemuxAvailable()) {
@@ -817,12 +803,10 @@ export async function startLocalRemux(
   const audioCodecTags = [...new Set(audioTracks.flatMap((track) => track.codecs.split(",")).filter(Boolean))];
   // The engine copies the video this device decodes and re-encodes everything else, which
   // is exactly the line between a CODECS tag we can state and one we would be inventing.
-  // An HDR source on an output that refuses HDR is re-encoded to SDR inside 1920x1080 by the engine.
-  const flattenHdr = !serverVideoOnly && (videoRange === "PQ" || videoRange === "HLG") && (options.flattenHdr === true || hdrFlattenRemembered());
-  const willCopyVideo = !serverVideoOnly && !flattenHdr && (await copiesVideo(videoStreamMeta));
+  const willCopyVideo = !serverVideoOnly && (await copiesVideo(videoStreamMeta));
   // A device that cannot decode Main 10 gets 8-bit H.264 from the encoder (VideoTranscoder
   // picks hevc_videotoolbox only where it can), so the variant declares SDR and no HDR tag.
-  const flattensToSdr = flattenHdr || (!serverVideoOnly && !willCopyVideo && !(await videoDecodeSupport()).hevcMain10);
+  const flattensToSdr = !serverVideoOnly && !willCopyVideo && !(await videoDecodeSupport()).hevcMain10;
   const declaredRange = flattensToSdr ? (videoRange ? "SDR" : "") : videoRange;
 
   // A non-SDR variant MUST carry CODECS whatever else happens: AVFoundation
@@ -851,9 +835,8 @@ export async function startLocalRemux(
   // Apple requires RESOLUTION (9.2), FRAME-RATE (9.15), BANDWIDTH (9.13) and
   // AVERAGE-BANDWIDTH (9.14) on every variant, and BANDWIDTH used to be a
   // hardcoded 20 Mbps here, which was a fiction.
-  const sourceWidth = videoStreamMeta?.Width ?? 0;
-  const sourceHeight = videoStreamMeta?.Height ?? 0;
-  const { width, height } = flattenHdr ? fitInsideFlattenBox(sourceWidth, sourceHeight) : { width: sourceWidth, height: sourceHeight };
+  const width = videoStreamMeta?.Width ?? 0;
+  const height = videoStreamMeta?.Height ?? 0;
   const frameRate = videoStreamMeta?.RealFrameRate ?? videoStreamMeta?.AverageFrameRate ?? 0;
 
   const { primaryVideoBandwidth, bandwidth, sourceBandwidth } = primaryBandwidths(videoItem, Math.max(0, ...audioTracks.map((track) => track.bandwidth)));
@@ -915,7 +898,6 @@ export async function startLocalRemux(
       primaryVideoBandwidth,
       sourceBandwidth,
       serverVideoOnly,
-      ...(flattenHdr ? { flattenHdr: true } : {}),
       supplementalCodecs,
       width,
       height,

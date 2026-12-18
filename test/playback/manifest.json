@@ -82,17 +82,17 @@
     {
       "id": "T10",
       "title": "T10 REMUX HEVC HDR10 PQ",
-      "playSeconds": 14,
-      "progressMin": 8,
+      "playSeconds": 32,
+      "progressMin": 25,
       "mode": "localRemux",
-      "validate": "copy",
-      "skip": "tvOS SIMULATOR rejects the PQ master (NSURLError -1002) and the server HDR transcode too; the PQ path was built against real-device behavior (-12927). Run with --only T10 on a device build to verify.",
+      "validate": "none",
+      "serverTranscoding": "never",
       "expect": {
+        "localSdr": true,
         "video": "hevc",
         "audio": "aac",
         "videoRange": "PQ",
-        "codecs": "hvc1.2.4.L120.B0,mp4a.40.2",
-        "tier": "copy"
+        "codecs": "hvc1.2.4.L120.90,mp4a.40.2"
       }
     },
     {

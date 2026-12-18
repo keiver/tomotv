@@ -12,6 +12,18 @@ import Libavutil
 import VideoToolbox
 
 enum EngineLog {
+    /// Local diagnostics only. Use the same monotonic clock as the loopback request records.
+    static func rendition(_ directory: URL, _ detail: @autoclosure () -> String) {
+        #if !DEBUG
+        guard LocalHTTPServer.logsEveryRequest else { return }
+        #endif
+        NSLog("[Rendition] %@ tMs=%llu %@", directory.lastPathComponent, DispatchTime.now().uptimeNanoseconds / 1_000_000, detail())
+    }
+
+    static func elapsedMs(_ start: DispatchTime) -> Int {
+        Int((DispatchTime.now().uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+    }
+
 
     /// AV_LOG_ERROR. The plain-integer log.h macros do not import into Swift
     /// (same reason Remuxer declares SWIFT_AVSEEK_FLAG_BACKWARD), so the

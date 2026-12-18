@@ -101,6 +101,8 @@ struct LocalHTTPRequestRecord {
     let bytes: Int
     let firstBodyMs: Int
     let doneMs: Int
+    let outcome: String
+    let paddingBoxes: Int
 }
 
 final class LocalHTTPServer {
@@ -130,14 +132,29 @@ final class LocalHTTPServer {
     /// Every request, timed (drills). Set before start().
     var requestObserver: ((LocalHTTPRequestRecord) -> Void)?
     /// Logs every request with timing: `-TomoRequestLog YES` launch argument or TOMO_REQUEST_LOG=1.
-    private static let logsEveryRequest =
+    static let logsEveryRequest =
         UserDefaults.standard.bool(forKey: "TomoRequestLog") || ProcessInfo.processInfo.environment["TOMO_REQUEST_LOG"] == "1"
 
-    private func record(_ path: String, status: Int, bytes: Int, started: DispatchTime, firstBody: DispatchTime?) {
+    private static func traceMedia(_ path: String) -> Bool {
+        if logsEveryRequest { return true }
+        #if DEBUG
+        guard let name = path.split(separator: "/").last else { return false }
+        if name.hasPrefix("sdr-") { return true }
+        if name.hasPrefix("a"), let dash = name.firstIndex(of: "-"), name[dash...].hasPrefix("-seg") {
+            return Int(name[..<dash].dropFirst()) != nil
+        }
+        #endif
+        return false
+    }
+
+    private func record(_ path: String, status: Int, bytes: Int, started: DispatchTime, firstBody: DispatchTime?,
+                        outcome: String, paddingBoxes: Int = 0) {
         let ms = { (t: DispatchTime) in Int((t.uptimeNanoseconds - started.uptimeNanoseconds) / 1_000_000) }
-        let entry = LocalHTTPRequestRecord(path: path, status: status, bytes: bytes, firstBodyMs: firstBody.map(ms) ?? -1, doneMs: ms(.now()))
-        if Self.logsEveryRequest {
-            NSLog("[LocalHTTPServer] REQ %@ status=%d bytes=%d firstBodyMs=%d doneMs=%d", path, status, bytes, entry.firstBodyMs, entry.doneMs)
+        let entry = LocalHTTPRequestRecord(path: path, status: status, bytes: bytes, firstBodyMs: firstBody.map(ms) ?? -1,
+                                           doneMs: ms(.now()), outcome: outcome, paddingBoxes: paddingBoxes)
+        if Self.traceMedia(path) {
+            NSLog("[LocalHTTPServer] REQ %@ id=%llu status=%d bytes=%d firstBodyMs=%d doneMs=%d outcome=%@ padding=%d",
+                  path, started.uptimeNanoseconds, status, bytes, entry.firstBodyMs, entry.doneMs, outcome, paddingBoxes)
         }
         requestObserver?(entry)
     }
@@ -349,8 +366,17 @@ final class LocalHTTPServer {
             // log every few seconds.
             if !Self.logsEveryRequest, !path.hasSuffix(".m4s"), self.noteFirstRequest(path) { NSLog("[LocalHTTPServer] GET %@", path) }
             let started = DispatchTime.now()
-            let traced = { (status: Int, bytes: Int) -> (DispatchTime?) -> Void in
-                { [weak self] firstBody in self?.record(path, status: status, bytes: bytes, started: started, firstBody: firstBody) }
+            if Self.traceMedia(path) {
+                NSLog("[LocalHTTPServer] BEGIN %@ id=%llu", path, started.uptimeNanoseconds)
+            }
+            let traced = { [weak self] (status: Int, bytes: Int) -> (DispatchTime?, String) -> Void in
+                { firstBody, outcome in
+                    self?.record(path, status: status, bytes: bytes, started: started, firstBody: firstBody, outcome: outcome)
+                }
+            }
+            let streamed = { [weak self] (firstBody: DispatchTime?, bytes: Int, outcome: String, padding: Int) -> Void in
+                self?.record(path, status: bytes > 0 ? 200 : 0, bytes: bytes, started: started, firstBody: firstBody,
+                             outcome: outcome, paddingBoxes: padding)
             }
             switch self.route(path, query) {
             case .data(let data, let contentType):
@@ -373,13 +399,9 @@ final class LocalHTTPServer {
                     self.send(connection, status: "200 OK", contentType: contentType, body: data, onDone: traced(200, data.count))
                 }
             case .streamed(let contentType, let provider):
-                self.sendStreamed(connection, contentType: contentType, provider: { _ in provider() }) { firstBody, bytes in
-                    traced(bytes > 0 ? 200 : 0, bytes)(firstBody)
-                }
+                self.sendStreamed(connection, contentType: contentType, provider: { _ in provider() }, onDone: streamed)
             case .segment(let contentType, let lead, let padding, let provider):
-                self.sendStreamed(connection, contentType: contentType, lead: lead, padding: padding, provider: provider) { firstBody, bytes in
-                    traced(bytes > 0 ? 200 : 0, bytes)(firstBody)
-                }
+                self.sendStreamed(connection, contentType: contentType, lead: lead, padding: padding, provider: provider, onDone: streamed)
             case .gone:
                 NSLog("[LocalHTTPServer] 410 %@", path)
                 self.send(connection, status: "410 Gone", contentType: "text/plain", body: Data(), onDone: traced(410, 0))
@@ -401,7 +423,7 @@ final class LocalHTTPServer {
     /// are FIFO, so the linear sequence needs no nesting; a dead connection
     /// just absorbs the later sends. Apple's own LL-HLS delivers segment parts
     /// over chunked transfer, so the client side of this is well-trodden.
-    private func sendStreamed(_ connection: NWConnection, contentType: String, lead: Data = Data(), padding: Data = Data(), provider: (SegmentRequest) -> URL?, onDone: @escaping (DispatchTime?, Int) -> Void) {
+    private func sendStreamed(_ connection: NWConnection, contentType: String, lead: Data = Data(), padding: Data = Data(), provider: (SegmentRequest) -> URL?, onDone: @escaping (DispatchTime?, Int, String, Int) -> Void) {
         let request = SegmentRequest()
         connection.stateUpdateHandler = { state in
             switch state {
@@ -425,6 +447,7 @@ final class LocalHTTPServer {
         // The lock orders the last padding box before the body: none may land inside it.
         let gate = NSLock()
         var waiting = true
+        var paddingCount = 0
         var keepAlive: DispatchSourceTimer?
         if !lead.isEmpty {
             chunk(lead)
@@ -433,7 +456,10 @@ final class LocalHTTPServer {
                 timer.schedule(deadline: .now() + 2, repeating: 2)
                 timer.setEventHandler {
                     gate.lock()
-                    if waiting { chunk(padding) }
+                    if waiting {
+                        paddingCount += 1
+                        chunk(padding)
+                    }
                     gate.unlock()
                 }
                 timer.resume()
@@ -445,12 +471,14 @@ final class LocalHTTPServer {
         request.settle()
         gate.lock()
         waiting = false
+        let sentPadding = paddingCount
         gate.unlock()
         keepAlive?.cancel()
         guard let url, let whole = try? Data(contentsOf: url, options: .mappedIfSafe), !whole.isEmpty else {
             // Truncated chunked body: the peer sees a hard failure, not silence.
+            let outcome = request.isAbandoned ? "cancelled" : (url == nil ? "noFile" : "unreadable")
             connection.cancel()
-            onDone(nil, 0)
+            onDone(nil, 0, outcome, sentPadding)
             return
         }
         // The lead has gone out already; what follows is the rest of the same bytes.
@@ -458,11 +486,16 @@ final class LocalHTTPServer {
         // One chunk carries the whole segment; the mapped Data goes out as its
         // own send (same no-copy rule as send() below).
         let firstBody = DispatchTime.now()
-        connection.send(content: Data(String(format: "%X\r\n", body.count).utf8), completion: .contentProcessed { _ in })
-        connection.send(content: body, completion: .contentProcessed { _ in })
-        connection.send(content: Data("\r\n0\r\n\r\n".utf8), completion: .contentProcessed { _ in
+        connection.send(content: Data(String(format: "%X\r\n", body.count).utf8), completion: .contentProcessed { error in
+            if error != nil { request.abandon() }
+        })
+        connection.send(content: body, completion: .contentProcessed { error in
+            if error != nil { request.abandon() }
+        })
+        connection.send(content: Data("\r\n0\r\n\r\n".utf8), completion: .contentProcessed { error in
+            let outcome = error != nil ? "sendError" : (request.isAbandoned ? "cancelled" : "sent")
             connection.cancel()
-            onDone(firstBody, body.count)
+            onDone(firstBody, body.count, outcome, sentPadding)
         })
     }
 
@@ -501,7 +534,7 @@ final class LocalHTTPServer {
     }
 
     private func sendLiveSubtitle(_ connection: NWConnection, deadline: DispatchTime, read: @escaping (Bool) -> Data?,
-                                  traced: @escaping (Int, Int) -> (DispatchTime?) -> Void) {
+                                  traced: @escaping (Int, Int) -> (DispatchTime?, String) -> Void) {
         workQueue.asyncAfter(deadline: min(.now() + .milliseconds(50), deadline)) { [weak self] in
             guard let self else { return }
             switch connection.state {
@@ -519,7 +552,7 @@ final class LocalHTTPServer {
         }
     }
 
-    private func send(_ connection: NWConnection, status: String, contentType: String, body: Data, extraHeaders: String = "", onDone: ((DispatchTime?) -> Void)? = nil) {
+    private func send(_ connection: NWConnection, status: String, contentType: String, body: Data, extraHeaders: String = "", onDone: ((DispatchTime?, String) -> Void)? = nil) {
         var head = "HTTP/1.1 \(status)\r\n"
         head += "Content-Type: \(contentType)\r\n"
         head += "Content-Length: \(body.count)\r\n"
@@ -544,18 +577,18 @@ final class LocalHTTPServer {
         connection.send(content: Data(head.utf8), completion: .contentProcessed { error in
             guard error == nil else {
                 connection.cancel()
-                onDone?(nil)
+                onDone?(nil, "sendError")
                 return
             }
             guard !body.isEmpty else {
                 connection.cancel()
-                onDone?(nil)
+                onDone?(nil, "sent")
                 return
             }
             let firstBody = DispatchTime.now()
-            connection.send(content: body, completion: .contentProcessed { _ in
+            connection.send(content: body, completion: .contentProcessed { error in
                 connection.cancel()
-                onDone?(firstBody)
+                onDone?(firstBody, error == nil ? "sent" : "sendError")
             })
         })
     }

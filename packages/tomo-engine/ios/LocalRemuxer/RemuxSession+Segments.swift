@@ -12,6 +12,8 @@ import Foundation
 extension RemuxSession {
     // MARK: - Segment serving
 
+    static let segmentRecoveryLimit: TimeInterval = 60
+
     /// A completed segment goes out as a plain file; one still in production is
     /// held until it lands, and AVPlayer fails it after 6s without body bytes (-12889).
     func segmentResponse(_ n: Int, prefix: String = "") -> LocalHTTPResponse {
@@ -29,6 +31,8 @@ extension RemuxSession {
         // (including a resume) with its own audio index, without waiting on unselected tracks.
         let openingVideo = !config.isLive && prefix.isEmpty && !servedOpeningVideo
         let paired = !openingVideo || missingOpeningAudioLocked(n) == nil
+        let alternative = prefix.isEmpty ? sdrPipeline : nil
+        let sharedAudio = sdrVideoBandwidth != nil && prefix.hasPrefix("a")
         let dead = failed || cancelled
         let landing = rendition.flatMap { landingSegmentLocked(n, $0) }
         if landing != nil, !sourceReleased { lastPrimaryDemandAt = Date() }
@@ -37,6 +41,7 @@ extension RemuxSession {
         stateLock.unlock()
         // A segment no stream will fill is answered by segmentURL with a stand-in, never a 404.
         if dead || !inRange { return .notFound }
+        alternative?.suspendReadAhead()
         if let landing { return .data(landing, contentType: "video/iso.segment") }
         if prefix.isEmpty, !config.isLive, !config.tiers.isEmpty { stopIdleRungs() }
         if done, paired, let rendition {
@@ -51,21 +56,30 @@ extension RemuxSession {
         }
         if let deferred = mediaResponseDeferral(prefix: prefix) { return deferred }
         if config.isLive { return .streamed(contentType: "video/iso.segment") { [weak self] in self?.segmentURL(n, prefix: prefix) } }
-        return .segment(contentType: "video/iso.segment") { [weak self] request in
+        return .segment(contentType: "video/iso.segment", lead: sharedAudio ? Self.stypBox : Data(),
+                        padding: sharedAudio ? Self.freeBox : Data()) { [weak self] request in
             guard let self, let url = self.segmentURL(n, prefix: prefix, request: request) else { return nil }
             guard openingVideo else { return url }
-            // Discovery can finish while the video request waits. Re-read the master's choice now.
-            guard !request.isAbandoned else { return nil }
-            self.stateLock.lock()
-            let audio = self.servedOpeningVideo ? nil : self.missingOpeningAudioLocked(n)
-            self.stateLock.unlock()
-            if let audio, self.segmentURL(n, prefix: audio, request: request) == nil { return nil }
-            guard !request.isAbandoned else { return nil }
-            self.stateLock.lock()
-            self.servedOpeningVideo = true
-            self.stateLock.unlock()
-            return url
+            return self.pairOpeningAudio(n, request: request) ? url : nil
         }
+    }
+
+    private func pairOpeningAudio(_ n: Int, request: SegmentRequest) -> Bool {
+        // Discovery can finish while the video request waits. Re-read the master's choice now.
+        guard !request.isAbandoned else { return false }
+        stateLock.lock()
+        if servedOpeningVideo {
+            stateLock.unlock()
+            return true
+        }
+        let audio = missingOpeningAudioLocked(n)
+        stateLock.unlock()
+        if let audio, segmentURL(n, prefix: audio, request: request) == nil { return false }
+        guard !request.isAbandoned else { return false }
+        stateLock.lock()
+        servedOpeningVideo = true
+        stateLock.unlock()
+        return true
     }
 
     /// The usual case is already paired by the writer. Only ask the existing bounded segment
@@ -212,7 +226,7 @@ extension RemuxSession {
         // The 20s deadline stretches to a hard ceiling while input recovery is
         // live: 404ing a promised segment mid-recovery would demote the whole
         // session to the server over a stall the pipeline is already healing.
-        let recoveryDeadline = Date().addingTimeInterval(60)
+        let recoveryDeadline = Date().addingTimeInterval(Self.segmentRecoveryLimit)
         var ticks = 0
         while true {
             stateLock.lock()
@@ -372,4 +386,55 @@ extension RemuxSession {
         return condition()
     }
 
+}
+
+extension RemuxSession {
+    /// Only an actual request may move the primary window. The converter reads
+    /// local, atomically published files and shares the original audio tracks.
+    func sdrFile(_ index: Int?, request: SegmentRequest) -> URL? {
+        guard !request.isAbandoned else { return nil }
+        if let index {
+            let start = DispatchTime.now()
+            guard segmentURL(index, request: request) != nil else {
+                EngineLog.rendition(dir, "sdr-seg\(index) source unavailable waitMs=\(EngineLog.elapsedMs(start))")
+                return nil
+            }
+            let audioStart = DispatchTime.now()
+            let paired = pairOpeningAudio(index, request: request)
+            let sourceMs = Int((audioStart.uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
+            EngineLog.rendition(dir, "sdr-seg\(index) sourceMs=\(sourceMs) audioMs=\(EngineLog.elapsedMs(audioStart)) paired=\(paired) duration=\(segmentDurationSeconds(index))")
+            guard paired else { return nil }
+        }
+        stateLock.lock()
+        let existing = sdrPipeline
+        stateLock.unlock()
+        let abandoned = { request.isAbandoned || self.isCancelled || self.hasFailed }
+        if let existing { return existing.file(index, abandoned: abandoned) }
+        guard let map = initSegmentURL(), let header = try? Data(contentsOf: map) else { return nil }
+        stateLock.lock()
+        guard !failed, !cancelled else {
+            stateLock.unlock()
+            return nil
+        }
+        if sdrPipeline == nil {
+            sdrPipeline = VideoRenditionPipeline(directory: dir, prefix: "sdr", header: header, source: { [weak self] n in
+                guard let self else { return nil }
+                self.stateLock.lock()
+                let primary = self.renditions.first { $0.prefix.isEmpty }
+                let available = !self.cancelled && !self.failed && primary?.completed.contains(n) == true
+                self.stateLock.unlock()
+                guard available, let primary else { return nil }
+                return self.dir.appendingPathComponent(primary.segmentName(n))
+            }, factory: { [weak self] input in
+                guard let self, input.pointee.nb_streams == 1, let stream = input.pointee.streams[0],
+                      let encoder = VideoTranscoder.makeSdr(stream: stream, frameRate: self.config.frameRate) else { return nil }
+                let rendition = Rendition(prefix: "sdr", inputStreams: [0], transcoder: nil, videoTranscoder: encoder)
+                guard self.buildMuxer(for: rendition, input: input, onFailure: { NSLog("[LocalRemuxer] SDR: %@", $0) }) else { return nil }
+                return rendition
+            })
+        }
+        let pipeline = sdrPipeline
+        stateLock.unlock()
+        return pipeline?.file(index, abandoned: abandoned)
+    }
 }

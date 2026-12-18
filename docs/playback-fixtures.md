@@ -1,6 +1,6 @@
 # Playback fixtures
 
-Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-14. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
+Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-17. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
 
 ### T01
 
@@ -176,9 +176,8 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Streams | 2 |
 | Container tags | title=Cosmos Laundromat: First Cycle; GENRE=; MAJOR_BRAND=isom; MINOR_VERSION=512; COMPATIBLE_BRANDS=isomiso2avc1mp41; track=0; ARTIST=Blender Foundation; ALBUM=; COMMENT=On a desolate island, suicidal sheep Franck meets his fate in a quirky salesman, who offers him the gift of a lifetime. Little does he know that he can only handle so much lifetime. (CC) Blender Foundation \| www.cosmoslaundromat.org; DATE=2015; ENCODER=Lavf62.12.100 |
 | Origin | blender-open-movie, embedded title tag: Cosmos Laundromat: First Cycle |
-| Expected lane | On-device remux, validate copy |
-| Harness expects | `{"video":"hevc","audio":"aac","videoRange":"PQ","codecs":"hvc1.2.4.L120.B0,mp4a.40.2","tier":"copy"}` |
-| Skipped | tvOS SIMULATOR rejects the PQ master (NSURLError -1002) and the server HDR transcode too; the PQ path was built against real-device behavior (-12927). Run with --only T10 on a device build to verify. |
+| Expected lane | On-device remux, validate none |
+| Harness expects | `{"localSdr":true,"video":"hevc","audio":"aac","videoRange":"PQ","codecs":"hvc1.2.4.L120.90,mp4a.40.2"}` |
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |

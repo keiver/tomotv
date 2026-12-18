@@ -398,6 +398,20 @@ final class MasterPlaylistTests: XCTestCase {
         }
     }
 
+    func testLocalSdrIsListedOnlyWhenServerSdrIsAbsent() throws {
+        for link in [6_000_000.0, 30_000_000.0] {
+            let session = try gateway(audio: [serverAudio(1)], videoRange: "PQ", link: link)
+            defer { session.stop() }
+            session.sdrVideoBandwidth = Int(VideoTranscoder.sdrBitrate)
+            let master = session.masterPlaylist()
+            XCTAssertFalse(variants(master, uri: "media.m3u8").isEmpty)
+            let server = !variants(master, uri: "t0.m3u8").isEmpty
+            XCTAssertEqual(server, link == 6_000_000)
+            XCTAssertEqual(variants(master, uri: "sdr.m3u8").count, server ? 0 : 1)
+            XCTAssertNil(session.sdrPipeline)
+        }
+    }
+
     func testHdrMetadataStaysOnBothOriginalEntriesAndNotTheSdrRungs() throws {
         for range in ["PQ", "HLG"] {
             let session = try gateway(audio: [serverAudio(1)], videoRange: range)

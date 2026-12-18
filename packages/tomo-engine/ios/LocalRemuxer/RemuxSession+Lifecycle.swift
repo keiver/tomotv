@@ -25,12 +25,14 @@ extension RemuxSession {
     func stop() {
         stateLock.lock()
         cancelled = true
+        let converter = sdrPipeline
         let frames = frameGrabber
         let iframeFrames = iframeGrabber
         let iframes = iframeStore
         stateLock.unlock()
         LowLatencyPlayerAsset.unregister(token: token)
         signalParts()
+        converter?.stop()
         frames?.stop()
         iframeFrames?.stop()
         iframes?.stop()

@@ -514,6 +514,24 @@ extension RemuxSession {
             }
         }
 
+        func prepareVideoPacket(_ encoded: UnsafeMutablePointer<AVPacket>, from: AVRational, to: AVRational, index: Int32) {
+            av_packet_rescale_ts(encoded, from, to)
+            encoded.pointee.stream_index = index
+            encoded.pointee.pos = -1
+            repairTimestamps(encoded, streamIndex: index)
+            noteMuxZero(encoded, timeBase: to)
+            noteBaseDts(streamIndex: index, dts: encoded.pointee.dts)
+        }
+
+        /// movenc rebases each track on its first DTS. Restore absolute tfdt across seeks.
+        func restoreTimeline(_ data: inout Data) {
+            var offsets: [UInt32: Int64] = [:]
+            for (_, index) in streamMap {
+                if let base = baseDts[index], base != 0 { offsets[UInt32(index) + 1] = base }
+            }
+            if !offsets.isEmpty { RemuxSession.patchTfdtToAbsolute(in: &data, offsets: offsets) }
+        }
+
         /// Last DTS written per output stream since the muxer was built.
         var lastDts: [Int32: Int64] = [:]
         /// Output streams fed ADTS AAC (a TS source): each packet loses its 7 or 9 byte header at the write.
@@ -596,7 +614,9 @@ extension RemuxSession {
 
     /// Build (or rebuild) the muxer for one rendition and write its init
     /// segment. Returns false on a fatal error.
-    func buildMuxer(for rendition: Rendition, input: UnsafeMutablePointer<AVFormatContext>) -> Bool {
+    func buildMuxer(for rendition: Rendition, input: UnsafeMutablePointer<AVFormatContext>,
+                    onFailure: ((String) -> Void)? = nil) -> Bool {
+        let fail = onFailure ?? self.fail
         var outputCtx: UnsafeMutablePointer<AVFormatContext>? = nil
         var ret = avformat_alloc_output_context2(&outputCtx, nil, "mp4", nil)
         guard ret >= 0, let output = outputCtx else {
@@ -777,10 +797,11 @@ extension RemuxSession {
             // segment. Identical every generation, so overwriting is harmless.
             do {
                 let initialization = rendition.takePending()
-                try initialization.write(to: dir.appendingPathComponent(rendition.initName))
+                try initialization.write(to: dir.appendingPathComponent(rendition.initName),
+                                         options: rendition.videoTranscoder != nil && !rendition.prefix.isEmpty ? .atomic : [])
                 let codec = VideoCodecDeclaration.fromInit(initialization)
                 stateLock.lock()
-                if let codec { resolvedVideoCodecs = codec }
+                if rendition.prefix.isEmpty, let codec { resolvedVideoCodecs = codec }
                 if rendition.prefix.isEmpty { primaryInitWritten = true }
                 stateLock.unlock()
             } catch {
@@ -2276,6 +2297,18 @@ extension RemuxSession {
             iframeFileSize = input.pointee.pb.map { avio_size($0) } ?? 0
             stateLock.unlock()
         }
+        var sdrRate: Int?
+        if hasVideo, !config.isLive, !config.serverVideoOnly, !config.flattenHdr,
+           primaryVideoTranscoder == nil || primaryVideoTranscoder?.encoderParameters?.pointee.codec_id == AV_CODEC_ID_HEVC,
+           let stream = input.pointee.streams[Int(videoIn)], VideoTranscoder.flattensHdr(stream: stream, enabled: true) {
+            let dv = DolbyVisionConverter.configuration(stream.pointee.codecpar)
+            if dv?.dv_profile != 5 && dv?.dv_bl_signal_compatibility_id != 0 {
+                sdrRate = Int(VideoTranscoder.sdrBitrate)
+            }
+        }
+        stateLock.lock()
+        sdrVideoBandwidth = sdrRate
+        stateLock.unlock()
         if gridKeyframes == nil {
             if let index = gridIndexPoints {
                 let peak = indexedPeak(points: index.points, size: index.size)
@@ -2292,7 +2325,8 @@ extension RemuxSession {
         // Slipstream sessions always de-mux audio into its own rendition group
         // (see masterPlaylist): variant switches must never touch audio. Keyed on the
         // configured ladder, not the adopted one: adoption can finish after this line runs.
-        let splitAudio = audioIndices.count > 1 || config.audioTracks.count > 1 || !config.tiers.isEmpty || config.audioTracks.contains(where: { $0.usesServerAudio })
+        // Share audio even for a single track. Switching picture must leave its clock untouched.
+        let splitAudio = sdrRate != nil || audioIndices.count > 1 || config.audioTracks.count > 1 || !config.tiers.isEmpty || config.audioTracks.contains(where: { $0.usesServerAudio })
         if hasVideo && splitAudio {
             builtRenditions.append(Rendition(prefix: "", inputStreams: [videoIn], transcoder: nil, videoTranscoder: primaryVideoTranscoder,
                                              dolbyVision: primaryDolbyVision))
@@ -2573,16 +2607,7 @@ extension RemuxSession {
                     data = data.subdata(in: fragmentStart..<data.count)
                 }
 
-                // tfdt back to absolute (track_id is 1-based in stream order).
-                var offsets: [UInt32: Int64] = [:]
-                for (_, outIndex) in rendition.streamMap {
-                    if let base = rendition.baseDts[outIndex], base != 0 {
-                        offsets[UInt32(outIndex) + 1] = base
-                    }
-                }
-                if !offsets.isEmpty {
-                    Self.patchTfdtToAbsolute(in: &data, offsets: offsets)
-                }
+                rendition.restoreTimeline(&data)
                 let segmentBytes = Self.stypBox.count + data.count
                 stateLock.lock()
                 rendition.writing.insert(n)
@@ -3902,12 +3927,8 @@ extension RemuxSession {
                         rendition.heldIn = currentSegment
                         return
                     }
-                    av_packet_rescale_ts(encoded, videoTranscoder.encoderTimeBase, outStream.pointee.time_base)
-                    encoded.pointee.stream_index = outIndex
-                    encoded.pointee.pos = -1
-                    rendition.repairTimestamps(encoded, streamIndex: outIndex)
-                    rendition.noteMuxZero(encoded, timeBase: outStream.pointee.time_base)
-                    rendition.noteBaseDts(streamIndex: outIndex, dts: encoded.pointee.dts)
+                    rendition.prepareVideoPacket(encoded, from: videoTranscoder.encoderTimeBase,
+                                                 to: outStream.pointee.time_base, index: outIndex)
                     if lowLatency {
                         let fps = av_q2d(inStream.pointee.avg_frame_rate)
                         if !cutPart(before: encoded, in: rendition, timeBase: outStream.pointee.time_base, clock: true,
@@ -4196,6 +4217,9 @@ extension RemuxSession {
         for (rendition, indices) in doomed {
             for n in indices {
                 try? FileManager.default.removeItem(at: dir.appendingPathComponent(rendition.segmentName(n)))
+                if rendition.prefix.isEmpty, !config.isLive {
+                    try? FileManager.default.removeItem(at: dir.appendingPathComponent("sdr-seg\(n).m4s"))
+                }
             }
         }
 

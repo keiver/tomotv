@@ -122,14 +122,24 @@ final class VideoTranscoder {
         }
     }
 
-    /// Whether a session that flattens HDR re-encodes this stream: HEVC carrying a PQ or HLG transfer.
+    static let sdrBitrate: Int64 = 12_000_000
+
+    /// The local SDR rendition requires a PQ or HLG base layer.
     static func flattensHdr(transfer: AVColorTransferCharacteristic, codec: AVCodecID, enabled: Bool) -> Bool {
-        enabled && codec == AV_CODEC_ID_HEVC && (transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67)
+        enabled && (codec == AV_CODEC_ID_HEVC || codec == AV_CODEC_ID_AV1) && (transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67)
     }
 
     static func flattensHdr(stream: UnsafeMutablePointer<AVStream>, enabled: Bool) -> Bool {
         let par = stream.pointee.codecpar!
         return flattensHdr(transfer: par.pointee.color_trc, codec: par.pointee.codec_id, enabled: enabled)
+    }
+
+    /// A fragmented MP4 map has no samples to estimate a rate from.
+    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, frameRate: Double) -> VideoTranscoder? {
+        if frameRate > 0 { stream.pointee.avg_frame_rate = av_d2q(frameRate, 100_000) }
+        stream.pointee.codecpar.pointee.bit_rate = sdrBitrate
+        return VideoTranscoder(inputStream: stream, maxBitrate: sdrBitrate, maxHeight: 1080,
+                               hardwareDecode: DeviceDecode.canDecode(stream: stream), maxWidth: 1920, sdr: true)
     }
 
     /// The session's video transcoder: the plain re-encode of a codec the device cannot decode, or, when the
@@ -348,6 +358,13 @@ final class VideoTranscoder {
             encCtx.pointee.color_trc = AVCOL_TRC_BT709
             encCtx.pointee.colorspace = AVCOL_SPC_BT709
             encCtx.pointee.color_range = AVCOL_RANGE_MPEG
+        } else if tenBit && Self.flattensHdr(stream: inputStream, enabled: true) {
+            // AV1 on a device without AV1 decode can reach the local reader as
+            // Main 10 HEVC. Its map must still describe the source transfer.
+            encCtx.pointee.color_primaries = params.pointee.color_primaries
+            encCtx.pointee.color_trc = params.pointee.color_trc
+            encCtx.pointee.colorspace = params.pointee.color_space
+            encCtx.pointee.color_range = params.pointee.color_range
         }
 
         guard avcodec_open2(encCtx, encCodec, nil) >= 0 else {

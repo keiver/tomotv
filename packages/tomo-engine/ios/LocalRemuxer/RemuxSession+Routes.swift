@@ -16,8 +16,9 @@ extension RemuxSession {
     /// The stage a player's request raises: the media playlist going out, or the video init or a video segment
     /// being asked for. A player that fetches the playlist and then asks for neither has refused the variant.
     static func requestStage(for name: String) -> String? {
-        if name == "media.m3u8" { return "media_playlist_served" }
-        if name == "init.mp4" || (name.hasPrefix("seg") && name.hasSuffix(".m4s")) { return "first_media_request" }
+        if name == "media.m3u8" || name == "sdr.m3u8" { return "media_playlist_served" }
+        let segment = (name.hasPrefix("seg") || name.hasPrefix("sdr-seg")) && name.hasSuffix(".m4s")
+        if name == "init.mp4" || name == "sdr-init.mp4" || segment { return "first_media_request" }
         return nil
     }
 
@@ -41,6 +42,21 @@ extension RemuxSession {
     func route(_ name: String, query: [String: String] = [:]) -> LocalHTTPResponse {
         let m3u8 = "application/vnd.apple.mpegurl"
         noteRequest(name)
+        if name == "sdr.m3u8" || name.hasPrefix("sdr-") {
+            stateLock.lock()
+            let available = sdrVideoBandwidth != nil && !sourceUnusable && !failed && !cancelled
+            stateLock.unlock()
+            guard available else { return .notFound }
+            if name == "sdr.m3u8" { return .mediaPlaylist(mediaPlaylist(prefix: "sdr")) }
+            if name == "sdr-init.mp4" {
+                return .segment(contentType: "video/mp4") { [weak self] request in self?.sdrFile(nil, request: request) }
+            }
+            guard name.hasPrefix("sdr-seg"), name.hasSuffix(".m4s"),
+                  let n = Int(name.dropFirst(7).dropLast(4)), n >= 0, n < segmentCount else { return .notFound }
+            return .segment(contentType: "video/iso.segment", lead: Self.stypBox, padding: Self.freeBox) { [weak self] request in
+                self?.sdrFile(n, request: request)
+            }
+        }
 
         switch name {
         case "master.m3u8":
