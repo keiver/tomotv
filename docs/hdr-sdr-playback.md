@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-18 · Baseline committed · Metal integrated · Device validation in progress**
+**2026-12-18 · Metal integrated · T106 playback failed · Merge pending**
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -8,7 +8,7 @@ The goal is to play HDR movies on SDR displays without losing native HDR playbac
 
 Branch `hdr-sdr-fallback` contains baseline `5577f224` on top of fxousselin's [PR #127](https://github.com/keiver/tomotv/pull/127) at `418cb53b`. The baseline retains his conversion work and credit for [issue #126](https://github.com/keiver/tomotv/issues/126). Unrelated `CLAUDE.md` edits are outside this work.
 
-**Next step** — Check the device validation record and outstanding playback issues before merging. Confirm visual quality, audio sync, HDR passthrough and recovery on the appropriate displays.
+**Next step** — Investigate why the player stopped requesting media during T106. Correlate AVPlayer waiting reason, item status, loaded time ranges and progress with source reads and local delivery. Agree on any recovery or timeout change before editing. Repeat with a controlled source to separate delivery from conversion. Visual quality, audio sync and HDR passthrough still need device confirmation.
 
 The user's latest instructions and decisions in the conversation govern scope. This file records progress across sessions. Check the branch, working tree and actual test evidence on resume. Ask before deviating from the agreement or editing tested work. The user handles prebuild and Xcode builds unless explicitly requested. A planned step does not itself grant permission.
 
@@ -49,10 +49,10 @@ Temporary local artifacts were under `/private/tmp/tomo126ab/` including `Bench.
 
 | Check                     | Last confirmed result or remaining work                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Baseline automated checks | 56 focused Swift tests passed across HdrFlattenTests, SdrVariantTests and MasterPlaylistTests. 517 focused Jest tests passed. TypeScript and `git diff --check` passed. Full Swift run still pending at last check. Check `/private/tmp/tomo126ab/tests.log` or rerun `npm run test:engine` if needed.                                                                                       |
+| Baseline automated checks | 56 focused Swift tests passed across HdrFlattenTests, SdrVariantTests and MasterPlaylistTests. 517 focused Jest tests passed. TypeScript and `git diff --check` passed. Full baseline Swift run finished with 987 passes, 46 skips and zero failures across engine and live sources.                                                                                                         |
 | Integrated engine         | 99 distinct Swift tests passed. The 98-test run covered HDR eligibility, scrub previews, master playlists, local SDR and transcoder timelines. The subsequent five-test timeline run added wide-frame scaling (2048×864 to 1920×810). The no-Metal and frame-nine failure cases retained all 24 timestamps.                                                                                  |
 | Main Bedroom, SDR         | T10 ran in the Debug app on a single stream. The probe recorded display-ready at 5.705 s, playing at 6.023 s and progress to 30.75 s with no cancelled requests. T106 reached display-ready at 117.52 s and began buffering at 150 s of playback. The first 27 SDR segments published in under five seconds each, while median source read time was 6.97 s per roughly six seconds of media. |
-| SDR display               | Retest T10 (PQ), T97 (Dolby Vision 8.1), T98 (profile 7) and T106 (HDR10, DTS 5.1). T97, T98 and T106 were local fixtures outside `test/playback/manifest.json` at last check. Verify actual SDR selection, highlights, shadows, skin tones, audio sync and scrub previews. Include tagged HLG material.                                                                                     |
+| SDR display               | T10, T97, T98 and T106 ran on Main Bedroom. T97, T98 and T106 were local fixtures outside `test/playback/manifest.json` at last check. Verify actual SDR selection, highlights, shadows, skin tones, audio sync and scrub previews. Include tagged HLG material.                                                                                                                             |
 | Sustained playback        | Run all ten minutes of T106 on A10X. Measure source read, conversion, publication, delivery, first picture, buffering, memory and thermal state. Require sustained conversion above real time with delivery headroom. Separate source starvation from engine stalls. Check audio retries even when the source keeps up.                                                                      |
 | HDR display               | Confirm T106 starts and stays in HDR without unnecessary SDR conversion. Interrupt the network for ten seconds, then record variant selection and recovery time. A return to HDR has not been demonstrated.                                                                                                                                                                                  |
 | Regression coverage       | Verify SDR-only and HDR-only paths, switching both ways, seeking, reconnects, subtitle changes, cancellation, shared audio and conversion fallback. Confirm SDR source playback and HDR passthrough remain intact.                                                                                                                                                                           |
@@ -78,6 +78,23 @@ The baseline checkpoint includes the dual-variant implementation, local request 
 `VideoTranscoder.makeSdr` selects the hybrid path for compatible hardware decode. Metal handles video-range 10-bit bi-planar PQ or HLG input. The converter uses the frame transfer, falls back to the stream transfer if unspecified, and scales to the fitted encoder size. The encoder retains its own pooled NV12 surfaces. The render task completes before encoding. Missing Metal or failed setup leaves the original NV12 path available. On render error, the current frame goes through VideoToolbox transfer with the same timestamp and encoder. Tests inject failure on frame nine and check every timestamp through drain.
 
 The standalone Release runner used the integrated Swift files unchanged on Main Bedroom. Six T106 runs took 4.272–4.548 seconds (median 4.273) for 6.006 seconds of video. All 144 decoded frames in the separate 1080p BT.709 validation encode matched the prototype's decoded pixel hash. This checks integration fidelity, not the visual quality of the chosen tone curve. The Debug app built with the existing tvOS workspace. Temporary results are in `/private/tmp/tomo126-integrated/`.
+
+### 2026-12-18 — Main Bedroom validation of 9275011d
+
+T97 (Dolby Vision 8.1) and T98 (profile 7) both selected Metal PQ and reached the end on a single stream. T97 reached display-ready after 3.54 seconds. T98 took 21.02 seconds for an 11-second clip, including a 7.50-second read and 8.084 seconds to publish its single SDR segment. The test app was closed after playback.
+
+**T106 failed sustained playback.** The Debug app used the TV's existing server policy, without a server ladder. The probe reported PLAYING after 117.70 seconds. The last recorded position was 366.5 seconds. There is no comparable long run on the earlier implementation. The previous device runs stopped at 23 and 28 seconds.
+
+| Playback position | Time until corresponding SDR segment was sent after buffering began |                   Buffering event duration |
+| ----------------- | ------------------------------------------------------------------: | -----------------------------------------: |
+| 2:30              |                                                              1.94 s |                                    88.55 s |
+| 4:18              |                                                              9.36 s |                                    24.49 s |
+| 4:54              |                                                             18.58 s |                                    72.88 s |
+| 6:07 (rounded)    |                                                              3.73 s | 51.89 s, then no further progress recorded |
+
+At 4:54, reading segment 49 took 40.71 seconds. Conversion began 14.1 seconds after buffering started and publication took 4.44 seconds. Across 63 published segments, median conversion through publication was 4.486 seconds, maximum 4.867. Median source read across 69 source segments was 7.84 seconds, maximum 71.37. The two stages overlap. A successful local send does not establish what AVPlayer buffered or why it waited.
+
+The final requests for audio and SDR segment 63 were cancelled. The source continued to segment 68 without another media request. After more than two minutes without new requests, the test was stopped. No Metal render fallback was logged. The measured improvement in conversion does not resolve delivery and recovery. Keep the issue open. Temporary evidence is in `/private/tmp/tomo126-integrated/T106.log` and `T106-latest.jsonl`.
 
 ## Keeping this record current
 
