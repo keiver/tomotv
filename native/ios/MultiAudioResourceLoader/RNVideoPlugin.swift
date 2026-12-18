@@ -15,6 +15,26 @@ import TomoEngine
 /// and attaches the MultiAudioResourceLoaderDelegate for custom protocol handling
 @objc(MultiAudioVideoPlugin)
 class MultiAudioVideoPlugin: RNVAVPlayerPlugin {
+    #if os(tvOS)
+    private var observers: [String: RemuxPlayerObserver] = [:]
+
+    override func onInstanceCreated(id: String, player: AVPlayer) {
+        DispatchQueue.main.async { [weak self, weak player] in
+            guard let player else { return }
+            self?.observers[id] = RemuxPlayerObserver(player, report: MultiAudioResourceLoader.reportItemFailure)
+        }
+    }
+
+    func hasFailedItem(_ uri: String) -> Bool {
+        observers.values.contains { $0.failedURL == uri }
+    }
+
+    override func onInstanceRemoved(id: String, player: AVPlayer) {
+        DispatchQueue.main.async { [weak self] in
+            self?.observers.removeValue(forKey: id)
+        }
+    }
+    #endif
 
     // Do NOT set `appliesMediaSelectionCriteriaAutomatically = false` here. It
     // was tried to stop AVFoundation reverting a subtitle selection to Off, and
@@ -64,3 +84,131 @@ class MultiAudioVideoPlugin: RNVAVPlayerPlugin {
         return OverridePlayerAssetResult(type: .partial, asset: customAsset)
     }
 }
+
+#if os(tvOS)
+/// Observe the existing player. Its first item may arrive after creation, and
+/// replacing the source can reuse the same player. All state lives on main.
+private final class RemuxPlayerObserver {
+    private weak var player: AVPlayer?
+    private weak var item: AVPlayerItem?
+    private var current: NSKeyValueObservation?
+    private let report: ([String: Any]) -> Void
+    private var status: NSKeyValueObservation?
+    var failedURL: String? {
+        guard let item = player?.currentItem, item.status == .failed else { return nil }
+        return (item.asset as? AVURLAsset)?.url.absoluteString
+    }
+
+    #if DEBUG
+    private var observations: [NSKeyValueObservation] = []
+    private var notifications: [NSObjectProtocol] = []
+    private var heartbeat: Timer?
+    private var session = ""
+    #endif
+
+    init(_ player: AVPlayer, report: @escaping ([String: Any]) -> Void) {
+        self.report = report
+        self.player = player
+        current = player.observe(\.currentItem, options: [.initial, .new]) { [weak self] _, _ in
+            DispatchQueue.main.async { self?.bindCurrentItem() }
+        }
+    }
+
+    deinit { detach() }
+
+    private func detach() {
+        status = nil
+        #if DEBUG
+        heartbeat?.invalidate()
+        heartbeat = nil
+        observations.removeAll()
+        notifications.forEach { NotificationCenter.default.removeObserver($0) }
+        notifications.removeAll()
+        #endif
+        item = nil
+    }
+
+    private func bindCurrentItem() {
+        if let item, player?.currentItem === item { return }
+        detach()
+        guard let player, let item = player.currentItem,
+              let url = (item.asset as? AVURLAsset)?.url, url.host == "127.0.0.1",
+              url.lastPathComponent.range(of: #"^master[0-9]*\.m3u8$"#, options: .regularExpression) != nil,
+              UUID(uuidString: url.deletingLastPathComponent().lastPathComponent) != nil else { return }
+        self.item = item
+        status = item.observe(\.status, options: [.initial, .new]) { [weak self, weak item] _, _ in
+            DispatchQueue.main.async {
+                guard let self, let item, self.item === item, self.player?.currentItem === item else { return }
+                #if DEBUG
+                self.snapshot("statusChanged")
+                #endif
+                guard item.status == .failed else { return }
+                let error = item.error as NSError?
+                self.report(["uri": url.absoluteString, "domain": error?.domain ?? "", "code": error?.code ?? 0,
+                             "localizedDescription": error?.localizedDescription ?? "Player item failed"])
+            }
+        }
+        #if DEBUG
+        session = url.deletingLastPathComponent().lastPathComponent
+
+        // KVO callbacks can arrive off main. Ignore late events from an old item.
+        let record: (String) -> Void = { [weak self, weak item] event in
+            DispatchQueue.main.async {
+                guard let item, self?.item === item else { return }
+                self?.snapshot(event)
+            }
+        }
+        observations = [
+            player.observe(\.timeControlStatus, options: [.new]) { _, change in
+                record("controlChanged=\(change.newValue?.rawValue ?? -1)")
+            },
+            player.observe(\.reasonForWaitingToPlay, options: [.new]) { _, change in
+                record("reasonChanged=\(change.newValue.flatMap { $0 }?.rawValue ?? "none")")
+            },
+            player.observe(\.rate) { _, _ in record("rateChanged") },
+            item.observe(\.isPlaybackBufferEmpty) { _, _ in record("emptyChanged") },
+            item.observe(\.isPlaybackLikelyToKeepUp) { _, _ in record("keepUpChanged") }
+        ]
+        for name in [AVPlayerItem.playbackStalledNotification, AVPlayerItem.failedToPlayToEndTimeNotification,
+                     AVPlayerItem.timeJumpedNotification, AVPlayerItem.newErrorLogEntryNotification] {
+            notifications.append(NotificationCenter.default.addObserver(forName: name, object: item, queue: nil) { note in
+                let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? NSError
+                record(name.rawValue + (error.map { " error=\($0.domain)/\($0.code)" } ?? ""))
+            })
+        }
+        // A media-time observer stops ticking during the very stall we're diagnosing.
+        heartbeat = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            self?.snapshot("tick")
+        }
+        snapshot("attached")
+        #endif
+    }
+
+    #if DEBUG
+    private func snapshot(_ event: String) {
+        guard let player, let item, player.currentItem === item else { return }
+        let now = player.currentTime()
+        let ranges = item.loadedTimeRanges.map(\.timeRangeValue)
+        let ahead = ranges.first { CMTimeRangeContainsTime($0, time: now) }
+            .map { $0.end.seconds - now.seconds } ?? 0
+        let buffered = ranges.map { String(format: "%.3f-%.3f", $0.start.seconds, $0.end.seconds) }
+        let error = (item.error as NSError?) ?? (player.error as NSError?)
+        let ms = DispatchTime.now().uptimeNanoseconds / 1_000_000
+        let reason = player.reasonForWaitingToPlay?.rawValue ?? "none"
+        let control: String
+        switch player.timeControlStatus {
+        case .paused: control = "paused"
+        case .playing: control = "playing"
+        case .waitingToPlayAtSpecifiedRate: control = "waiting"
+        @unknown default: control = "unknown"
+        }
+        NSLog("[RemuxPlayer] %@ tMs=%llu %@ pos=%.3f ahead=%.3f %@",
+              session, ms, event, now.seconds, ahead,
+              "control=\(control) reason=\(reason) rate=\(player.rate) playerStatus=\(player.status.rawValue) " +
+              "itemStatus=\(item.status.rawValue) error=\(error.map { "\($0.domain)/\($0.code)" } ?? "none") " +
+              "empty=\(item.isPlaybackBufferEmpty) full=\(item.isPlaybackBufferFull) " +
+              "keepUp=\(item.isPlaybackLikelyToKeepUp) ranges=[\(buffered.joined(separator: ","))]")
+    }
+    #endif
+}
+#endif

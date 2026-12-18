@@ -419,7 +419,31 @@ class MultiAudioResourceLoaderDelegate: NSObject, AVAssetResourceLoaderDelegate 
 
 /// React Native module that exposes MultiAudioResourceLoaderDelegate to JavaScript
 @objc(MultiAudioResourceLoader)
-class MultiAudioResourceLoader: NSObject {
+class MultiAudioResourceLoader: RCTEventEmitter {
+    override func supportedEvents() -> [String]! { ["onRemuxItemFailed"] }
+
+    #if os(tvOS)
+    private static weak var failureSink: MultiAudioResourceLoader?
+
+    override func startObserving() {
+        DispatchQueue.main.async { [weak self] in Self.failureSink = self }
+    }
+
+    override func stopObserving() {
+        DispatchQueue.main.async { [weak self] in
+            if Self.failureSink === self { Self.failureSink = nil }
+        }
+    }
+
+    static func reportItemFailure(_ failure: [String: Any]) {
+        failureSink?.sendEvent(withName: "onRemuxItemFailed", body: failure)
+    }
+
+    // RNV's error can reach JS before the status observer's event. Check the same item on main.
+    @objc func hasFailedItem(_ uri: String, resolve: @escaping RCTPromiseResolveBlock, reject: RCTPromiseRejectBlock) {
+        DispatchQueue.main.async { resolve(Self.pluginInstance?.hasFailedItem(uri) == true) }
+    }
+    #endif
 
     private static var pluginRegistered = false
 
@@ -522,7 +546,7 @@ class MultiAudioResourceLoader: NSObject {
     }
 
     @objc
-    static func requiresMainQueueSetup() -> Bool {
+    override static func requiresMainQueueSetup() -> Bool {
         return false
     }
 }

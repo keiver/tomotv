@@ -53,7 +53,7 @@ import { NativeModules, Platform } from "react-native";
 import { rememberedBitrate } from "@/services/jellyfin/bitrateTest";
 import { probeEmit } from "@/services/playbackProbe";
 import { recordTimeoutVerdict, recordVerdict, rememberedVerdict } from "@/services/engineVerdicts";
-import { getAudioTracks, isMultiAudioAvailable, prepareMultiAudioPlayback, shouldUseMultiAudio } from "@/services/multiAudioLoader";
+import { observeFailedItems, hasFailedItem, getAudioTracks, isMultiAudioAvailable, prepareMultiAudioPlayback, shouldUseMultiAudio } from "@/services/multiAudioLoader";
 import { getSubtitlePreferenceSync, observedFromReport, selectedTextTrackFor } from "@/services/subtitlePreference";
 import { getAudioPreferenceSync, readAudioPreference, saveAudioPreference } from "@/services/audioPreference";
 import { updateUiPreferences } from "@/services/uiPreferences";
@@ -214,6 +214,8 @@ jest.mock("@/services/liveRing", () => ({
 }));
 
 jest.mock("@/services/multiAudioLoader", () => ({
+  observeFailedItems: jest.fn(),
+  hasFailedItem: jest.fn(),
   prepareMultiAudioPlayback: jest.fn(() => Promise.resolve("jellyfin-multi://session")),
   shouldUseMultiAudio: jest.fn(() => false),
   isMultiAudioAvailable: jest.fn(() => false),
@@ -852,6 +854,42 @@ describe("useVideoPlayback (mounted)", () => {
         await act(async () => renderer?.unmount());
         jest.useRealTimers();
       }
+    });
+
+    describe("failed VOD player item", () => {
+      const uri = "http://127.0.0.1:9999/s/abc/master.m3u8";
+      const failure = { uri, domain: "test", code: 404, localizedDescription: "The requested URL was not found on this server." };
+      const notify = (source = uri) => (observeFailedItems as jest.Mock).mock.calls.at(-1)[0]({ ...failure, uri: source });
+
+      beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+        linkHeldBy("fileOnly");
+        mockCanRemux.mockResolvedValue(true);
+        const sample = mockPreflight();
+        mockPreflight = () => ({ ...sample, produceSeconds: 33.06, segmentSeconds: 6.006, readSeconds: 32.92 });
+      });
+
+      afterEach(() => {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
+        jest.useRealTimers();
+      });
+
+      it.each(["native", "component"])("leaves a permanent failure on the error screen when %s reports first", async (first) => {
+        const { ref } = await mount({ videoId: "video-1" });
+        const callbacks = ref.current!.get().videoCallbacks;
+        if (first === "component") (hasFailedItem as jest.Mock).mockResolvedValueOnce(true);
+        await act(async () => {
+          notify("http://127.0.0.1:9999/old/master.m3u8");
+          if (first === "native") notify();
+          await callbacks.onError({ error: failure });
+          notify();
+        });
+        await act(async () => jest.advanceTimersByTime(125_000));
+        expect(ref.current!.get().state).toMatchObject({ type: "ERROR", canRetryWithTranscode: false });
+        expect(mockProbeEmit.mock.calls.filter(([event]) => event === "error")).toHaveLength(1);
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+        expect(mockTranscodeUrl).not.toHaveBeenCalled();
+      });
     });
 
     it.each(["account", "never", "fileOnly"])("waits out a stall the engine reads through when the link is no server reason (%s), then recovers", async (by) => {

@@ -31,7 +31,7 @@ import { audioPlayerManager } from "@/services/audioPlayerManager";
 import * as syncPlayManager from "@/services/syncPlayManager";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { logger } from "@/utils/logger";
-import { prepareMultiAudioPlayback, shouldUseMultiAudio, isMultiAudioAvailable, getAudioTracks } from "@/services/multiAudioLoader";
+import { observeFailedItems, hasFailedItem, prepareMultiAudioPlayback, shouldUseMultiAudio, isMultiAudioAvailable, getAudioTracks } from "@/services/multiAudioLoader";
 import {
   belowRealtime,
   canRemuxLocally,
@@ -408,6 +408,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   const retryWindowStartRef = useRef<number | null>(null);
   // The engine took its one fresh session after a failure; with the server ruled out, the next failure is final.
   const gatewayRetriedRef = useRef(false);
+  const failedItemRef = useRef<string | null>(null);
   const retryingForMs = useCallback(() => (retryWindowStartRef.current === null ? 0 : Date.now() - retryWindowStartRef.current), []);
   const resumePausedRef = useRef<boolean | null>(null);
   const gatewayRecoveryRef = useRef<{ token: string; attempt: number; position: number; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -1645,6 +1646,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             setForwardBufferSeconds(null);
           }
           retryProgressStartRef.current = null;
+          failedItemRef.current = null;
           lastTickRef.current = null;
           // The player's wait belongs to what feeds it: the server's stream, the file itself, or the engine.
           setPlaybackStage(preparedTransport === "server" ? "server" : preparedTransport === "direct" ? "reading" : "player");
@@ -2535,13 +2537,50 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     [videoId, videoDetails, hasTriedCredentialRefresh, hasTriedSeekRecovery, restartAtPlayhead, retryingForMs, viewerPaused, liveChannel],
   );
 
+  const onItemFailed = useCallback(
+    (uri: string, error: OnVideoErrorData) => {
+      const token = localRemuxTokenRef.current;
+      if (!isMountedRef.current || !token || uri !== streamUrlRef.current || failedItemRef.current === uri) return;
+      if (transportRef.current !== "gateway" || isLiveRef.current || playsFromDisk(videoId) || currentModeRef.current !== "localRemux") return;
+      failedItemRef.current = uri;
+      probeEmit("itemFailed", { position: currentTimeRef.current });
+      if (gatewayRecoveryRef.current) clearTimeout(gatewayRecoveryRef.current.timer);
+      gatewayRecoveryRef.current = null;
+      handlePlaybackError(error);
+    },
+    [handlePlaybackError, videoId],
+  );
+
+  useEffect(() => {
+    if (skip || !streamUrl || streamTransport !== "gateway") return;
+    return observeFailedItems(({ uri, ...error }) => onItemFailed(uri, { error, uri } as OnVideoErrorData));
+  }, [skip, streamUrl, streamTransport, onItemFailed]);
+
   const onError = useCallback(
-    (error: OnVideoErrorData) => {
+    async (error: OnVideoErrorData) => {
       if (!isMountedRef.current) return;
       const failedUri = (error as OnVideoErrorData & { uri?: string }).uri;
-      if (failedUri && playerSourceUrl(failedUri) !== streamUrlRef.current) return;
+      const source = streamUrlRef.current;
+      if (failedUri && playerSourceUrl(failedUri) !== source) return;
+      if (source && failedItemRef.current === source) return;
       const token = localRemuxTokenRef.current;
-      if (transportRef.current !== "gateway" || !token || isLiveRef.current || playsFromDisk(videoId) || classifyPlaybackError(error.error) !== PlaybackErrorType.STALLED) {
+      if (transportRef.current !== "gateway" || !token || isLiveRef.current || playsFromDisk(videoId)) {
+        handlePlaybackError(error);
+        return;
+      }
+      if (source && currentModeRef.current === "localRemux") {
+        const generation = streamGenerationRef.current;
+        const pausedAtError = autoPlayTriggeredRef.current ? viewerPaused() : null;
+        const status = hasFailedItem(source);
+        const failed = status && (await status);
+        if (!isMountedRef.current || streamUrlRef.current !== source || generation !== streamGenerationRef.current || localRemuxTokenRef.current !== token || failedItemRef.current === source) return;
+        if (failed) {
+          resumePausedRef.current ??= pausedAtError;
+          onItemFailed(source, error);
+          return;
+        }
+      }
+      if (classifyPlaybackError(error.error) !== PlaybackErrorType.STALLED) {
         handlePlaybackError(error);
         return;
       }
@@ -2598,7 +2637,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         })
         .catch(recoverItem);
     },
-    [handlePlaybackError, videoId, videoDetails],
+    [handlePlaybackError, videoId, videoDetails, onItemFailed, viewerPaused],
   );
 
   useEffect(() => {

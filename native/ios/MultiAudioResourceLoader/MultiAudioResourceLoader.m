@@ -8,7 +8,13 @@
 
 #import <React/RCTBridgeModule.h>
 
-@interface RCT_EXTERN_MODULE(MultiAudioResourceLoader, NSObject)
+#import <React/RCTEventEmitter.h>
+
+@interface RCT_EXTERN_MODULE(MultiAudioResourceLoader, RCTEventEmitter)
+
+#if TARGET_OS_TV
+RCT_EXTERN_METHOD(hasFailedItem:(NSString *)uri resolve:(RCTPromiseResolveBlock)resolve reject:(RCTPromiseRejectBlock)reject)
+#endif
 
 // Register the plugin with react-native-video
 RCT_EXTERN_METHOD(registerVideoPlugin:(RCTPromiseResolveBlock)resolve
@@ -32,10 +38,5 @@ RCT_EXTERN_METHOD(setIFrameStreamInf:(NSString *)line
 RCT_EXTERN_METHOD(generateCustomUrl:(NSString *)itemId
                   resolve:(RCTPromiseResolveBlock)resolve
                   reject:(RCTPromiseRejectBlock)reject)
-
-+ (BOOL)requiresMainQueueSetup
-{
-  return NO;
-}
 
 @end
