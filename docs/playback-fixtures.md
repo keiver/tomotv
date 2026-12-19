@@ -1,6 +1,6 @@
 # Playback fixtures
 
-Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-17. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
+Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-19. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
 
 ### T01
 
@@ -183,6 +183,27 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 120 | 1920x804, yuv420p10le, 24 fps, progressive, range tv, matrix bt2020nc, transfer smpte2084, primaries bt2020, H.26[45] User Data Unregistered SEI message, mastering display R(0.6800,0.3200) G(0.2650,0.6900) B(0.1500,0.0600) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, MaxCLL 1000, MaxFALL 400, encoder Lavc62.28.100 libx265 |  |  | default |
 | 1 | audio | aac (AAC (Advanced Audio Coding)), LC, mp4a.40.2 | 44,100 Hz, 2ch stereo, fltp, encoder Lavc62.28.100 aac |  |  | default |
+
+### T127
+
+| | |
+| --- | --- |
+| File | `T127 REMUX HEVC HLG.mkv` |
+| Size | 4,007,521 bytes |
+| SHA-256 | `448de1a13c876d342b7c07da76a7fb3b1036e81067fe7b9c813164a1bf8d4b98` |
+| Container | matroska,webm (Matroska / WebM) |
+| Duration | 60.021 s |
+| Overall bitrate | 534 kb/s |
+| Streams | 2 |
+| Container tags | ENCODER=Lavf62.12.103 |
+| Origin | unverified |
+| Expected lane | On-device remux, validate none |
+| Harness expects | `{"localSdr":true,"video":"hevc","audio":"aac","videoRange":"HLG"}` |
+
+| # | Type | Codec | Detail | Language | Title | Flags |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 120 | 1920x1080, yuv420p10le, 24 fps, progressive, range tv, matrix bt2020nc, transfer arib-std-b67, primaries bt2020, H.26[45] User Data Unregistered SEI message, encoder Lavc62.28.103 libx265 |  |  |  |
+| 1 | audio | aac (AAC (Advanced Audio Coding)), LC, mp4a.40.2 | 48,000 Hz, 2ch stereo, fltp, encoder Lavc62.28.103 aac |  |  |  |
 
 ### T11
 
@@ -1539,6 +1560,49 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | --- | --- | --- | --- | --- | --- | --- |
 | 0 | video | theora (Theora) | 688x470, yuv420p, 25 fps, progressive |  |  |  |
 
+### T97
+
+| | |
+| --- | --- |
+| File | `T97 REMUX DolbyVision P81.mkv` |
+| Size | 78,891 bytes |
+| SHA-256 | `8f1df1bf34973e1fa146800de0d9c8e6fad60dd2f229c88541b7534f720ff38f` |
+| Container | matroska,webm (Matroska / WebM) |
+| Duration | 10.803 s |
+| Overall bitrate | 58 kb/s |
+| Streams | 1 |
+| Container tags | encoder=libebml v1.4.5 + libmatroska v1.7.1; creation_time=2025-02-13T02:18:53.000000Z |
+| Origin | unverified |
+| Expected lane | On-device remux, validate none |
+| Harness expects | `{"localSdr":true}` |
+| Skipped | Physical Apple TV coverage. Requires the local T97 fixture in development-videos. |
+
+| # | Type | Codec | Detail | Language | Title | Flags |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 153 | 256x144, yuv420p10le, 23.976 fps, progressive, range tv, matrix bt2020nc, transfer smpte2084, primaries bt2020, Dolby Vision profile 8, level 1, BL compatibility id 1, RPU 1, EL 0, BL 1, H.26[45] User Data Unregistered SEI message, mastering display R(0.7080,0.2920) G(0.1700,0.7970) B(0.1310,0.0460) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, MaxCLL 1000, MaxFALL 400, Dolby Vision RPU Data, Dolby Vision Metadata, 51 kb/s (container statistics tag) |  |  | default |
+
+### T98
+
+| | |
+| --- | --- |
+| File | `T98 REMUX DolbyVision P7.mkv` |
+| Size | 125,335,345 bytes |
+| SHA-256 | `d8bec4113365b711293bcd78cdc044c3bcde74446be5472c514918841786cf1c` |
+| Container | matroska,webm (Matroska / WebM) |
+| Duration | 11.021 s |
+| Overall bitrate | 90,979 kb/s |
+| Streams | 2 |
+| Container tags | title=Awaken (2018) UHD Disc Sample; encoder=libebml v1.4.2 + libmatroska v1.6.4; creation_time=2022-03-27T14:52:12.000000Z |
+| Origin | unverified |
+| Expected lane | On-device remux, validate none |
+| Harness expects | `{"localSdr":true}` |
+| Skipped | Physical Apple TV coverage. Requires the local T98 fixture in development-videos. |
+
+| # | Type | Codec | Detail | Language | Title | Flags |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 153 | 3840x2160, yuv420p10le, 23.976 fps, progressive, range tv, matrix bt2020nc, transfer smpte2084, primaries bt2020, Dolby Vision profile 7, level 6, BL compatibility id 6, RPU 1, EL 1, BL 1, mastering display R(0.6800,0.3200) G(0.2650,0.6900) B(0.1500,0.0600) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, MaxCLL 1000, MaxFALL 976, Dolby Vision RPU Data, Dolby Vision Metadata, 89,536 kb/s (container statistics tag) | eng |  | default |
+| 1 | audio | dts (DCA (DTS Coherent Acoustics)), DTS | 48,000 Hz, 6ch 5.1(side), fltp, 1,536 kb/s | eng | DTS | default, original |
+
 ### T99
 
 | | |
@@ -1679,6 +1743,28 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | 3 | subtitle | subrip (SubRip subtitle) | encoder Lavc62.28.102 subrip | rus |  |  |
 | 4 | subtitle | subrip (SubRip subtitle) | encoder Lavc62.28.102 subrip | eng |  |  |
 | sidecar | subtitle | subrip | `T104 REMUX H264 multi-audio sidecar.da.srt`, 1,521 bytes, SHA-256 `89145b871b4125505a6c692ec1d8aa71e5ae51f720b5df64690cb4f6933e48d2` | | | |
+
+### T106
+
+| | |
+| --- | --- |
+| File | `T106 REMUX HDR10 T105 without DolbyVision 10min.mkv` |
+| Size | 6,819,750,800 bytes |
+| SHA-256 | `44170cde33d1ec70445da67a65a98b955ad1c1a948946a1ded798084e3e92007` |
+| Container | matroska,webm (Matroska / WebM) |
+| Duration | 600.085 s |
+| Overall bitrate | 90,917 kb/s |
+| Streams | 2 |
+| Container tags | title=T105 REMUX DolbyVision P7 10min slipstream; ENCODER=Lavf63.1.101 |
+| Origin | unverified |
+| Expected lane | On-device remux, validate none |
+| Harness expects | `{"localSdr":true}` |
+| Skipped | Physical Apple TV coverage. Requires the local T106 fixture in development-videos. |
+
+| # | Type | Codec | Detail | Language | Title | Flags |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 153 | 3840x2160, yuv420p10le, 23.976 fps, progressive, range tv, matrix bt2020nc, transfer smpte2084, primaries bt2020, mastering display R(0.6800,0.3200) G(0.2650,0.6900) B(0.1500,0.0600) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, MaxCLL 1000, MaxFALL 976, 89,536 kb/s (container statistics tag) | eng |  | default |
+| 1 | audio | dts (DCA (DTS Coherent Acoustics)), DTS | 48,000 Hz, 6ch 5.1(side), fltp, 1,536 kb/s | eng | DTS | default, original |
 
 ### T107
 

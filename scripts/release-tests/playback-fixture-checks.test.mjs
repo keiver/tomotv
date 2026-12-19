@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -19,4 +20,15 @@ test("a subtitle file named after the video is found beside it, and one named af
   assert.equal(textSidecarBeside(video), null);
   fs.writeFileSync(path.join(dir, "T44 clip.eng.srt"), "");
   assert.equal(textSidecarBeside(video), "T44 clip.eng.srt");
+});
+
+test("the full Apple TV run includes each manual playback fixture and rejects unknown IDs", () => {
+  const list = (...args) => spawnSync(process.execPath, ["scripts/playback-regression.mjs", "--device", "Main Bedroom", "--list", ...args], { encoding: "utf8" });
+  const result = list();
+  assert.equal(result.status, 0, result.stderr);
+  const ids = result.stdout.split("\n").map((line) => line.split(" ")[0]);
+  for (const id of ["T10", "T127", "T97", "T98", "T09", "T106"]) assert.ok(ids.includes(id), id);
+  const missing = list("--only", "T10,UNKNOWN");
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /UNKNOWN/);
 });

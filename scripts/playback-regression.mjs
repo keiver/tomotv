@@ -25,7 +25,7 @@
  *   npm run test:playback -- --device "Main Bedroom"  a paired device, by devicectl name
  *   npm run test:playback -- --release           build Release for the simulator's platform, install it, run
  *   npm run test:playback -- --app <path.app>    install a simulator build first (npm run build:sim-release)
- *   npm run test:playback -- --list              print manifest and exit
+ *   npm run test:playback -- --list              print selected tests and exit
  *   npm run test:playback -- --preflight         check prerequisites only, play nothing
  *   npm run test:playback -- --verify-manifest   manifest/baseline agreement, no device needed
  *   npm run test:playback -- --json out.json     write the run record for CI
@@ -1446,11 +1446,6 @@ async function main() {
     item.progressMin = item.progressMin ?? manifest.defaults.progressMin;
   }
 
-  if (flag("--list")) {
-    for (const i of manifest.items) console.log(`${i.id}  ${i.mode.padEnd(10)} validate=${i.validate.padEnd(5)} ${i.title}`);
-    return;
-  }
-
   if (flag("--verify-manifest")) {
     if (!verifyManifest(manifest)) process.exit(1);
     return;
@@ -1463,9 +1458,17 @@ async function main() {
 
   const only = opt("--only")?.split(",");
   const skip = opt("--skip")?.split(",") ?? [];
+  const unknown = only?.filter((id) => !manifest.items.some((item) => item.id === id));
+  if (unknown?.length) fail(`Unknown playback IDs in --only: ${unknown.join(", ")}`);
   // Manifest-level skips are simulator limitations: a device runs them, and --only names them anywhere.
   const onDevice = Boolean(opt("--device"));
   const items = manifest.items.filter((i) => (!only || only.includes(i.id)) && !skip.includes(i.id) && (!i.skip || onDevice || only?.includes(i.id)));
+  if (flag("--list")) {
+    const listed = !onDevice && !only && !skip.length ? manifest.items : items;
+    for (const i of listed) console.log(`${i.id}  ${i.mode.padEnd(10)} validate=${i.validate.padEnd(5)} ${i.title}`);
+    return;
+  }
+
   if (!onDevice) for (const i of manifest.items.filter((x) => x.skip && !only && !skip.includes(x.id))) console.log(`SKIP ${i.id}: ${i.skip}`);
   if (!items.length) fail("No manifest items match --only/--skip");
   const updateBaselines = flag("--update-baselines");

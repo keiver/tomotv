@@ -216,6 +216,34 @@ const SYNTHETIC_AUDIO = [
  */
 const COVERAGE = [
   {
+    id: "T127",
+    title: "T127 REMUX HEVC HLG",
+    ext: "mkv",
+    size: "1920x1080",
+    source: hlgChart,
+    video: [
+      "-c:v",
+      "libx265",
+      "-preset",
+      "veryfast",
+      "-crf",
+      "15",
+      "-pix_fmt",
+      "yuv420p10le",
+      "-color_range",
+      "tv",
+      "-color_primaries",
+      "bt2020",
+      "-color_trc",
+      "arib-std-b67",
+      "-colorspace",
+      "bt2020nc",
+      "-x265-params",
+      "keyint=48:min-keyint=48:scenecut=0:open-gop=0:colorprim=9:transfer=18:colormatrix=9",
+    ],
+    audio: ["-c:a", "aac", "-ac", "2", "-b:a", "128k"],
+  },
+  {
     id: "T32",
     title: "T32 DEVTC ProRes 422",
     ext: "mov",
@@ -538,11 +566,26 @@ const jf = jellyfinFetch;
 /** Collected non-fatal problems, reported together at the end. */
 const failures = [];
 
-/**
- * Coverage fixtures. One testsrc2 video and one stereo tone, encoded into
- * whatever codec and pixel format the item names — no channel legend, since
- * what these prove is a decode path rather than a speaker layout.
- */
+// BT.2100 HLG signal steps (0, 25, 50, 75, 100%) above 75% BT.2020 bars.
+// Generate the reference levels directly in limited-range 10-bit Y'CbCr.
+function hlgChart(size, rate) {
+  const steps = [0, 0.25, 0.5, 0.75, 1].map((level) => [64 + 876 * level, 512, 512]);
+  const bars = [7, 6, 3, 2, 5, 4, 1, 0].map((mask) => {
+    const [r, g, b] = [4, 2, 1].map((bit) => (mask & bit ? 0.75 : 0));
+    const y = 0.2627 * r + 0.678 * g + 0.0593 * b;
+    return [64 + 876 * y, 512 + (448 * (b - y)) / (1 - 0.0593), 512 + (448 * (r - y)) / (1 - 0.2627)].map(Math.round);
+  });
+  const row = (pixels, plane) => pixels.map((pixel, i) => `eq(floor(X*${pixels.length}/W),${i})*${pixel[plane]}`).join("+");
+  const planes = [0, 1, 2].map((p) => `'if(lt(Y,H/2),${row(steps, p)},${row(bars, p)})'`);
+  return [
+    `nullsrc=size=${size}:rate=${rate},format=yuv420p10le,geq=${planes.join(":")}`,
+    `trim=end_frame=1,loop=loop=-1:size=1,trim=end_frame=${rate * DURATION},setpts=N/(${rate}*TB)`,
+    "setparams=range=limited:color_primaries=bt2020:color_trc=arib-std-b67:colorspace=bt2020nc",
+    `drawtext=fontfile=${FONT}:text='Frame %{n}':fontsize=46:fontcolor=white:box=1:boxcolor=black:x='40+mod(t/5,1)*(w-text_w-80)':y=h-100`,
+  ].join(",");
+}
+
+/** Coverage fixtures use testsrc2 unless a specific signal is required. */
 async function buildCoverage() {
   const built = [];
   for (const item of COVERAGE) {
@@ -562,7 +605,7 @@ async function buildCoverage() {
       "-f",
       "lavfi",
       "-i",
-      `testsrc2=size=${size}:rate=${rate}:duration=${DURATION}`,
+      item.source?.(size, rate) ?? `testsrc2=size=${size}:rate=${rate}:duration=${DURATION}`,
       "-f",
       "lavfi",
       "-i",
