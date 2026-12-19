@@ -2515,8 +2515,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         logger.error("Playback error", error, { service: "useVideoPlayback" });
       }
 
-      const errorMessage = getPlaybackErrorMessage(errorType);
       const serverOff = serverOffForError(error.error, errorType, videoDetails ? serverTranscodeBlock(videoDetails) : null, playsFromDisk(videoId));
+      const errorMessage = decision.engineSpent && serverOff?.by === "device" && errorType === PlaybackErrorType.UNKNOWN ? t("player.error.localPlaybackFailed") : getPlaybackErrorMessage(errorType);
       const ref = { id: errorIdOf(error.error, PLAYBACK_ERROR_IDS.AVPLAYER), lane: laneTagFor(transportRef.current, playsFromDisk(videoId)), native: nativeErrorOf(error.error) };
 
       // Deferred a tick: onError arrives from a native callback.

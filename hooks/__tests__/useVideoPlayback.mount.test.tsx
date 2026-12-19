@@ -8,6 +8,7 @@
  */
 import React, { forwardRef, useImperativeHandle } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { serverOffText } from "@/hooks/usePlaybackStage";
 import { useVideoPlayback, type VideoPlaybackConfig, type VideoPlaybackResult } from "@/hooks/useVideoPlayback";
 import { DIRECT_STALL_DEADLINE_MS, ENGINE_SEGMENT_DEADLINE_MS, LIVE_STALL_DEADLINE_MS, SUBTITLE_CAPTURE_SETTLE_MS, VOD_OPEN_DEADLINE_MS } from "@/hooks/videoPlayback/constants";
 import { AUTOMATIC_RETRY_BUDGET_MS } from "@/hooks/videoPlayback/errorRecovery";
@@ -928,11 +929,15 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
-    it.each(["startup", "playback"])("shows the error after one fresh engine session when a %s failure repeats and server video is forbidden", async (failureAt) => {
+    it.each([
+      ["startup", "account"],
+      ["playback", "account"],
+      ["playback", "never"],
+    ])("shows the error after one fresh engine session when a %s failure repeats with server video blocked by %s", async (failureAt, by) => {
       jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
       let renderer: TestRenderer.ReactTestRenderer | undefined;
       try {
-        mockDetails.mockResolvedValue(videoItem({ MediaSources: [{ Id: "source-1", Container: "mkv", Bitrate: 8_000_000, SupportsTranscoding: false }] }));
+        linkHeldBy(by);
         mockCanRemux.mockResolvedValue(true);
         (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
         if (failureAt === "startup") mockStartLocalRemux.mockRejectedValueOnce(new Error("engine failed")).mockRejectedValueOnce(new Error("engine failed"));
@@ -958,13 +963,19 @@ describe("useVideoPlayback (mounted)", () => {
           type: "ERROR",
           canRetryWithTranscode: false,
           autoRetry: false,
-          serverOff: { by: "account", needed: false },
+          serverOff: { by: by === "never" ? "device" : "account", needed: false },
           ref: { id: failureAt === "startup" ? "PB-ENGINE-START" : "PB-AVPLAYER", lane: "ENG" },
         });
+        const state = ref.current!.get().state;
+        if (failureAt === "playback" && state.type === "ERROR") {
+          expect(state.error).toBe(by === "never" ? "This device couldn't play this file locally." : "Failed to load video");
+          if (by === "never") expect(state.serverOff && serverOffText(state.serverOff)).toBe("Enable server transcoding in Settings to play this file.");
+        }
         await act(async () => jest.advanceTimersByTime(AUTOMATIC_RETRY_BUDGET_MS));
         expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
         expect(mockTranscodeUrl).not.toHaveBeenCalled();
       } finally {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
         await act(async () => renderer?.unmount());
         jest.useRealTimers();
       }

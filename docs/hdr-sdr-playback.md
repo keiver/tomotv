@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-19 · Main Bedroom suite 99/105 · Manual validation pending on `e0a92424`**
+**2026-12-19 · Main Bedroom suite 99/105 · T118 terminal screen verified on Main Bedroom**
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -69,7 +69,7 @@ Temporary local artifacts were under `/private/tmp/tomo126ab/` including `Bench.
 | Failure handling          | Committed in `e0a92424`. Both callback orders passed automated tests. TV validation pending.                                                                                                                                                                                                                                                                                                 |
 | HDR display               | Confirm T106 starts and stays in HDR without unnecessary SDR conversion. Interrupt the network for ten seconds, then record variant selection and recovery time. A return to HDR has not been demonstrated.                                                                                                                                                                                  |
 | Regression coverage       | Verify SDR-only and HDR-only paths, switching both ways, seeking, reconnects, subtitle changes, cancellation, shared audio and conversion fallback. Confirm SDR source playback and HDR passthrough remain intact.                                                                                                                                                                           |
-| AV1                       | T118 played via server fallback with “Only for unsupported files” on this TV, which lacks hardware AV1 decode. This does not establish local AV1 HDR conversion. Verify on capable hardware separately.                                                                                                                                                                                      |
+| AV1                       | T118 played via server fallback with “Only for unsupported files” on this TV, which lacks hardware AV1 decode. With Never, the terminal message was verified after one retry. Local AV1 playback still failed.                                                                                                                                                                               |
 
 ## Implementation and decision history
 
@@ -166,6 +166,16 @@ T35 reached display-ready but listed server qualities and triggered four Jellyfi
 **T106 remains open.** The rerun started playback after 24.5 seconds, stalled at 54 seconds for 30.9 seconds and resumed. The runner accepts 25 seconds of progress in a 120-second test and does not reject buffering. The probe establishes the stall but cannot identify its cause. Full ten-minute validation is pending.
 
 T35 measured 120.6 and 100.5 Mbps against a 107.2 Mbps fixture. Both measurements fell below the engine’s 20% headroom requirement. The test expects local conversion while allowing server qualities based on the link. T118 recorded a native item failure with a retry pending. The runner stopped before it could verify the final message shown to the viewer.
+
+### 2026-12-19 — T118 terminal error message, working tree on 98d8246c
+
+After local playback exhausts its existing retry, an unclassified player failure with server transcoding disabled on the device now explains that the device could not play the file locally. The existing settings line explains that server transcoding is disabled. The change covers all five languages. Specific player errors, account restrictions and retry decisions retain their existing handling.
+
+The regression test reproduced the generic error before the change. All 270 focused tests passed afterward, along with TypeScript and focused lint checks. The regular T118 test stops at the first retryable error, so the terminal screen check uses a temporary runner that waits for the final error.
+
+Main Bedroom, Tomo 3.0.0 (67), T118 with Never. After a launch with no matching events, the temporary runner reopened the item. Both local encode attempts failed at zero seconds. The probe reported a retry on the first failure and a terminal error on the second. The screenshot confirms “This device couldn't play this file locally.” and “Server transcoding is disabled in Settings.” The manifest still requires eight seconds of progress, so playback failed while the message check passed. The settings restoration request received no acknowledgment. Evidence is in `/private/tmp/tomo-t118.kPXKSN/terminal.png` and `result.json`.
+
+After the TV check, the settings line changed to “Enable server transcoding in Settings to play this file.” All five languages now give the viewer an action. All 197 focused tests passed. The TV screenshot shows the earlier wording.
 
 ## Keeping this record current
 
