@@ -210,7 +210,15 @@ final class RemuxSession {
     var mediaPlaylistReported = false
     var firstVideoRequestReported = false
     /// Set with the resolved input. The converter is created only on video demand.
-    var sdrVideoBandwidth: Int?
+    var sdrSettings: VideoTranscoder.SDRSettings?
+    var detectedFrameRate = 0.0
+
+    /// Read under stateLock so the master and SDR encoder use the same rate.
+    var videoFrameRateLocked: Double {
+        if let rate = inputDescription?.frameRate, rate > 0 { return rate }
+        return config.frameRate > 0 ? config.frameRate : detectedFrameRate
+    }
+
     var sdrPipeline: VideoRenditionPipeline?
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
@@ -592,7 +600,7 @@ final class RemuxSession {
     /// `LocalRemuxer` forwards to JS as `onEnginePlan`. Set before `start()`.
     var onPlan: (([String: Any]) -> Void)?
 
-    /// One sample per completed segment, on the pipeline thread: how long the
+    /// One sample per completed segment, after publication for VOD. How long the
     /// segment took against how long it plays (src/events.ts reads it).
     var onThroughput: (([String: Any]) -> Void)?
     /// Tier sessions only: `listed` or `declined` once, from the master; `dropped` if it dies later.

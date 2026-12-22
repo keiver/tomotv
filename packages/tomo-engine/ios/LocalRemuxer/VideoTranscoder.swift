@@ -122,7 +122,27 @@ final class VideoTranscoder {
         }
     }
 
-    static let sdrBitrate: Int64 = 12_000_000
+    /// Encoder settings for the local H.264 rendition. Before demand there are
+    /// no encoded samples. Scale Apple's two 1080p30 H.264 starting rates by
+    /// output pixels per second. Using the higher rate as a ceiling is our policy.
+    /// https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html
+    struct SDRSettings {
+        let width: Int32
+        let height: Int32
+        let target: Int
+        let peak: Int
+
+        init(width: Int32, height: Int32, frameRate: Double, sourceVideoRate: Int) {
+            let size = VideoTranscoder.fittedSize(width: width, height: height, maxWidth: 1920, maxHeight: 1080)
+            self.width = size.width
+            self.height = size.height
+            let fps = frameRate.isFinite && frameRate > 0 ? min(frameRate, 60) : 30
+            let scale = Double(size.width) * Double(size.height) * fps / (1920.0 * 1080 * 30)
+            let estimate = max(1, Int((6_000_000 * scale).rounded()))
+            target = sourceVideoRate > 0 ? min(estimate, sourceVideoRate) : estimate
+            peak = Int(ceil(Double(target) * 7_800_000 / 6_000_000))
+        }
+    }
 
     /// The local SDR rendition requires a PQ or HLG base layer.
     static func flattensHdr(transfer: AVColorTransferCharacteristic, codec: AVCodecID, enabled: Bool) -> Bool {
@@ -161,14 +181,13 @@ final class VideoTranscoder {
     }
 
     /// A fragmented MP4 map has no samples to estimate a rate from.
-    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, frameRate: Double,
+    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, frameRate: Double, settings: SDRSettings,
                         renderer: () -> SDRRender? = metalRenderer) -> VideoTranscoder? {
         if frameRate > 0 { stream.pointee.avg_frame_rate = av_d2q(frameRate, 100_000) }
-        stream.pointee.codecpar.pointee.bit_rate = sdrBitrate
         let hardware = DeviceDecode.canDecode(stream: stream)
         func open(_ render: SDRRender?) -> VideoTranscoder? {
-            VideoTranscoder(inputStream: stream, maxBitrate: sdrBitrate, maxHeight: 1080,
-                            hardwareDecode: hardware, maxWidth: 1920, sdr: true, renderSDR: render)
+            VideoTranscoder(inputStream: stream, maxHeight: 1080,
+                            hardwareDecode: hardware, maxWidth: 1920, sdr: true, renderSDR: render, sdrSettings: settings)
         }
         if hardware, flattensHdr(stream: stream, enabled: true), let render = renderer() {
             if let converter = open(render) { return converter }
@@ -260,7 +279,7 @@ final class VideoTranscoder {
     ///   source is tone-mapped using the decoded frame’s colour tags.
     init?(inputStream: UnsafeMutablePointer<AVStream>, keyframeInterval: Double = 6.0, maxBitrate: Int64 = 12_000_000, openEncoder: Bool = true,
           maxHeight: Int32 = 0, maxFrameRate: Int32 = 0, hardwareDecode: Bool = false, quiet: Bool = false,
-          maxWidth: Int32 = 0, sdr: Bool = false, renderSDR: SDRRender? = nil) {
+          maxWidth: Int32 = 0, sdr: Bool = false, renderSDR: SDRRender? = nil, sdrSettings: SDRSettings? = nil) {
         conversionLogged = quiet
         self.sdr = sdr
         let params = inputStream.pointee.codecpar!
@@ -392,7 +411,12 @@ final class VideoTranscoder {
         // B-frames complicate DTS across fragment boundaries for no real gain
         // at these bitrates.
         encCtx.pointee.max_b_frames = 0
-        encCtx.pointee.bit_rate = min(params.pointee.bit_rate > 0 ? params.pointee.bit_rate : maxBitrate, maxBitrate)
+        if let sdrSettings {
+            encCtx.pointee.bit_rate = Int64(sdrSettings.target)
+            encCtx.pointee.rc_max_rate = Int64(sdrSettings.peak)
+        } else {
+            encCtx.pointee.bit_rate = min(params.pointee.bit_rate > 0 ? params.pointee.bit_rate : maxBitrate, maxBitrate)
+        }
         encCtx.pointee.flags |= AV_CODEC_FLAG_GLOBAL_HEADER
         // Favour throughput over compression: this races playback.
         av_opt_set(encCtx.pointee.priv_data, "realtime", "1", 0)

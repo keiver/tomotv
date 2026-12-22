@@ -229,6 +229,15 @@ struct SegmentBitrates {
         segments[index] = Sample(bytes: bytes, duration: duration)
     }
 
+    func average(for count: Int) -> Int? {
+        guard count > 0, segments.count == count, segments.keys.allSatisfy({ $0 < count }) else { return nil }
+        let bytes = segments.values.reduce(0.0) { $0 + Double($1.bytes) }
+        let seconds = segments.values.reduce(0.0) { $0 + $1.duration }
+        let rate = bytes * 8 / seconds
+        guard rate > 0, rate < Double(Int.max) else { return nil }
+        return Int(ceil(rate))
+    }
+
     func peak(targetDuration: Double) -> Int? {
         guard targetDuration.isFinite, targetDuration > 0 else { return nil }
         var maximum = 0.0

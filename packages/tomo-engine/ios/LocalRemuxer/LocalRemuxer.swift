@@ -135,7 +135,7 @@ class LocalRemuxer: RCTEventEmitter {
         if listening { sendEvent(withName: "onEnginePlan", body: plan) }
     }
 
-    /// Pipeline-thread samples, sent only while JS listens; nothing is retained.
+    /// Send throughput samples only while JS listens. Nothing is retained.
     private func publish(throughput sample: [String: Any]) {
         Self.lock.lock()
         let listening = Self.hasListeners

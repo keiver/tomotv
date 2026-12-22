@@ -108,24 +108,20 @@ extension RemuxSession {
         return tracks.isEmpty ? fallback : result
     }
 
-    func originalAudioBandwidth(_ tracks: [RemuxAudioTrack]) -> Int {
-        tracks.map { $0.usesServerAudio ? Self.serverAudioBandwidth : max(0, $0.bandwidth) }.max() ?? 0
-    }
-
-    func originalPeakBandwidths(_ tracks: [RemuxAudioTrack], splitAudio: Bool, fallback: Int) -> (original: Int, bridge: Int) {
+    private func originalPeakBandwidths(_ tracks: [RemuxAudioTrack], splitAudio: Bool, fallback: Int, audioAverage: Int,
+                                        measured: [String: SegmentBitrates], completeVideo: Bool) -> (original: Int, bridge: Int, audio: Int) {
         let target = Double(sessionTargetDuration())
         stateLock.lock()
-        let measured = renditionBitrates
         let indexed = indexedSourcePeak ?? 0
         stateLock.unlock()
-        let declaredAudio = originalAudioBandwidth(tracks)
-        let videoFallback = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth : max(1, fallback - (splitAudio ? declaredAudio : 0))
-        let primary = max(indexed, measured[""]?.peak(targetDuration: target) ?? videoFallback)
+        let videoFallback = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth : max(1, fallback - (splitAudio ? audioAverage : 0))
+        let observed = measured[""]?.peak(targetDuration: target)
+        let primary = max(completeVideo ? 0 : indexed, observed ?? videoFallback)
         let audio = splitAudio ? tracks.enumerated().map { position, track in
             track.usesServerAudio ? Self.serverAudioBandwidth
                 : measured[audioPrefix(position)]?.peak(targetDuration: target) ?? max(0, track.bandwidth)
         }.max() ?? 0 : 0
-        return (max(fallback, primary + audio), primary + Self.serverAudioBandwidth)
+        return (max(fallback, primary + audio), primary + Self.serverAudioBandwidth, audio)
     }
 
     func masterBudgetLeft() -> Double {
@@ -299,7 +295,6 @@ extension RemuxSession {
         gridPublished = true
         stateLock.unlock()
         let ladder = offered && !copyOnly
-        var out = "#EXTM3U\n#EXT-X-VERSION:\(ladder ? 10 : 7)\n"
 
         // Audio renditions. Every track points at its own audio-only playlist
         // and none is muxed into the variant. A muxed (URI-less) rendition gets
@@ -331,16 +326,20 @@ extension RemuxSession {
         let subtitles = inputSubtitles ?? config.subtitles
         let audioChannels = resolvedAudioChannels
         let described = inputDescription
-        let sdrRate = sdrVideoBandwidth
+        let localSDR = sdrSettings
+        let samples = renditionBitrates
+        let count = segmentCount
+        let frameRate = videoFrameRateLocked
         stateLock.unlock()
+        let scored = ladder || localSDR != nil
+        var out = "#EXTM3U\n#EXT-X-VERSION:\(scored ? 10 : 7)\n"
         let videoRange = described?.videoRange ?? config.videoRange
         let supplementalCodecs = described?.supplementalCodecs ?? config.supplementalCodecs
         let width = described?.width ?? config.width
         let height = described?.height ?? config.height
-        let frameRate = described?.frameRate ?? config.frameRate
         let declaredBandwidth = described?.bandwidth ?? config.bandwidth
         // Same predicate as the pipeline's splitAudio, or the master names a rendition never built.
-        let useAudioGroup = (sdrRate != nil && !tracks.isEmpty) || tracks.count > 1 || !config.tiers.isEmpty || tracks.contains(where: { $0.usesServerAudio })
+        let useAudioGroup = (localSDR != nil && !tracks.isEmpty) || tracks.count > 1 || !config.tiers.isEmpty || tracks.contains(where: { $0.usesServerAudio })
         let audioNames = Self.renditionNames(tracks.map { (name: $0.name, index: $0.index) })
         let subtitleNames = Self.renditionNames(subtitles.map { (name: $0.name, index: $0.index) })
         let useServerAudioGroup = audioLoActive && ladder
@@ -432,15 +431,22 @@ extension RemuxSession {
             out += line
         }
 
-        let audioBandwidth = originalAudioBandwidth(tracks)
-        let bandwidth = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + audioBandwidth : (declaredBandwidth > 0 ? declaredBandwidth : 20_000_000)
-        let peaks = originalPeakBandwidths(tracks, splitAudio: useAudioGroup, fallback: bandwidth)
+        let audioBandwidth = tracks.enumerated().map { position, track in
+            if track.usesServerAudio { return Self.serverAudioBandwidth }
+            if localSDR != nil, let mean = samples[audioPrefix(position)]?.average(for: count) { return mean }
+            return max(0, track.bandwidth)
+        }.max() ?? 0
+        let measuredVideo = localSDR == nil ? nil : samples[""]?.average(for: count)
+        let videoAverage = measuredVideo ?? config.primaryVideoBandwidth
+        let bandwidth = videoAverage > 0 ? videoAverage + audioBandwidth : (declaredBandwidth > 0 ? declaredBandwidth : 20_000_000)
+        let peaks = originalPeakBandwidths(tracks, splitAudio: useAudioGroup, fallback: bandwidth, audioAverage: audioBandwidth,
+                                           measured: samples, completeVideo: measuredVideo != nil)
         let videoCodecs = originalVideoCodecs()
         let audioCodecs = originalAudioCodecs(tracks)
         let primaryCodecs = videoCodecs.isEmpty ? config.codecs : (videoCodecs + audioCodecs).joined(separator: ",")
         var primary = "#EXT-X-STREAM-INF:BANDWIDTH=\(peaks.original),AVERAGE-BANDWIDTH=\(bandwidth)"
         let originalScore = config.tiers.count + 2
-        if ladder { primary += ",SCORE=\(originalScore)" }
+        if scored { primary += ",SCORE=\(originalScore)" }
         // Unquoted enumerated value per RFC 8216 §4.3.4.2. RFC 8216 §4.3.4.2
         // scopes VIDEO-RANGE to variants that carry video, so an audio-only
         // session sends an empty string and the attribute is left off.
@@ -509,7 +515,7 @@ extension RemuxSession {
 
         var originals = primary
         if useServerAudioGroup {
-            let bridgeBandwidth = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + Self.serverAudioBandwidth : max(bandwidth, Self.serverAudioBandwidth)
+            let bridgeBandwidth = videoAverage > 0 ? videoAverage + Self.serverAudioBandwidth : max(bandwidth, Self.serverAudioBandwidth)
             let bridgeCodecs = (videoCodecs + [Self.serverAudioCodecs]).joined(separator: ",")
             var bridge = primary.replacingOccurrences(of: ":BANDWIDTH=\(peaks.original),", with: ":BANDWIDTH=\(max(bridgeBandwidth, peaks.bridge)),")
             bridge = bridge.replacingOccurrences(of: ",AVERAGE-BANDWIDTH=\(bandwidth),", with: ",AVERAGE-BANDWIDTH=\(bridgeBandwidth),")
@@ -524,12 +530,17 @@ extension RemuxSession {
         // A listed server ladder already supplies SDR. A copy-only master must also
         // offer a playable SDR stream, independently of the scrub preview.
         func localSdrLine() -> String {
-            guard let sdrRate else { return "" }
-            let rate = sdrRate + audioBandwidth
+            guard let localSDR else { return "" }
+            // A partial run can reveal a higher peak, but cannot establish the VOD mean.
+            let measured = samples["sdr"]?.peak(targetDuration: Double(sessionTargetDuration())) ?? 0
+            let mean = samples["sdr"]?.average(for: count)
+            let average = mean ?? localSDR.target
+            let peak = max(mean ?? localSDR.peak, measured) + max(audioBandwidth, peaks.audio)
             let codecs = ([FrameGrabber.iframeEncodedCodecs] + audioCodecs).joined(separator: ",")
-            var line = "#EXT-X-STREAM-INF:BANDWIDTH=\(rate),AVERAGE-BANDWIDTH=\(rate)"
+            var line = "#EXT-X-STREAM-INF:BANDWIDTH=\(peak),AVERAGE-BANDWIDTH=\(average + audioBandwidth)"
+            line += ",SCORE=1"
             line += ",VIDEO-RANGE=SDR,CODECS=\"\(codecs)\""
-            let size = VideoTranscoder.fittedSize(width: Int32(width), height: Int32(height), maxWidth: 1920, maxHeight: 1080)
+            let size = localSDR
             if size.width > 0 && size.height > 0 { line += ",RESOLUTION=\(size.width)x\(size.height)" }
             if frameRate > 0 { line += String(format: ",FRAME-RATE=%g", frameRate) }
             if useAudioGroup { line += ",AUDIO=\"audio\"" }
@@ -918,7 +929,7 @@ extension RemuxSession {
         let tracks = inputAudioTracks ?? config.audioTracks
         guard !tracks.isEmpty else { return nil }
         let slot = RemuxAudioTrack.openingPosition(tracks)
-        guard !tracks[slot].usesServerAudio, sdrVideoBandwidth != nil || tracks.count > 1 || !config.tiers.isEmpty else { return nil }
+        guard !tracks[slot].usesServerAudio, sdrSettings != nil || tracks.count > 1 || !config.tiers.isEmpty else { return nil }
         return audioPrefix(slot)
     }
 

@@ -32,7 +32,7 @@ extension RemuxSession {
         let openingVideo = !config.isLive && prefix.isEmpty && !servedOpeningVideo
         let paired = !openingVideo || missingOpeningAudioLocked(n) == nil
         let alternative = prefix.isEmpty ? sdrPipeline : nil
-        let sharedAudio = sdrVideoBandwidth != nil && prefix.hasPrefix("a")
+        let keepAlive = sdrSettings != nil && (prefix.isEmpty || prefix.hasPrefix("a"))
         let dead = failed || cancelled
         let landing = rendition.flatMap { landingSegmentLocked(n, $0) }
         if landing != nil, !sourceReleased { lastPrimaryDemandAt = Date() }
@@ -41,7 +41,7 @@ extension RemuxSession {
         stateLock.unlock()
         // A segment no stream will fill is answered by segmentURL with a stand-in, never a 404.
         if dead || !inRange { return .notFound }
-        alternative?.suspendReadAhead()
+        alternative?.suspendReadAhead(at: n)
         if let landing { return .data(landing, contentType: "video/iso.segment") }
         if prefix.isEmpty, !config.isLive, !config.tiers.isEmpty { stopIdleRungs() }
         if done, paired, let rendition {
@@ -56,8 +56,8 @@ extension RemuxSession {
         }
         if let deferred = mediaResponseDeferral(prefix: prefix) { return deferred }
         if config.isLive { return .streamed(contentType: "video/iso.segment") { [weak self] in self?.segmentURL(n, prefix: prefix) } }
-        return .segment(contentType: "video/iso.segment", lead: sharedAudio ? Self.stypBox : Data(),
-                        padding: sharedAudio ? Self.freeBox : Data()) { [weak self] request in
+        return .segment(contentType: "video/iso.segment", lead: keepAlive ? Self.stypBox : Data(),
+                        padding: keepAlive ? Self.freeBox : Data()) { [weak self] request in
             guard let self, let url = self.segmentURL(n, prefix: prefix, request: request) else { return nil }
             guard openingVideo else { return url }
             return self.pairOpeningAudio(n, request: request) ? url : nil
@@ -130,6 +130,11 @@ extension RemuxSession {
     /// the player jumps outside the producer's window. `prefix` selects the
     /// rendition ("" = primary, "aN" = alternate audio).
     func segmentURL(_ n: Int, prefix: String = "", request: SegmentRequest? = nil) -> URL? {
+        resolvedSegment(n, prefix: prefix, request: request)?.url
+    }
+
+    // A track shorter than the playlist can resolve to an earlier fragment.
+    private func resolvedSegment(_ n: Int, prefix: String, request: SegmentRequest?) -> (index: Int, url: URL)? {
         guard n >= 0 else { return nil }
         stateLock.lock()
         newestRequest[prefix] = n
@@ -176,7 +181,7 @@ extension RemuxSession {
         if neverMade { return standInURL(for: n, prefix: prefix, request: request) }
 
         let url = dir.appendingPathComponent(rendition.segmentName(n))
-        if done, FileManager.default.fileExists(atPath: url.path) { return url }
+        if done, FileManager.default.fileExists(atPath: url.path) { return (n, url) }
 
         if prefix.isEmpty, !awaitCopyAdmission(until: deadline, request: request) { return nil }
         stateLock.lock()
@@ -271,7 +276,7 @@ extension RemuxSession {
             NSLog("[LocalRemuxer] Segment request %d%@ unserved (producing %d, playhead %d)",
                   n, prefix.isEmpty ? "" : " [\(prefix)]", producingAtEnd, playheadAtEnd)
         }
-        return ok && FileManager.default.fileExists(atPath: url.path) ? url : nil
+        return ok && FileManager.default.fileExists(atPath: url.path) ? (n, url) : nil
     }
 
     /// A declared segment this rendition will never hold: the read reached the end of the file before
@@ -290,7 +295,7 @@ extension RemuxSession {
     /// A stand-in on disk is handed over as it is, leaving the playhead where the player is, and is
     /// kept from the prune for the next empty request. One still landing, or pruned before it was
     /// first needed, goes through the normal path, which waits for it or makes it again.
-    func standInURL(for n: Int, prefix: String, request: SegmentRequest?) -> URL? {
+    private func standInURL(for n: Int, prefix: String, request: SegmentRequest?) -> (index: Int, url: URL)? {
         stateLock.lock()
         let rendition = renditions.first { $0.prefix == prefix }
         let ceiling = reachedEnd ? min(n - 1, lastProducedSegment) : n - 1
@@ -304,8 +309,8 @@ extension RemuxSession {
         guard let standIn, let rendition else { return nil }
         NSLog("[LocalRemuxer] segment %d%@ holds no media: answered with segment %d", n, prefix.isEmpty ? "" : " [\(prefix)]", standIn)
         let file = dir.appendingPathComponent(rendition.segmentName(standIn))
-        if held, FileManager.default.fileExists(atPath: file.path) { return file }
-        return segmentURL(standIn, prefix: prefix, request: request)
+        if held, FileManager.default.fileExists(atPath: file.path) { return (standIn, file) }
+        return resolvedSegment(standIn, prefix: prefix, request: request)
     }
 
     /// Whether a request for segment `n` of a track may restart the pipeline at it: it stands, and no
@@ -391,14 +396,16 @@ extension RemuxSession {
 extension RemuxSession {
     /// Only an actual request may move the primary window. The converter reads
     /// local, atomically published files and shares the original audio tracks.
-    func sdrFile(_ index: Int?, request: SegmentRequest) -> URL? {
+    func sdrFile(_ requested: Int?, request: SegmentRequest) -> URL? {
+        var videoIndex: Int?
         guard !request.isAbandoned else { return nil }
-        if let index {
+        if let index = requested {
             let start = DispatchTime.now()
-            guard segmentURL(index, request: request) != nil else {
+            guard let source = resolvedSegment(index, prefix: "", request: request) else {
                 EngineLog.rendition(dir, "sdr-seg\(index) source unavailable waitMs=\(EngineLog.elapsedMs(start))")
                 return nil
             }
+            videoIndex = source.index
             let audioStart = DispatchTime.now()
             let paired = pairOpeningAudio(index, request: request)
             let sourceMs = Int((audioStart.uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
@@ -409,14 +416,15 @@ extension RemuxSession {
         let existing = sdrPipeline
         stateLock.unlock()
         let abandoned = { request.isAbandoned || self.isCancelled || self.hasFailed }
-        if let existing { return existing.file(index, abandoned: abandoned) }
+        if let existing { return existing.file(videoIndex, abandoned: abandoned) }
         guard let map = initSegmentURL(), let header = try? Data(contentsOf: map) else { return nil }
         stateLock.lock()
         guard !failed, !cancelled else {
             stateLock.unlock()
             return nil
         }
-        if sdrPipeline == nil {
+        if sdrPipeline == nil, let settings = sdrSettings {
+            let frameRate = videoFrameRateLocked
             sdrPipeline = VideoRenditionPipeline(directory: dir, prefix: "sdr", header: header, source: { [weak self] n in
                 guard let self else { return nil }
                 self.stateLock.lock()
@@ -425,9 +433,15 @@ extension RemuxSession {
                 self.stateLock.unlock()
                 guard available, let primary else { return nil }
                 return self.dir.appendingPathComponent(primary.segmentName(n))
+            }, recordSize: { [weak self] index, bytes in
+                guard let self else { return }
+                let duration = self.segmentDurationSeconds(index)
+                self.stateLock.lock()
+                self.renditionBitrates["sdr", default: SegmentBitrates()].record(index: index, bytes: bytes, duration: duration)
+                self.stateLock.unlock()
             }, factory: { [weak self] input in
                 guard let self, input.pointee.nb_streams == 1, let stream = input.pointee.streams[0],
-                      let encoder = VideoTranscoder.makeSdr(stream: stream, frameRate: self.config.frameRate) else { return nil }
+                      let encoder = VideoTranscoder.makeSdr(stream: stream, frameRate: frameRate, settings: settings) else { return nil }
                 let rendition = Rendition(prefix: "sdr", inputStreams: [0], transcoder: nil, videoTranscoder: encoder)
                 guard self.buildMuxer(for: rendition, input: input, onFailure: { NSLog("[LocalRemuxer] SDR: %@", $0) }) else { return nil }
                 return rendition
@@ -435,6 +449,6 @@ extension RemuxSession {
         }
         let pipeline = sdrPipeline
         stateLock.unlock()
-        return pipeline?.file(index, abandoned: abandoned)
+        return pipeline?.file(videoIndex, abandoned: abandoned)
     }
 }

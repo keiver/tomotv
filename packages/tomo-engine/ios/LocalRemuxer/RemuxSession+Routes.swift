@@ -44,7 +44,7 @@ extension RemuxSession {
         noteRequest(name)
         if name == "sdr.m3u8" || name.hasPrefix("sdr-") {
             stateLock.lock()
-            let available = sdrVideoBandwidth != nil && !sourceUnusable && !failed && !cancelled
+            let available = sdrSettings != nil && !sourceUnusable && !failed && !cancelled
             stateLock.unlock()
             guard available else { return .notFound }
             if name == "sdr.m3u8" { return .mediaPlaylist(mediaPlaylist(prefix: "sdr")) }

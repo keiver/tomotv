@@ -449,6 +449,7 @@ final class LocalHTTPServer {
         var waiting = true
         var paddingCount = 0
         var keepAlive: DispatchSourceTimer?
+        let leadTime: DispatchTime? = lead.isEmpty ? nil : .now()
         if !lead.isEmpty {
             chunk(lead)
             if !padding.isEmpty {
@@ -478,7 +479,7 @@ final class LocalHTTPServer {
             // Truncated chunked body: the peer sees a hard failure, not silence.
             let outcome = request.isAbandoned ? "cancelled" : (url == nil ? "noFile" : "unreadable")
             connection.cancel()
-            onDone(nil, 0, outcome, sentPadding)
+            onDone(leadTime, 0, outcome, sentPadding)
             return
         }
         // The lead has gone out already; what follows is the rest of the same bytes.
@@ -495,7 +496,7 @@ final class LocalHTTPServer {
         connection.send(content: Data("\r\n0\r\n\r\n".utf8), completion: .contentProcessed { error in
             let outcome = error != nil ? "sendError" : (request.isAbandoned ? "cancelled" : "sent")
             connection.cancel()
-            onDone(firstBody, body.count, outcome, sentPadding)
+            onDone(leadTime ?? firstBody, body.count, outcome, sentPadding)
         })
     }
 

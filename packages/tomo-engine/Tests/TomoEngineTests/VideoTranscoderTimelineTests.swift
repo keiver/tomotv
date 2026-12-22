@@ -100,8 +100,12 @@ final class VideoTranscoderTimelineTests: XCTestCase {
         let input = try XCTUnwrap(ctx)
         XCTAssertGreaterThanOrEqual(avformat_find_stream_info(input, nil), 0)
         let stream = try XCTUnwrap(input.pointee.streams[0])
-        let converter = try XCTUnwrap(VideoTranscoder.makeSdr(stream: stream, frameRate: 24, renderer: renderer))
+        let original = stream.pointee.codecpar.pointee
+        let settings = VideoTranscoder.SDRSettings(width: original.width, height: original.height, frameRate: 24, sourceVideoRate: 0)
+        let converter = try XCTUnwrap(VideoTranscoder.makeSdr(stream: stream, frameRate: 24, settings: settings, renderer: renderer))
         let params = try XCTUnwrap(converter.encoderParameters).pointee
+        XCTAssertEqual(stream.pointee.codecpar.pointee.bit_rate, original.bit_rate)
+        XCTAssertEqual(params.bit_rate, Int64(settings.target))
         XCTAssertEqual(params.codec_id, AV_CODEC_ID_H264)
         XCTAssertEqual(params.color_trc, AVCOL_TRC_BT709)
         XCTAssertEqual(params.color_primaries, AVCOL_PRI_BT709)

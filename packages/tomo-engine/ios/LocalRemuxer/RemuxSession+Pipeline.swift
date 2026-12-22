@@ -867,7 +867,21 @@ extension RemuxSession {
         muxSecondsInSegment = 0
         flushSecondsInSegment = 0
         sleptOnCap = false
-        onThroughput?(sample)
+        guard let report = onThroughput else { return }
+        if config.isLive {
+            report(sample)
+            return
+        }
+        // VOD preflight consumes the first sample as readiness. Preserve the
+        // producer timing but deliver samples in publication order, off the reader.
+        segmentWriter.async { [weak self, sample] in
+            guard let self else { return }
+            self.stateLock.lock()
+            let ready = !self.failed && !self.cancelled &&
+                self.renditions.contains { $0.prefix.isEmpty && $0.completed.contains(n) }
+            self.stateLock.unlock()
+            if ready { report(sample) }
+        }
     }
 
     /// The subtitle tracks the master publishes: a live or self-described session's once its input has resolved.
@@ -2297,17 +2311,27 @@ extension RemuxSession {
             iframeFileSize = input.pointee.pb.map { avio_size($0) } ?? 0
             stateLock.unlock()
         }
-        var sdrRate: Int?
+        var detectedRate = 0.0
+        if hasVideo, config.frameRate <= 0 || config.describesInput, let stream = input.pointee.streams[Int(videoIn)] {
+            let rate = av_guess_frame_rate(input, stream, nil)
+            if rate.num > 0, rate.den > 0 { detectedRate = av_q2d(rate) }
+        }
+        var localSDR: VideoTranscoder.SDRSettings?
         if hasVideo, !config.isLive, !config.serverVideoOnly, !config.flattenHdr,
            primaryVideoTranscoder == nil || primaryVideoTranscoder?.encoderParameters?.pointee.codec_id == AV_CODEC_ID_HEVC,
            let stream = input.pointee.streams[Int(videoIn)], VideoTranscoder.flattensHdr(stream: stream, enabled: true) {
             let dv = DolbyVisionConverter.configuration(stream.pointee.codecpar)
             if dv?.dv_profile != 5 && dv?.dv_bl_signal_compatibility_id != 0 {
-                sdrRate = Int(VideoTranscoder.sdrBitrate)
+                let params = stream.pointee.codecpar.pointee
+                let rate = detectedRate > 0 ? detectedRate : config.frameRate
+                let source = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth : Int(params.bit_rate)
+                localSDR = VideoTranscoder.SDRSettings(width: params.width, height: params.height,
+                                                       frameRate: rate, sourceVideoRate: source)
             }
         }
         stateLock.lock()
-        sdrVideoBandwidth = sdrRate
+        if detectedRate > 0 { detectedFrameRate = detectedRate }
+        sdrSettings = localSDR
         stateLock.unlock()
         if gridKeyframes == nil {
             if let index = gridIndexPoints {
@@ -2326,7 +2350,7 @@ extension RemuxSession {
         // (see masterPlaylist): variant switches must never touch audio. Keyed on the
         // configured ladder, not the adopted one: adoption can finish after this line runs.
         // Share audio even for a single track. Switching picture must leave its clock untouched.
-        let splitAudio = sdrRate != nil || audioIndices.count > 1 || config.audioTracks.count > 1 || !config.tiers.isEmpty || config.audioTracks.contains(where: { $0.usesServerAudio })
+        let splitAudio = localSDR != nil || audioIndices.count > 1 || config.audioTracks.count > 1 || !config.tiers.isEmpty || config.audioTracks.contains(where: { $0.usesServerAudio })
         if hasVideo && splitAudio {
             builtRenditions.append(Rendition(prefix: "", inputStreams: [videoIn], transcoder: nil, videoTranscoder: primaryVideoTranscoder,
                                              dolbyVision: primaryDolbyVision))
@@ -2432,6 +2456,14 @@ extension RemuxSession {
         segmentClock = Date()
 
         var currentSegment = 0
+        // Only a length-prefixed HEVC copy can use the decoder configured by the
+        // primary MP4 init directly. Other inputs still go through the muxed file.
+        let canFeedSDR = localSDR != nil && primaryVideoTranscoder == nil && input.pointee.streams[Int(videoIn)].map {
+            $0.pointee.codecpar.pointee.codec_id == AV_CODEC_ID_HEVC && RandomAccessPacket.lengthSize($0.pointee.codecpar) != nil
+        } == true
+        var offeredSDR = false
+        var packetInput: SDRPacketInput?
+        defer { packetInput?.close(committed: false) }
         // Every generation, including the first, opens on a video keyframe.
         // Starting mid-GOP would feed the muxer leading B-frames whose DTS runs
         // behind the anchor and can arrive out of order, which it rejects.
@@ -2525,6 +2557,12 @@ extension RemuxSession {
         /// same boundary so their timelines stay interchangeable, which is what
         /// lets AVPlayer swap audio renditions mid-playback.
         func finishSegment(_ n: Int) {
+            offeredSDR = false
+            // A partial or failed cut cannot authorize a speculative encode.
+            defer {
+                packetInput?.close(committed: false)
+                packetInput = nil
+            }
             var finished: [(rendition: Rendition, data: Data, bytes: Int)] = []
             for rendition in writeOrder {
                 guard let ctx = rendition.ctx, let avio = rendition.avio else { continue }
@@ -2619,10 +2657,17 @@ extension RemuxSession {
             // cut's writes are still going.
             if !finished.isEmpty {
                 let duration = segmentDurationSeconds(n)
+                let packets = packetInput
+                if packets != nil && finished.contains(where: { $0.rendition.prefix.isEmpty }) {
+                    packetInput = nil // The primary writer now owns the commit.
+                }
                 segmentWriteSlots.wait()
                 segmentWriter.async { [self, finished] in
                     defer { segmentWriteSlots.signal() }
-                    for item in finished { writeFinishedSegment(item.data, for: item.rendition, index: n, bytes: item.bytes, duration: duration) }
+                    for item in finished {
+                        writeFinishedSegment(item.data, for: item.rendition, index: n, bytes: item.bytes, duration: duration,
+                                             packets: item.rendition.prefix.isEmpty ? packets : nil)
+                    }
                 }
             }
 
@@ -3186,6 +3231,9 @@ extension RemuxSession {
                 fail("input seek to segment \(segment) failed: \(averr(seekRet))")
                 return false
             }
+            packetInput?.close(committed: false)
+            packetInput = nil
+            offeredSDR = false
             // Packets read ahead before the seek are from the old position.
             dropQueuedPackets()
             guard rebuildRenditions() else { return false }
@@ -4097,6 +4145,23 @@ extension RemuxSession {
             rendition.noteMuxZero(pkt, timeBase: outStream.pointee.time_base)
             rendition.noteBaseDts(streamIndex: outIndex, dts: pkt.pointee.dts)
 
+            // After Dolby Vision rewriting and timestamp repair, the packet is
+            // on the MP4 clock. Never join halfway through a fragment.
+            if isVideo, canFeedSDR, onKeyframeGrid, currentSegment != partialOpenSegment {
+                if !offeredSDR {
+                    offeredSDR = true
+                    if isKey {
+                        stateLock.lock()
+                        let pipeline = sdrPipeline
+                        stateLock.unlock()
+                        packetInput = pipeline?.beginPackets(currentSegment)
+                    }
+                }
+                if let input = packetInput, !input.append(pkt) {
+                    EngineLog.rendition(dir, "sdr-seg\(currentSegment) packet input stopped reason=\(input.stoppedReason ?? "unknown")")
+                    packetInput = nil
+                }
+            }
             let audioEnd = isVideo ? nil : Double(pkt.pointee.pts + max(0, pkt.pointee.duration)) * av_q2d(outStream.pointee.time_base)
             if lowLatency {
                 let fps = av_q2d(inStream.pointee.avg_frame_rate)
@@ -4127,7 +4192,10 @@ extension RemuxSession {
 
     /// Writes a finished segment and completes it, on the writer queue. A segment the prune doomed
     /// meanwhile, or a stopped session's, leaves no file.
-    func writeFinishedSegment(_ data: Data, for rendition: Rendition, index n: Int, bytes: Int, duration: Double) {
+    func writeFinishedSegment(_ data: Data, for rendition: Rendition, index n: Int, bytes: Int, duration: Double,
+                              packets: SDRPacketInput? = nil) {
+        var committed = false
+        defer { packets?.close(committed: committed) }
         let file = dir.appendingPathComponent(rendition.segmentName(n))
         stateLock.lock()
         let skip = cancelled || failed
@@ -4155,6 +4223,7 @@ extension RemuxSession {
         }
         if !doomed {
             current.completed.insert(n)
+            committed = !cancelled && !failed
             if !config.isLive {
                 renditionBitrates[current.prefix, default: SegmentBitrates()].record(index: n, bytes: bytes, duration: duration)
             }

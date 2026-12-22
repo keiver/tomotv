@@ -1,18 +1,257 @@
 import Foundation
 import XCTest
+import Libavcodec
+import Libavutil
 @testable import TomoEngine
 
 final class SdrVariantTests: XCTestCase {
-    func testPendingSharedAudioGetsTheSameKeepAliveAsVideo() throws {
+    func testPacketQueueRetainsItsReferenceAndRejectsIncompleteInput() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        XCTAssertEqual(av_new_packet(packet, 32), 0)
+        packet.pointee.pts = 123
+        let valid = SDRPacketInput(index: 1, budget: SDRPacketBudget())
+        let overflow = SDRPacketInput(index: 2, budget: SDRPacketBudget(limit: SDRPacketInput.charge(packet.pointee)))
+        let interrupted = SDRPacketInput(index: 3, budget: SDRPacketBudget())
+        XCTAssertTrue(valid.append(packet))
+        XCTAssertTrue(interrupted.append(packet))
+        XCTAssertTrue(overflow.append(packet))
+        XCTAssertTrue(overflow.append(packet))
+        av_packet_unref(packet)
+        valid.close(committed: true)
+        var timestamps = [Int64]()
+        XCTAssertEqual(valid.consume { timestamps.append($0.pointee.pts) }?.count, 1)
+        XCTAssertEqual(timestamps, [123])
+        interrupted.close(committed: false)
+        XCTAssertNil(interrupted.consume { _ in XCTFail("Partial segment escaped") })
+        overflow.close(committed: true)
+        let result = try XCTUnwrap(overflow.consume { timestamps.append($0.pointee.pts) })
+        XCTAssertEqual(timestamps, [123, 123])
+        XCTAssertEqual(result.spill?.offset, 1)
+        XCTAssertEqual(result.spill?.reason, "bytes")
+        XCTAssertEqual(result.count, 2)
+    }
+
+    func testPacketBudgetSharedAndReclaimedOnConsumptionAndCancellation() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        XCTAssertEqual(av_new_packet(packet, 32), 0)
+        packet.pointee.pts = 0
+        let size = SDRPacketInput.charge(packet.pointee)
+        let budget = SDRPacketBudget(limit: size)
+        let first = SDRPacketInput(index: 1, budget: budget)
+        let second = SDRPacketInput(index: 2, budget: budget)
+        XCTAssertTrue(first.append(packet))
+        XCTAssertTrue(second.append(packet))
+        first.close(committed: true)
+        XCTAssertEqual(first.consume { _ in }?.count, 1)
+        XCTAssertTrue(second.append(packet))
+        second.close(committed: true)
+        let result = try XCTUnwrap(second.consume { _ in XCTFail("Queued across a gap") })
+        XCTAssertEqual(result.spill?.offset, 0)
+        XCTAssertEqual(result.count, 2)
+        for index in 3...4 {
+            let input = SDRPacketInput(index: index, budget: budget)
+            XCTAssertTrue(input.append(packet))
+            XCTAssertFalse(budget.reserve(size))
+            input.close(committed: false)
+            XCTAssertTrue(budget.reserve(size))
+            budget.release(size)
+        }
+        XCTAssertEqual(budget.peakBytes, size)
+    }
+
+    func testPacketChargeIncludesMetadataAndPaddedSideData() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        XCTAssertEqual(av_new_packet(packet, 16), 0)
+        packet.pointee.pts = 0
+        let base = SDRPacketInput.charge(packet.pointee)
+        XCTAssertGreaterThanOrEqual(base, packet.pointee.buf.pointee.size + MemoryLayout<AVPacket>.stride
+            + MemoryLayout<AVBufferRef>.stride + MemoryLayout<UnsafeMutablePointer<AVPacket>>.stride + MemoryLayout<Int>.stride)
+        XCTAssertNotNil(av_packet_new_side_data(packet, AV_PKT_DATA_STRINGS_METADATA, 37))
+        let size = SDRPacketInput.charge(packet.pointee)
+        XCTAssertEqual(size - base, MemoryLayout<AVPacketSideData>.stride + 37 + SWIFT_AV_INPUT_BUFFER_PADDING_SIZE)
+        let input = SDRPacketInput(index: 0, budget: SDRPacketBudget(limit: size - 1))
+        XCTAssertTrue(input.append(packet))
+        input.close(committed: true)
+        let result = try XCTUnwrap(input.consume { _ in XCTFail("Exceeded budget") })
+        XCTAssertEqual(result.spill?.reason, "bytes")
+        XCTAssertEqual(result.spill?.offset, 0)
+    }
+
+    func testPacketInputRejectsLeadingPictures() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        XCTAssertEqual(av_new_packet(packet, 16), 0)
+        let openGOP = SDRPacketInput(index: 2, budget: SDRPacketBudget())
+        packet.pointee.pts = 10
+        XCTAssertTrue(openGOP.append(packet))
+        packet.pointee.pts = 9
+        XCTAssertFalse(openGOP.append(packet))
+        XCTAssertNil(openGOP.consume { _ in XCTFail("Invalid input escaped") })
+    }
+
+    func testTwoFragmentsShare150MiBWithoutAPacketCountLimit() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        // Clones reference the same payload. Charge each as a distinct buffer.
+        XCTAssertEqual(av_new_packet(packet, 256 * 1024), 0)
+        let size = SDRPacketInput.charge(packet.pointee)
+        let budget = SDRPacketBudget()
+        let first = SDRPacketInput(index: 1, budget: budget)
+        let second = SDRPacketInput(index: 2, budget: budget)
+        let capacity = 150 * 1024 * 1024 / size
+        XCTAssertGreaterThan(capacity, 2 * 288)
+        for i in 0...capacity {
+            packet.pointee.pts = Int64(i)
+            XCTAssertTrue((i < 288 ? first : second).append(packet))
+        }
+        first.close(committed: true)
+        second.close(committed: true)
+        var timestamps = [Int64]()
+        let a = try XCTUnwrap(first.consume { timestamps.append($0.pointee.pts) })
+        XCTAssertNil(a.spill)
+        XCTAssertEqual(a.count, 288)
+        let b = try XCTUnwrap(second.consume { timestamps.append($0.pointee.pts) })
+        XCTAssertEqual(b.spill?.reason, "bytes")
+        XCTAssertEqual(b.spill?.offset, capacity - 288)
+        XCTAssertEqual(timestamps, (0..<capacity).map { Int64($0) })
+        XCTAssertEqual(budget.peakBytes, capacity * size)
+        XCTAssertTrue(budget.reserve(150 * 1024 * 1024))
+        budget.release(150 * 1024 * 1024)
+    }
+
+    func testPacketOrderAndBudgetWhenReaderAppendsDuringConsumption() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        XCTAssertEqual(av_new_packet(packet, 16), 0)
+        let limit = 3 * SDRPacketInput.charge(packet.pointee)
+        let budget = SDRPacketBudget(limit: limit)
+        for cancel in [false, true] {
+            let input = SDRPacketInput(index: 1, budget: budget)
+            for i in 0..<2 {
+                packet.pointee.pts = Int64(i)
+                XCTAssertTrue(input.append(packet))
+            }
+            var seen = [Int64]()
+            let result = input.consume { current in
+                seen.append(current.pointee.pts)
+                if seen.count == 1 {
+                    packet.pointee.pts = 2
+                    XCTAssertTrue(input.append(packet))
+                    input.close(committed: !cancel)
+                }
+            }
+            XCTAssertEqual(seen, cancel ? [0] : [0, 1, 2])
+            XCTAssertEqual(result?.count, cancel ? nil : 3)
+            XCTAssertNil(result?.spill)
+            XCTAssertTrue(budget.reserve(limit))
+            budget.release(limit)
+        }
+    }
+
+    func testPacketReadAheadSurvivesOverlapAndReleasesOnSeekAndStop() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let pipeline = VideoRenditionPipeline(directory: directory, prefix: "sdr", header: Data(),
+                                               source: { _ in nil }, factory: { _ in nil })
+        defer { pipeline.stop() }
+        XCTAssertNil(pipeline.beginPackets(1))
+        for n in [0, 8] {
+            try Data([1]).write(to: directory.appendingPathComponent("sdr-seg\(n).m4s"))
+        }
+        XCTAssertNotNil(pipeline.file(0, abandoned: { false }))
+        XCTAssertNil(pipeline.beginPackets(3))
+        let switched = try XCTUnwrap(pipeline.beginPackets(2))
+        XCTAssertNil(pipeline.beginPackets(2))
+        pipeline.suspendReadAhead(at: 1)
+        XCTAssertFalse(switched.isCancelled)
+        XCTAssertNil(pipeline.beginPackets(1))
+        XCTAssertNotNil(pipeline.file(0, abandoned: { false }))
+        XCTAssertNil(pipeline.beginPackets(2), "The queued input must still be reusable")
+        XCTAssertNotNil(pipeline.file(8, abandoned: { false }))
+        XCTAssertNil(switched.consume { _ in XCTFail() })
+        let stopped = try XCTUnwrap(pipeline.beginPackets(10))
+        pipeline.stop()
+        XCTAssertNil(stopped.consume { _ in XCTFail() })
+        XCTAssertNil(pipeline.beginPackets(9))
+    }
+
+    func testPacketConsumerCanStartBeforeCommitAndAbortWhileWaiting() throws {
+        var owned = av_packet_alloc()
+        defer { av_packet_free(&owned) }
+        let packet = try XCTUnwrap(owned)
+        XCTAssertEqual(av_new_packet(packet, 16), 0)
+        packet.pointee.pts = 0
+        let input = SDRPacketInput(index: 1, budget: SDRPacketBudget())
+        let started = expectation(description: "Overlaps source reading")
+        let cancelled = expectation(description: "Seek releases worker")
+        DispatchQueue.global().async {
+            XCTAssertNil(input.consume { _ in started.fulfill() })
+            cancelled.fulfill()
+        }
+        XCTAssertTrue(input.append(packet))
+        wait(for: [started], timeout: 2)
+        input.close(committed: false)
+        wait(for: [cancelled], timeout: 2)
+    }
+
+    func testVODPreflightWaitsForPublication() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 12))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        let file = session.dir.appendingPathComponent(video.segmentName(0))
+        let reported = expectation(description: "Opening fragment is readable at preflight")
+        session.onThroughput = { sample in
+            XCTAssertEqual(sample["segment"] as? Int, 0)
+            XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+            reported.fulfill()
+        }
+        session.segmentWriter.suspend()
+        session.segmentWriter.async {
+            session.writeFinishedSegment(Data([1]), for: video, index: 0, bytes: 1, duration: 6)
+        }
+        session.reportThroughput(segment: 0, cushion: 0)
+        session.segmentWriter.resume()
+        wait(for: [reported], timeout: 3)
+    }
+
+    func testSdrUsesTheOriginalStandInWhenVideoEndsEarly() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 12))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        session.writeFinishedSegment(Data([1]), for: video, index: 0, bytes: 1, duration: 6)
+        video.empty.insert(1)
+        let cached = session.dir.appendingPathComponent("sdr-seg0.m4s")
+        try Data([2]).write(to: cached)
+        session.sdrPipeline = VideoRenditionPipeline(directory: session.dir, prefix: "sdr", header: Data(),
+                                                     source: { _ in nil }, factory: { _ in nil })
+        XCTAssertEqual(session.sdrFile(1, request: SegmentRequest()), cached)
+        XCTAssertTrue(video.standIns.contains(0))
+    }
+
+    func testPendingOriginalAndSharedAudioUseTheSameKeepAliveAsSDR() throws {
         let session = try RemuxSession(config: makeConfig(durationSeconds: 24))
         defer { session.stop() }
         session.sourceReady = true
-        session.sdrVideoBandwidth = 12_000_000
-        guard case .segment(_, let lead, let padding, _) = session.segmentResponse(1, prefix: "a0") else {
-            return XCTFail("Expected a pending audio segment")
+        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+        for name in ["seg1.m4s", "a0-seg1.m4s", "sdr-seg1.m4s"] {
+            guard case .segment(_, let lead, let padding, _) = session.route(name) else {
+                return XCTFail("Expected a pending segment for \(name)")
+            }
+            XCTAssertEqual(lead, RemuxSession.stypBox)
+            XCTAssertEqual(padding, RemuxSession.freeBox)
         }
-        XCTAssertEqual(lead, RemuxSession.stypBox)
-        XCTAssertEqual(padding, RemuxSession.freeBox)
     }
 
     func testDelayedAudioSendsPaddingAndOneCopyOfThePayload() throws {
@@ -20,7 +259,7 @@ final class SdrVariantTests: XCTestCase {
         defer { session.stop() }
         let audio = RemuxSession.Rendition(prefix: "a0", inputStreams: [], transcoder: nil)
         session.renditions = [audio]
-        session.sdrVideoBandwidth = 12_000_000
+        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
         session.sourceReady = true
         let body = Data("audio payload".utf8)
         let server = LocalHTTPServer { path in
@@ -37,7 +276,9 @@ final class SdrVariantTests: XCTestCase {
             XCTAssertEqual(record.outcome, "sent")
             XCTAssertEqual(record.bytes, body.count)
             XCTAssertGreaterThanOrEqual(record.paddingBoxes, 1)
-            XCTAssertGreaterThanOrEqual(record.firstBodyMs, 6000)
+            XCTAssertGreaterThanOrEqual(record.firstBodyMs, 0)
+            XCTAssertLessThan(record.firstBodyMs, 2000)
+            XCTAssertGreaterThanOrEqual(record.doneMs, 6000)
             XCTAssertGreaterThanOrEqual(record.doneMs, record.firstBodyMs)
             recorded.fulfill()
         }
@@ -86,6 +327,32 @@ final class SdrVariantTests: XCTestCase {
         }
     }
 
+    private func checkPacketContinuation(header: Data, url: URL) throws {
+        let input = SDRPacketInput(index: 3, budget: SDRPacketBudget(limit: 32 * 1024))
+        var expected = [Int64]()
+        try VideoRenditionPipeline.readPackets(header: header, url: url, active: { true }) { packet, _, _ in
+            expected.append(packet.pointee.pts)
+            XCTAssertTrue(input.append(packet))
+        }
+        input.close(committed: true)
+        var actual = [Int64]()
+        let result = try XCTUnwrap(input.consume { actual.append($0.pointee.pts) })
+        XCTAssertFalse(actual.isEmpty)
+        XCTAssertLessThan(actual.count, expected.count)
+        XCTAssertEqual(result.spill?.offset, actual.count)
+        try VideoRenditionPipeline.readPackets(header: header, url: url, continuation: result, active: { true }) { packet, _, _ in
+            actual.append(packet.pointee.pts)
+        }
+        XCTAssertEqual(actual, expected)
+        let spill = try XCTUnwrap(result.spill)
+        let mismatch = SDRPacketInput.Completion(count: result.count, spill: .init(
+            reason: spill.reason, firstPTS: spill.firstPTS + 1, firstSize: spill.firstSize, offset: spill.offset))
+        XCTAssertThrowsError(try VideoRenditionPipeline.readPackets(header: header, url: url, continuation: mismatch,
+                                                                    active: { true }) { _, _, _ in XCTFail() })
+        XCTAssertThrowsError(try VideoRenditionPipeline.readPackets(header: header, url: url, continuation: result,
+                                                                    active: { false }) { _, _, _ in XCTFail() })
+    }
+
     func testLocalSdrSharesTheOriginalTimelineAndAudio() throws {
         for (transfer, range, av1) in [("smpte2084", "PQ", false), ("arib-std-b67", "HLG", false), ("smpte2084", "PQ", true)] {
             let ffmpeg = "/opt/homebrew/bin/ffmpeg"
@@ -108,12 +375,14 @@ final class SdrVariantTests: XCTestCase {
             XCTAssertEqual(process.terminationStatus, 0)
             let track = RemuxAudioTrack(index: 1, name: "Audio", language: "eng", serverAudioUrl: "", codecs: "mp4a.40.2")
             let session = try RemuxSession(config: makeConfig(durationSeconds: 36, inputUrl: movie.path, audioTracks: [track],
-                videoRange: range, codecs: av1 ? "av01.0.05M.10,mp4a.40.2" : "hvc1.2.4.L120.B0,mp4a.40.2", width: 320, height: 180, frameRate: 24))
+                videoRange: range, codecs: av1 ? "av01.0.05M.10,mp4a.40.2" : "hvc1.2.4.L120.B0,mp4a.40.2", width: 320, height: 180, frameRate: av1 ? 24 : 0,
+                readAheadSegments: range == "PQ" && !av1 ? 1 : 0))
             defer { session.stop() }
             session.start()
             let master = session.masterPlaylist()
             let versions = master.split(separator: "\n").filter { $0.hasPrefix("#EXT-X-STREAM-INF:") }
             XCTAssertEqual(versions.count, 2, master)
+            XCTAssertTrue(versions.allSatisfy { $0.contains("FRAME-RATE=24,") }, master)
             XCTAssertTrue(versions.first?.contains("VIDEO-RANGE=\(range)") == true, master)
             XCTAssertTrue(versions.last?.contains("VIDEO-RANGE=SDR,CODECS=\"avc1.640028,mp4a.40.2\"") == true, master)
             XCTAssertTrue(versions.allSatisfy { $0.contains("AUDIO=\"audio\"") })
@@ -133,6 +402,7 @@ final class SdrVariantTests: XCTestCase {
             let header = try load("sdr-init.mp4")
             XCTAssertNotNil(header.range(of: Data("avcC".utf8)))
             var fragments: [Int: Data] = [:]
+            var audioBytes = 0
             let pipeline = try XCTUnwrap(session.sdrPipeline)
             let count = times(session.mediaPlaylist()).count
             XCTAssertGreaterThan(count, 3)
@@ -157,20 +427,51 @@ final class SdrVariantTests: XCTestCase {
                 XCTAssertTrue(session.waitUntil(deadline: 5) {
                     FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg1.m4s").path)
                 })
-                XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg3.m4s").path))
+                // The cut already consumed the first packet of 2. It must use
+                // the file. Only 3 can start on a complete GOP after demand for 1.
+                XCTAssertNotNil(pipeline.file(1, abandoned: { false }))
+                XCTAssertNotNil(session.segmentURL(1))
+                XCTAssertTrue(session.waitUntil(deadline: 5) {
+                    FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("seg2.m4s").path)
+                })
+                XCTAssertNotNil(pipeline.file(2, abandoned: { false }))
+                XCTAssertNotNil(session.segmentURL(2))
+                XCTAssertTrue(session.waitUntil(deadline: 5) {
+                    FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg3.m4s").path)
+                })
+                XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg4.m4s").path))
             }
             for index in order {
                 let fragment = try load("sdr-seg\(index).m4s")
                 XCTAssertNotNil(fragment.range(of: Data("moof".utf8)))
                 XCTAssertEqual(try load("sdr-seg\(index).m4s"), fragment)
-                let original = try Data(contentsOf: XCTUnwrap(session.segmentURL(index)))
+                let originalURL = try XCTUnwrap(session.segmentURL(index))
+                let original = try Data(contentsOf: originalURL)
+                if range == "PQ" && !av1 && index == 3 {
+                    try checkPacketContinuation(header: originalHeader, url: originalURL)
+                }
                 let before = try XCTUnwrap(CopySegmentIndependenceTests.read(initSegment: originalHeader, fragment: original, index: index))
                 let after = try XCTUnwrap(CopySegmentIndependenceTests.read(initSegment: header, fragment: fragment, index: index))
                 XCTAssertTrue(after.firstPacketIsKey)
                 XCTAssertEqual(after.decoded, after.packets)
+                if range == "PQ" && !av1 { XCTAssertEqual(after.packets, before.packets) }
                 XCTAssertEqual(try XCTUnwrap(after.firstVideoSeconds), try XCTUnwrap(before.firstVideoSeconds), accuracy: 0.001)
                 fragments[index] = fragment
+                audioBytes += try Data(contentsOf: session.dir.appendingPathComponent("a0-seg\(index).m4s")).count
             }
+            session.stateLock.lock()
+            let recorded = session.renditionBitrates["sdr"]?.segments
+            session.stateLock.unlock()
+            for (index, data) in fragments { XCTAssertEqual(recorded?[index]?.bytes, data.count) }
+            let seconds = (0..<count).reduce(0.0) { $0 + session.segmentDurationSeconds($1) }
+            let videoBytes = fragments.values.reduce(0) { $0 + $1.count }
+            let expected = ceil(Double(videoBytes) * 8 / seconds) + ceil(Double(audioBytes) * 8 / seconds)
+            let sdrLine = try XCTUnwrap(session.masterPlaylist().split(separator: "\n").first {
+                $0.hasPrefix("#EXT-X-STREAM-INF:") && $0.contains("VIDEO-RANGE=SDR")
+            })
+            let field = try XCTUnwrap(sdrLine.split(separator: ",").first { $0.hasPrefix("AVERAGE-BANDWIDTH=") })
+            let advertised = try XCTUnwrap(Double(field.dropFirst("AVERAGE-BANDWIDTH=".count)))
+            XCTAssertEqual(advertised, expected, accuracy: 1, String(sdrLine))
             XCTAssertTrue(session.servedOpeningVideo)
             let subtitle = RemuxSubtitle(index: 9, name: "English", language: "eng", vttUrl: "https://example.invalid/en.vtt",
                                          localVtt: "", isDefault: false, isForced: false, isImage: false, isEngineText: false)
