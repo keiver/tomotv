@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-19 · Main Bedroom suite 99/105 · T118 terminal screen verified on Main Bedroom**
+**2026-12-22 · T106 HDR passthrough remains open on Main Bedroom**
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -8,18 +8,18 @@ The goal is to play HDR movies on SDR displays without losing native HDR playbac
 
 Branch `hdr-sdr-fallback` contains baseline `5577f224` on top of fxousselin's [PR #127](https://github.com/keiver/tomotv/pull/127) at `418cb53b`. The baseline retains his conversion work and credit for [issue #126](https://github.com/keiver/tomotv/issues/126). Unrelated `CLAUDE.md` edits are outside this work.
 
-**Next step** — Reconnect to the usual Jellyfin server after the suite. Run these files manually on Main Bedroom in SDR with server transcoding set to Never. Record each result before moving on.
+**Current focus** — Preserve original HDR on a compatible HDR output, including during buffering. Keep both variants in one master and preserve on-device SDR for #126. Server transcoding stays off. The [range selection proposal](#range-selection-proposal) would restrict which variants can compete before AVPlayer adapts. It needs approval before implementation. The opening switch and later delivery failures remain separate observations. Leave the player patch unchanged. Segment sizing and further slow-network validation are closed.
 
-## Remaining tests in order
+## Manual checks and regression status
 
 1. **T10 · HDR10 PQ** — Start from zero. Confirm picture, natural color and at least 25 seconds of progress. Seek forward and back, checking previews and audio sync.
 2. **T127 · HEVC HLG** — Confirm local SDR selection, distinct gray steps and color bars. Seek forward and back. Check the moving frame counter and tone.
 3. **T97 · Dolby Vision 8.1** — Play to the end. Check color. This clip is silent.
 4. **T98 · Dolby Vision 7** — Play to the end. Check color and DTS audio.
 5. **T09 · SDR** — Switch audio and subtitles, then seek. Verify selections and sync hold.
-6. **T106 · 4K HDR10** — Play all ten minutes. Record startup, stalls and whether playback resumes. Check sync at the end.
-7. **T106 on an HDR display** — Confirm HDR passthrough. Interrupt the link for ten seconds and record resume time and variant.
-8. **Regression check** — The user reported `npm run test:local` passed. All six IDs ran on Main Bedroom. Recheck outstanding failures after investigation.
+6. **T106 · 4K HDR10** — Completed without stalls on the shared queue build. Check visual quality and sync at the end.
+7. **HDR passthrough** — Both grid targets showed an opening PQ-to-SDR attempt on T106. The last long T106 run failed on the revised master. No completed result for the remaining files on that build. T10, T127 and T97 passed the delivery check on the previous build.
+8. **Regression check** — All 105 cases ran on Main Bedroom. 103 passed after reruns. T118 and T126 are expected AV1 exceptions for this setup and are outside the SDR acceptance criteria.
 
 The user's latest instructions and decisions in the conversation govern scope. This file records progress across sessions. Check the branch, working tree and actual test evidence on resume. Ask before deviating from the agreement or editing tested work. The user handles prebuild and Xcode builds unless explicitly requested. A planned step does not itself grant permission.
 
@@ -37,6 +37,9 @@ The user's latest instructions and decisions in the conversation govern scope. T
 - [x] **Checkpoint the baseline.** Review the changes to the app and engine together. The playlist, routes and shared audio logic are in `RemuxSession+Playlists.swift`, `RemuxSession+Routes.swift` and `RemuxSession+Segments.swift`. The worker is in `VideoRenditionPipeline.swift`. These files live under `packages/tomo-engine/ios/LocalRemuxer/`.
 - [x] **Integrate the measured hybrid path in a separate commit.** Keep VideoToolbox decoding and H.264 encoding. Use Metal-backed Core Image for compatible HDR tone mapping and resizing inside `VideoTranscoder`. Feed pooled pixel buffers to the encoder. Reuse the existing scheduler, segment pipeline and HLS delivery. Retain the existing VideoToolbox transfer as fallback. Test unavailable hardware, failed setup and safe recovery without missing or duplicating frames.
 - [x] **Detect native item failures.** Committed in `e0a92424`. Confirmed failures use the existing playback policy.
+- [x] **Validate the shared queue on Main Bedroom.** T106 played uninterrupted for ten minutes in SDR. The user accepted this Wi-Fi run. Manual audio sync remains a separate check.
+- [x] **Measure variant selection directly on Main Bedroom.** The saved TV traces distinguish switch attempts, completion outcomes and segment delivery.
+- [ ] **Isolate HDR passthrough from SDR adaptation.** Review the proposed session policy, verify the generated playlists and confirm range selection on Main Bedroom. No steering code has been added.
 - [ ] **Validate in Tomo before merging.** Record results for each step above and review any remaining gaps against #126.
 
 The standalone prototype assumed 4K PQ input and half-size output. Production must respect actual transfer characteristics, fitted dimensions and color tags, including HLG. Verify buffer lifetime through encode completion and avoid stale output after seeks. Direct buffers alone did not achieve real time.
@@ -64,12 +67,12 @@ Temporary local artifacts were under `/private/tmp/tomo126ab/` including `Bench.
 | Baseline automated checks | 56 focused Swift tests passed across HdrFlattenTests, SdrVariantTests and MasterPlaylistTests. 517 focused Jest tests passed. TypeScript and `git diff --check` passed. Full baseline Swift run finished with 987 passes, 46 skips and zero failures across engine and live sources.                                                                                                         |
 | Integrated engine         | 99 distinct Swift tests passed. The 98-test run covered HDR eligibility, scrub previews, master playlists, local SDR and transcoder timelines. The subsequent five-test timeline run added wide-frame scaling (2048×864 to 1920×810). The no-Metal and frame-nine failure cases retained all 24 timestamps.                                                                                  |
 | Main Bedroom, SDR         | T10 ran in the Debug app on a single stream. The probe recorded display-ready at 5.705 s, playing at 6.023 s and progress to 30.75 s with no cancelled requests. T106 reached display-ready at 117.52 s and began buffering at 150 s of playback. The first 27 SDR segments published in under five seconds each, while median source read time was 6.97 s per roughly six seconds of media. |
-| SDR display               | T10, T97, T98 and T106 ran on Main Bedroom. T97, T98 and T106 are local fixtures included in the physical-device manifest. Verify actual SDR selection, highlights, shadows, skin tones, audio sync and scrub previews. T127 HLG is ready for its first TV run.                                                                                                                              |
-| Sustained playback        | T106 completed with four stalls totaling 287.2 s. The item stayed ready during all four waits. All 18 separate TV delivery trials fell below 90.9 Mbps.                                                                                                                                                                                                                                      |
-| Failure handling          | Committed in `e0a92424`. Both callback orders passed automated tests. TV validation pending.                                                                                                                                                                                                                                                                                                 |
-| HDR display               | Confirm T106 starts and stays in HDR without unnecessary SDR conversion. Interrupt the network for ten seconds, then record variant selection and recovery time. A return to HDR has not been demonstrated.                                                                                                                                                                                  |
+| SDR display               | T10, T97, T98 and T106 ran on Main Bedroom. T97, T98 and T106 are local fixtures included in the physical-device manifest. Verify actual SDR selection, highlights, shadows, skin tones, audio sync and scrub previews. T127 HLG passed on the TV. Manual color checks remain.                                                                                                               |
+| Sustained playback        | T106 completed on e3aee9d2 with one 9.11 s stall. The earlier completed run had four stalls totaling 287.2 s under different measured delivery rates. Both runs predate packet conversion. The 16 MiB build had a 51.59 s stall and 4 packet successes. The 150 MiB build played all ten minutes without stalls at higher input throughput.                                                  |
+| Failure handling          | Both callback orders passed automated tests. T118 on Main Bedroom confirmed native failure detection and the terminal error screen after one retry.                                                                                                                                                                                                                                          |
+| HDR display               | On Main Bedroom set to HDR, T10, T127 and T97 used only the primary HDR video. T106 returned to HDR requests after SDR delivery and later requested SDR again. T98 requested both.                                                                                                                                                                                                           |
 | Regression coverage       | Verify SDR-only and HDR-only paths, switching both ways, seeking, reconnects, subtitle changes, cancellation, shared audio and conversion fallback. Confirm SDR source playback and HDR passthrough remain intact.                                                                                                                                                                           |
-| AV1                       | T118 played via server fallback with “Only for unsupported files” on this TV, which lacks hardware AV1 decode. With Never, the terminal message was verified after one retry. Local AV1 playback still failed.                                                                                                                                                                               |
+| AV1                       | T118 played via server fallback with “Only for unsupported files” on this TV, which lacks hardware AV1 decode. With Never, the terminal message was verified after one retry. T118 and T126 are expected exceptions on this setup.                                                                                                                                                           |
 
 ## Implementation and decision history
 
@@ -176,6 +179,209 @@ The regression test reproduced the generic error before the change. All 270 focu
 Main Bedroom, Tomo 3.0.0 (67), T118 with Never. After a launch with no matching events, the temporary runner reopened the item. Both local encode attempts failed at zero seconds. The probe reported a retry on the first failure and a terminal error on the second. The screenshot confirms “This device couldn't play this file locally.” and “Server transcoding is disabled in Settings.” The manifest still requires eight seconds of progress, so playback failed while the message check passed. The settings restoration request received no acknowledgment. Evidence is in `/private/tmp/tomo-t118.kPXKSN/terminal.png` and `result.json`.
 
 After the TV check, the settings line changed to “Enable server transcoding in Settings to play this file.” All five languages now give the viewer an action. All 197 focused tests passed. The TV screenshot shows the earlier wording.
+
+### 2026-12-19 — Full T106 run on Main Bedroom, e3aee9d2
+
+Installed build, SDR, server transcoding confirmed Never, temporary Jellyfin, ordinary Wi-Fi. A temporary runner combined the suite setup with the ABR drill’s native console capture and waited for the end event. One stream reached 599.954 s at 639.82 s elapsed. Playback began after 30.50 s. All 100 audio and 100 SDR segments were sent. No player failure, fallback or restart was recorded. Median source read was 4.38 s. Median SDR conversion through publication was 5.63 s, maximum 6.953 s. Publication exceeded 6.02 s on 26 segments. Source reads and conversion overlap.
+
+At 96.080 s AVPlayer stalled with 0.090 s buffered. Source segment 16 took 13.34 s to read. Its audio had been sent 1.56 s before the stall. SDR segment 16 finished sending 4.58 s into the stall. At 5.06 s the player reported 6.107 s of continuous buffer, keepUp false and AVPlayerWaitingToMinimizeStallsReason. Segment 17 finished sending at 9.065 s. Playback resumed at 9.114 s with 12.107 s buffered. This was the only mid-playback stall.
+
+Rechecking the earlier instrumented run at 4:24 showed the same waiting reason. Segment 44 finished sending 2.03 s into a 70.69 s wait. At 6.3 s AVPlayer reported 6.107 s buffered and at resume 48.228 s. The original 88.55 s stall had no native snapshots. These traces show waiting after delivery without establishing how much could be removed without causing further stalls. VOD uses automatic stall prevention in `components/player-host.tsx`. The remux buffering callback in `hooks/useVideoPlayback.ts` leaves resumption to AVPlayer.
+
+Local evidence is in `/private/tmp/tomo106.d2x9xP/` and `/private/tmp/tomo126-recovery.bekb09/`. The temporary server was removed. The TV needs its usual Jellyfin login restored.
+
+### 2026-12-19 — Overlap SDR conversion with HEVC input
+
+Working tree on `e3aee9d2`. AVPlayer keeps control of startup, resumption and variant choice. T106 segment 16 was requested 7.29 s before the primary cut. Conversion began 1.57 s after that cut and took another 4.60 s through publication. The change targets this interval. Preflight still waits for the opening segment.
+
+For copied, length-prefixed HEVC on a keyframe grid, the existing SDR worker can now consume packet references after Dolby Vision rewriting and timestamp repair. Only subsequent segments inside the two-segment SDR demand window qualify. Each queue holds at most 256 packets and 16 MiB of charged buffers. These are initial limits, not measured A10X memory costs. The source never waits for queue capacity. The primary writer must commit before SDR output can publish. The worker drains delayed frames and verifies the frame count. A partial segment, cancellation or overflow leaves the file path available. Audio, HDR copies, HTTP serving and player policy are unchanged.
+
+The design follows [FFmpeg’s packet reference sharing](https://github.com/FFmpeg/FFmpeg/blob/n8.1.3/fftools/ffmpeg_sched.c#L1945-L1965) and [GStreamer’s independent branch queues](https://gstreamer.freedesktop.org/documentation/coreelements/tee.html). A TV run is required to measure any improvement. Compare the same segment numbers in the packet, source, publication and HTTP logs. A packet run's wall time includes waiting for the source.
+
+Host correctness checks passed on the working tree. All 129 selected Swift engine tests passed. The PQ fixture used 144 packets for segment 3, discarded the speculative input for segment 4 and completed that segment from disk. All 864 frames decoded and each segment’s first video timestamp matched the original within 1 ms. Separate tests covered packet ownership, capacity limits, leading pictures, cancellation, HDR switching, seek and teardown. These results establish correctness for the tested fixtures. T106 on the A10X remains pending.
+
+### 2026-12-19 — First full T106 packet run on Main Bedroom
+
+Working tree on `e3aee9d2`, user-installed build, A10X, SDR, temporary Jellyfin and Never acknowledged. One session reached 599.955 s at 714.68 s elapsed. All 100 SDR and 100 audio segments were sent. No player restart. Startup took 62.86 s versus 30.50 s on the baseline. One stall at 234.153 s lasted 51.59 s versus one 9.11 s stall on the baseline. Segment 39 audio arrived 2.81 s into the wait and SDR arrived at 4.60 s. Playback resumed with 36.33 s buffered.
+
+Summed source read times rose from 508.28 to 605.51 s. The longest read rose from 13.42 to 45.31 s, with 30.05 s for the following segment. Peak sampled footprint was 783 MB versus 792 MB. This comparison cannot establish an overall speedup or regression caused by the change.
+
+Packet input succeeded for segments 38, 39, 40 and 42. Another 34 attempts fell back and 62 used only files. All 34 stopped collecting before the worker started consuming that input, by a median 5.57 s. In 33 cases the preceding SDR segment was still unpublished. The combined rejection log does not identify which guard fired. In the first five full segments, 16 MiB held at most 33–34 compressed packets, about 1.4 s of media with no consumer.
+
+For segments requested before the primary cut with previous SDR already published by the cut, median time from cut to successful HTTP send was 1.79 s for four packet conversions and 6.14 s for nine file conversions. Across all 13 the median was 6.11 s versus 6.21 s for 11 qualifying baseline segments. The samples differ. Local evidence is in `/private/tmp/tomo106-packets.4yHJ9S/`.
+
+### 2026-12-19 — Packet build HDR regression checks
+
+Main Bedroom, same installed build. A temporary runner used the suite's item checks with Never acknowledged throughout. All four passed in local remux mode. Startup and observed position were T10 4.9 s / 27 s, T127 5.0 s / 26 s, T97 1.8 s / 6 s and T98 20.4 s / 6 s. No mid-playback buffering event in those windows. T98's startup remains unexplained. The device suite skips loopback validation. These checks do not establish picture quality, audio sync, seeking or full-file playback. Both temporary servers were removed. Restore the usual Jellyfin login on the TV.
+
+### 2026-12-19 — Shared SDR queue and continuation from disk
+
+Working tree on `hdr-sdr-fallback`. The previous implementation cancelled the whole input on capacity exhaustion. T106’s 100 video fragments contained up to 144 packets and 64.45 MiB of compressed payload each. The 16 MiB limit held only 33–34 packets without a consumer. The previous TV log cannot distinguish individual rejection causes.
+
+The first shared-budget revision gave the two inputs a 150 MiB allowance per SDR pipeline. The worker releases charges as it consumes packets. That revision retained a 256-packet queue limit, superseded below. On either limit or a packet clone failure, the reader keeps the queued prefix and leaves the rest in the primary file. After writer confirmation the worker skips the already processed packets in decode order, checks the next timestamp and size, and feeds the remainder through the same converter. It checks packet and frame counts before publication. A mismatch leaves the existing complete-file fallback available. Logs record the spill reason, prefix length, total packets and peak charged bytes. The budget excludes decoder, encoder and other process memory.
+
+All 52 selected host engine tests passed, including the optional T106 copy test rerun separately at 0, 450 and 120 seconds. The PQ integration run fed 259 packets through the queue and the last 29 from disk into the same converter. All 288 output packets decoded. A separate forced byte overflow reproduced the original packet timestamps in decode order and rejected a mismatched join. These checks establish correctness on the tested fixtures. TV performance and peak memory remain unmeasured for this revision.
+
+### 2026-12-19 — Remove the packet count limit
+
+Working tree on `e3aee9d2`. The 256-packet cutoff caused the previous 288-packet fixture to read from disk with space left in the shared budget. Capacity now depends only on the 150 MiB shared allowance. It charges the retained payload, queue entry, packet and buffer reference structures, opaque buffer references and padded side data. It measures charged bytes and excludes allocator overhead, unused collection capacity and codec memory. The existing two-segment lookahead still controls which segments qualify.
+
+The queue now reverses incoming batches once and pops from the end to avoid shifting all remaining entries on each read. When demand moves beyond the current file run, the worker checks for queued packets at the new position before opening the file. Byte exhaustion and failed packet allocation still preserve the prefix for continuation. No playback policy changed.
+
+All 38 selected Swift tests passed on the host. PQ segment 4 completed with all 288 packets from memory, no disk continuation and 404,315 peak charged bytes. Separate tests covered two fragments sharing the default budget, metadata, FIFO order during interleaved appends and reads, cancellation, and forced byte overflow with a verified disk handoff. A fresh tvOS build and a full T106 run are pending.
+
+### 2026-12-19 — Main Bedroom T106 with the shared 150 MiB budget
+
+Working tree on `e3aee9d2`, physical A10X, SDR, Never acknowledged, local remux from zero. Two setup attempts ended before playback (missing app session, then no preference acknowledgment). The completed run reached display-ready at 16.772 s, playing at 16.914 s and ended at 617.076 s with no mid-playback buffering or native stall notifications. All 100 SDR and 100 audio segments were delivered. SDR sends for 30 and 48 failed once each and succeeded on repeat requests. One AVErrorLog entry (-15628) had no URI. The temporary server was removed. The app needs reconnection to the usual server.
+
+Peak charged queue size was 126,574,948 bytes (120.7 MiB). Sampled process footprint reached 848 MB versus 783 MB previously. All three packet inputs (2, 3 and 5) completed with 144 packets each. No overflow or cancellation occurred. All three started conversion after their source segment was cut. The remaining 97 conversions started from files. For 94 of those, the previous segment cut preceded the first SDR request two indices behind, placing the new segment beyond the two-segment lookahead when it began. The other three were 0, 1 and 4.
+
+Source reads totaled 435.93 s with a 9.39 s maximum, versus 605.51 s and 45.31 s previously. This run verifies packet retention under backlog. It cannot establish how much the queue improved startup or stalling. Logs in `/private/tmp/tomo106-queue.XX13mW`.
+
+### 2026-12-19 — Full TV suite with the shared queue
+
+Working tree on `e3aee9d2`, Main Bedroom A10X, installed Debug build. The temporary copy of the suite allowed 25 seconds for sign-in and 60 seconds for preference confirmation. No manifest exclusions or assertion changes. Preflight passed 10/10. The suite used When needed with per-item overrides and restored Never. All 105 distinct cases ran. 101 passed on the first run, including all five generated live channels and T35. T10 and T127 reached playing at 5.514 and 5.466 s. T98 passed but took 31.139 s. T106 under Never reached playing at 18.045 s and progressed to 98 s in the 120 s check without mid-playback buffering.
+
+T01 and T97 had no probe events twice. A separate run with a three-second pause before launch reported missing Jellyfin configuration for both. Both passed on a fresh temporary server with the pause and sign-in activity logging, reaching 10 s and 6 s. This yields 103 passes across runs. The cause of the original missing events remains unknown.
+
+T118 under Never attempted local 4K AV1 to HEVC conversion. It reached playing at 65.5 s and progressed 4.3 s of the required 8 s. The rerun recorded native item failure -16172 at zero with retry pending. T126 used the expected server transcode for 8K AV1 and failed twice with CoreMedia -12889 at zero. The user confirmed both results are expected on this setup. Both files require server transcoding for this TV. Neither is an SDR blocker. The physical device suite skips loopback validation, including playlist hashes and live-window inspection. The temporary server was removed and the regular Jellyfin login needs reconnecting. Results in `/private/tmp/tomo-full-queue.V7SOx5/` include full, rerun, isolated and verify JSON files.
+
+### 2026-12-19 — Main Bedroom HDR passthrough
+
+Working tree on `e3aee9d2`, same installed build. User set the Apple TV to HDR. Temporary Jellyfin, Never acknowledged, no server tier offered. No network interruption was introduced. Further slow-network testing is closed by user decision. The native HTTP log shows deliveries, not the display transfer function of each rendered frame. Times below measure probe start to PLAYING.
+
+| Fixture              | Startup | Observed result                                                                                                                                                                                                       |
+| -------------------- | ------: | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| T106 HDR10           | 16.48 s | Primary segments 0–5 and 9–19 sent. SDR segments 0, 4–10 and 19–20 sent. Only SDR succeeded for 6–8. Five native stalls by 120.01 s of playback.                                                                      |
+| T10 HDR10            |  2.40 s | Primary only, 30.25 s progress, no stalls.                                                                                                                                                                            |
+| T127 HLG             |  2.06 s | Primary only, 30.50 s progress, no stalls.                                                                                                                                                                            |
+| T97 Dolby Vision 8.1 |  1.38 s | Primary only, ended, no stalls.                                                                                                                                                                                       |
+| T98 Dolby Vision 7   | 27.21 s | HEVC copy with RPU conversion to 8.1. Requested both variants. SDR segment 0 published in 8.393 s without a recorded HTTP completion. Primary segment 0 sent on a repeat request. Ended without a mid-playback stall. |
+
+T106 native waits began at 11.817, 29.865, 60.727, 72.039 and 120.010 s. The first four lasted 21.723, 135.074, 0.397 and 13.653 s. The last was still waiting at the final sample 15.612 s later. During the second wait the app cleared its buffering flag after 14.59 s. AVPlayer resumed with 36.09 s buffered. Primary segment 9 was sent again near resumption. No exact rendered variant switch time is available. Local logs and probe records in `/private/tmp/tomo-hdr-tv.D2qBOs`.
+
+## 2026-12-19 · HDR delivery review
+
+The pending engine changes preserve both variants and AVPlayer selection. The SDR encoder now requests a peak rate limit. The master uses an estimate before conversion and can use measured SDR sizes on later requests. Local fallback scoring follows the original when the opening server variant fails. FFmpeg supplies missing frame rate metadata when available.
+
+Pending original video requests now use the same response lead as SDR and shared audio. First-body timing includes that lead. Overlapping original requests preserve queued and active SDR packets. SDR uses the same substitute segment as the original when video ends early. VOD preflight waits for publication of the primary file.
+
+The earlier partial regression run predates the completed changes. The player patch remains untouched.
+
+### 2026-12-19 · Main Bedroom HDR retest after delivery changes
+
+Installed Tomo 3.0.0 build 67, AppleTV6,2, server transcoding confirmed Never. The installed build number does not identify an exact commit. Pending original segments showed the new immediate lead and padding. The local harness recorded HTTP completions, native stalls and probe events in `/private/tmp/tomo-hdr-verify.udygbv`. The temporary Jellyfin server was removed. The regular login needs reconnecting.
+
+| File | Probe start to playing | Delivery and playback                                                                                |
+| ---- | ---------------------- | ---------------------------------------------------------------------------------------------------- |
+| T106 | 15.904 s               | Original 0–20 and SDR 0 sent. Probe reached 120.250 s. Native stall at 125.963 s before termination. |
+| T98  | 27.441 s               | Both versions of 0 sent. Ended without a native stall.                                               |
+| T10  | 1.801 s                | Original only through 30.25 s, no native stall.                                                      |
+| T127 | 1.818 s                | Original only through 30.25 s, no native stall.                                                      |
+| T97  | 1.545 s                | Original only, ended without a native stall.                                                         |
+
+T106's first launch produced no probe events. The second delivered original 0, then SDR 0, then original 0 again. The first original video and audio requests for 21 were cancelled with four padding boxes each. Neither completed delivery of 21 before the native stall. SDR requests for 21 and 20 followed. The harness moved to T98 before recovery was recorded. T98's first original request has no recorded completion. Its repeat completed after playback began. HTTP records cannot identify the rendered variant. These five checks do not validate the full regression suite.
+
+### 2026-12-19 · Local HDR and SDR master rates and preference · working tree
+
+Keep the original HDR and on-demand SDR in one local VOD master with server transcoding off. AVPlayer retains control. Give the original a higher HLS `SCORE` than the conversion. The score expresses preference among playable variants and cannot force HDR. The previous request trace alone cannot establish why AVPlayer requested SDR.
+
+Removed the fixed 12 Mbps setting for the local SDR variant. The encoder and initial master share a rate estimate. Our policy uses the 6 and 7.8 Mbps 1080p30 H.264 examples in [Apple’s HLS authoring specification](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html) as target and peak references. Scale by fitted pixel count and frame rate (30 fps if unknown, capped at 60 for budgeting), limit the target to the known source video rate when available, and keep the same peak-to-target ratio. These choices require picture quality validation.
+
+Before conversion there is no measured SDR bitrate. A partial conversion can raise the declared peak. When the full timeline is available, a newly generated master uses measured segment sizes and durations for each complete track, including the highest-rate shared audio option. The first master remains an estimate. This does not update a master already loaded by AVPlayer.
+
+On macOS, all 73 tests in `MasterPlaylistTests`, `SdrVariantTests` and `VideoTranscoderTimelineTests` passed. The additional check in `testLocalSdrSharesTheOriginalTimelineAndAudio` passed on rerun. It compared the regenerated SDR average with actual H.264 and shared AAC fragment bytes over the full timeline, within 1 bit/s. Apple TV selection, playback and picture quality remain unverified on this revision.
+
+### 2026-12-19 · Main Bedroom HDR run with revised rates and scores
+
+Working tree on `e3aee9d2`, installed build 67, Never acknowledged, local remux. Preflight passed 10/10. The first T106 launch failed at metadata. After sign-in, display-ready took 22.170 s and playing took 27.135 s. T106 passed segment 21 but reached only 432.490 s before the harness limit. Native logs recorded 12 stalls, with the last unresolved. The user stopped testing. T98 and T10 were incomplete. Evidence is in `/private/tmp/tomo-hdr-score.Y01Kzj/T106-2.log` and the matching probe JSONL.
+
+The first HDR segment 0 response reported HTTP 200 but ended with `outcome=sendError` at 22:09:11.254, the same millisecond the SDR playlist request began. SDR segment 0 completed at 22:09:15.797 and the second HDR attempt at 22:09:16.470. The first response did not establish successful delivery. The trace cannot distinguish an abandoned request during a switch from a transport error that triggered a switch.
+
+Counting unique segment indices with `outcome=sent` gives 44 original and 64 SDR, with 32 in common. These are local sends, not evidence of which frames were displayed. The access probe recorded indicated rates of 8,998,567 and 109,075,387 b/s. After the opening pair, seven completed lower-to-higher transitions took 120.1–121.0 seconds each. No cause is assigned to that interval.
+
+### 2026-12-19 · Selection policy review
+
+Our existing player patch already sets [startsOnFirstEligibleVariant](https://developer.apple.com/documentation/avfoundation/avplayeritem/startsonfirsteligiblevariant). The tvOS 27 SDK permits later switches. [Apple's SCORE explanation](https://developer.apple.com/videos/play/wwdc2020/10225/) and the [HLS draft](https://datatracker.ietf.org/doc/html/draft-pantos-hls-rfc8216bis) put scoring after filtering. In `RemuxSession+Segments.swift`, `sdrFile` resolves the original segment before using the local conversion. The smaller SDR response cannot reduce the original file bytes needed from Jellyfin.
+
+[Swiftfin](https://github.com/jellyfin/Swiftfin/blob/c662a352610561cabfa174e712d6363e9a13e348/Shared/Objects/MediaPlayerType/MediaPlayerType%2BAVPlayer.swift#L261-L287) declares acceptable ranges in a device profile. [Mux](https://www.mux.com/docs/guides/control-playback-resolution) restricts resolutions through the manifest URL. [Pillarbox](https://github.com/srgssr/pillarbox-apple/blob/df6e508834a6a906cc555ed3ee7a58a075efcc84/Demo/Sources/Model/QualitySetting.swift) uses a preferred bitrate ceiling in its demo. None establishes a way to lock AVPlayer to HDR with both variants eligible. No playback policy change was made.
+
+### 2026-12-19 · T106 and the shared source
+
+Working tree on `e3aee9d2`, same Main Bedroom HDR run, server transcoding set to Never. The design overlooked the difference between display compatibility and upstream bandwidth adaptation. For six seconds of T106 the engine reads about 68 MB from Jellyfin whether it copies HDR or produces about 3.2 MB of SDR video. Both variants use the same audio. Switching to SDR adds conversion work and cannot make missing input arrive sooner. [HLS bandwidths](https://www.rfc-editor.org/rfc/rfc8216.html#section-4.3.4.2) describe the output segments. Substituting the source rate for the SDR rate would misrepresent the output.
+
+The original producer made each of segments 0–75 once. All 76 took longer than their playback duration. Input reads accounted for 1,461 of 1,473 seconds producing 457 seconds of media. At the first stall the player had 0.089 s ahead. Source segment 1 completed 4.8 s later. This explains the shortage at that point. It does not establish why AVPlayer first requested SDR or why it waited after delivery.
+
+Two findings remain separate from the switch decision. The opening HDR peak estimate can count source audio within indexed container byte spans and then add output audio. The local HTTP trace records the intended size and drops the underlying send error. Neither establishes the trigger. The review found no evidence for changing the post-start buffer policy, opening audio pairing or original segment resolution before an SDR cache lookup.
+
+### 2026-12-19 · What can enforce a range choice
+
+[Shaka Player](https://shaka-project.github.io/shaka-player/docs/api/lib_media_preference_based_criteria.js.html) filters candidates by dynamic range before adaptation when a matching preference exists. [AWS MediaPackage](https://docs.aws.amazon.com/mediapackage/latest/userguide/manifest-filter-query-parameters.html) can restrict the delivered HLS playlist by dynamic range. Both approaches control which variants can compete. [Jelly-Shark](https://github.com/axeslasher/Jelly-Shark/blob/604dcfe7322356329677ffe170c5baa4ba6b9629/Packages/JellyfinKit/Sources/JellyfinKit/Models/TrickplayHLSPlaylist.swift#L119-L190) keeps a single H.264 SDR fallback alongside HDR on its server HLS path. That design does not establish a range lock. [Jellyfin #18881](https://github.com/jellyfin/jellyfin/issues/18881) includes a CoreMedia bandwidth decision on macOS with identical advertised rates for both variants. T106 had distinct advertised rates.
+
+The tvOS 27 SDK and Apple's public guidance provide no documented way to make SDR eligible only for display compatibility while both variants remain selectable by AVPlayer. [HDR eligibility](https://developer.apple.com/documentation/avfoundation/avplayer/eligibleforhdrplayback) reports capability. Playlist order affects startup and [SCORE](https://developer.apple.com/videos/play/wwdc2020/10225/) ranks surviving candidates. [Variant preferences](https://developer.apple.com/documentation/avfoundation/avvariantpreferences) expose no HDR lock. Correcting peak estimates is necessary for accuracy and cannot guarantee HDR retention. Keep both variants. Restricting the set delivered to AVPlayer would change the agreement and is not authorized.
+
+**Evidence needed before changing policy** — Separate attempted switches, completed switches and source starvation. The saved TV probe at `hooks/useVideoPlayback.ts:3507` captures only indicated bitrate. `SlipstreamDrillTests.swift:220–228` already reads observed bitrate and [switchBitrate](https://developer.apple.com/documentation/avfoundation/avplayeritemaccesslogevent/switchbitrate), which is negative when unknown. The existing debug observer in `native/ios/MultiAudioResourceLoader/RNVideoPlugin.swift` can access the player item without editing the video library patch. Apple's [variant switch events](https://developer.apple.com/documentation/avfoundation/avmetricplayeritemvariantswitchevent) identify the variants and whether the switch succeeded on tvOS 18 and later. Correlate those records with the actual HTTP send error and source readiness. No instrumentation, playback change or new device run was made during this review.
+
+### 2026-12-20 · Physical Apple TV grid comparison · working tree on e3aee9d2
+
+The earlier T106 trace had eight post-opening indicated-rate drops near errors on original segments 5, 17, 26, 35, 42, 52, 63 and 72. The first range change preceded the first stall. Those rate samples alone could not identify completed switches.
+
+Main Bedroom (AppleTV6,2), same Debug build, 12 seconds of playback per launch. T127 ran once per target. T106 ran twice per target in reverse order on the second pass. Both grids had an HLS target duration of 12 seconds. AVPlayer reported HDR eligibility. Every master listed HDR and SDR. No server transcodes or native stall notifications occurred in these short windows. Times below run from the app probe start to playing.
+
+| Fixture  | Target | Segments | Opening source read |  Playing | SDR video sends |
+| -------- | -----: | -------: | ------------------: | -------: | --------------: |
+| T127 HLG |    6 s |       10 |              0.03 s |  1.842 s |               0 |
+| T127 HLG |    2 s |       30 |              0.06 s |  1.499 s |               0 |
+| T106 PQ  |    6 s |      100 |             11.06 s | 20.311 s |               1 |
+| T106 PQ  |    2 s |      300 |              2.43 s | 20.370 s |               2 |
+| T106 PQ  |    2 s |      300 |              3.58 s | 25.669 s |               2 |
+| T106 PQ  |    6 s |      100 |              8.39 s | 17.881 s |               1 |
+
+On all four T106 launches AVPlayer reported an initial PQ-to-SDR attempt at position 0.002 s while evaluating the buffering rate. It reported a successful return from SDR to PQ each time. No successful completion event accompanied the opening move to SDR. At the initial attempt the player reported zero seconds buffered on both 6 s runs and 12.030 s and 15.936 s on the 2 s runs. The switch bitrate was unknown in every access record.
+
+**Decision** — Keep the six-second default. Shorter cuts reduced the opening read without preventing the opening switch attempt or improving time to playing in either comparison. These windows cannot establish sustained playback or the player's selection threshold. The measurements are in `/private/tmp/tomo-grid-tv.ASwKdn/grid.json` on this Mac, with paths to temporary per-launch logs.
+
+**Opening request order** — In both six-second T106 launches the local server logged the HDR segment 0 send as complete about 200 ms before the first PQ-to-SDR attempt. There was no request for HDR segment 1 yet. Audio segment 1 was pending. The trace does not establish that audio caused the switch.
+
+**Progressive delivery** — The engine gates part production on live low-latency input in `RemuxSession+Pipeline.swift`. With no server tiers, the app waits for the first completed original segment before opening VOD. Subsequent pending requests can receive padding while `LocalHTTPServer.sendStreamed` waits for a complete file. Reusing the live muxer's fragment flushing alone cannot advance that opening gate or provide an SDR variant. The evidence does not establish that progressive VOD would prevent the opening switch or later retries.
+
+**Verification** — All 11 playback script tests passed and the 105-item manifest matched its baselines. The focused Swift run passed 91 tests and skipped the optional real-file check. That check passed separately with T106 at four seek targets. The Mac checked decoding correctness only. All playback timings above came from Main Bedroom.
+
+## Range selection proposal
+
+**2026-12-20 · Design review on `hdr-sdr-fallback`, working tree on `e3aee9d2`.** Preserve both outputs in the master delivered to AVPlayer. On an output that supports the original HDR format, a drop in throughput must never start SDR conversion. On SDR, keep the existing on-device conversion. AVPlayer owns startup, buffering, resumption and adaptation within the selected range. Selecting the range in the engine would change who makes that decision. This is the proposed change to the earlier agreement.
+
+### What the engine does today
+
+The saved six-second T106 master advertises 4K HEVC PQ at 109.08 Mbps peak and 1080p H.264 SDR at 9.00 Mbps peak, with shared FLAC. Both need the same original input. The lower output rate saves no upstream bytes. [RFC 8216 §4.3.4.2](https://www.rfc-editor.org/rfc/rfc8216.html#section-4.3.4.2) describes the playable output. Keep the rate estimates and measurements independent of selection policy.
+
+In `packages/tomo-engine/ios/LocalRemuxer/`, `RemuxSession+Pipeline.swift` builds `sdrSettings` from source and encoder eligibility. In `RemuxSession+Playlists.swift`, both the ordinary local branch and the branch where no server rung opens append `originals + localSdrLine()`. Neither separates the two choices for adaptation. `RemuxSession+Routes.swift` serves both and rebuilds the master under a new name after subtitle changes. `RemuxSession+Segments.swift` resolves the original for each SDR media request. Blocking those requests after selection would create delivery failures.
+
+### Why separate the choices
+
+[hls.js](https://github.com/video-dev/hls.js/blob/9b01c35d059dbb2e3e95bb27065bdb7405cf4b6e/src/controller/abr-controller.ts#L929-L946) skips range and codec changes during normal adaptive selection. [Shaka](https://github.com/shaka-project/shaka-player/blob/7f3831bb8bb42ceccead938b205c6a193d6f7a52/lib/media/preference_based_criteria.js#L579-L597) filters candidates by range. They own that selection loop. The tvOS 27 SDK exposes no equivalent HDR filter for streaming through AVPlayer. [SCORE applies after playability checks](https://datatracker.ietf.org/doc/html/draft-pantos-hls-rfc8216bis-22#section-6.3.1). [Filtering the delivered master](https://docs.aws.amazon.com/mediapackage/latest/userguide/manifest-filter-query-parameters.html) would drop a required entry. [Parallel HDR and SDR ladders](https://developer.apple.com/forums/thread/838541) would require more encodes and still read the same source.
+
+### Proposed first implementation
+
+Use HLS Content Steering only for tvOS local VOD masters that actually include the original HDR and local SDR. [Apple describes initial pathway selection](https://developer.apple.com/videos/play/wwdc2021/10141/) and the [HLS second-edition draft §7.5](https://datatracker.ietf.org/doc/html/draft-pantos-hls-rfc8216bis-22#section-7.5) restricts switching to the active pathway. Steering support is optional. Apple documents delivery routing. Using it for display range is our proposal.
+
+1. Resolve the output capability when opening the master, including prewarmed sessions. Keep the range decision independent of throughput. [AVPlayer HDR eligibility](https://developer.apple.com/documentation/avfoundation/avplayer/eligibleforhdrplayback) reports general capability. It cannot identify the exact supported HDR formats or the currently displayed range. Before enabling the policy, define how to handle uncertain format support and [eligibility changes](https://developer.apple.com/documentation/avfoundation/avplayer/eligibleforhdrplaybackdidchangenotification). Preserve current behavior outside the approved scope.
+2. Use one session decision for both master branches, numbered subtitle masters and the steering response. Set distinct `PATHWAY-ID` values on the two video variants. Match the initial `EXT-X-CONTENT-STEERING` pathway to the **only** entry in `PATHWAY-PRIORITY`. An HDR-first list containing SDR still permits fallback when delivery falls behind. [Steering draft §7, steps 3 and 5](https://datatracker.ietf.org/doc/html/draft-pantos-content-steering-05#section-7) permits a penalty and recommends staying on the current pathway when no other listed pathway is available. This is a SHOULD, so device behavior matters.
+3. Reuse the session route and existing HTTP data response for a version 1 steering manifest with a positive TTL and MIME type `application/vnd.apple.steering-list`. Ignore throughput for range choice. Keep it available for the session lifetime. Follow [Apple's authoring requirements](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html) for stable identities. Give each pathway its own group references while reusing the same audio, subtitle and caption resources. Make scrub previews available on both paths. Keep all media routes valid.
+
+### Readiness review · 2026-12-22
+
+The first decision is whether to let the engine select the active range for a tvOS prototype. Start with confirmed HDR10 PQ output and an SDR control. Keep the existing behavior when format support is uncertain. A production decision also needs a policy for output changes during playback.
+
+The steering response must be available from the first master request. Under [steering draft §7, step 7A](https://datatracker.ietf.org/doc/html/draft-pantos-content-steering-05#section-7), an initial HTTP 410 can put both pathways back in consideration. Test this case in the engine. A single priority entry alone cannot guarantee HDR passthrough.
+
+`SdrVariantTests.swift` expects both audio groups to be named `audio`. The master inspection in `scripts/playback-regression.mjs` compares audio and subtitle group names literally. Preserve those checks for ordinary masters. For steered masters, resolve each group and compare track URIs, languages, selection flags and caption identifiers across pathways. The physical TV suite cannot read the loopback master directly.
+
+### Acceptance checks in order
+
+1. Extend `MasterPlaylistTests` and `SdrVariantTests` for both local branches, initial selection, steering reloads, query parameters, failure handling, subtitle reopens, seek/reconnect, group references and previews. Verify unchanged behavior for SDR-only, live, existing server ladders and excluded formats. Keep the existing six-second target, queue, encoder, player patch, timeout and retry policies.
+2. On Main Bedroom with HDR and server transcoding off, run T106 first through the end. Correlate the actual master and steering response with native switch attempts, completions, player progress and SDR worker activity. No SDR switch attempt, conversion or SDR video delivery during startup or playback. Count stalls separately. Playlist probes and SDR scrub previews do not establish an SDR video switch. The grid harness was removed. The current Debug observer lacks those switch events, so include local-only evidence collection in the proposed validation scope.
+3. Check T10, T127, T97 and T98 individually on compatible HDR output and on SDR, then T106 on SDR and T09 for audio, subtitles and seeking. Run the complete physical TV suite including live channels last. No additional slow-network campaign. If steering is ignored or a failure crosses ranges, stop and review the evidence before changing the dual-master requirement.
 
 ## Keeping this record current
 
