@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-22 · T106 HDR passthrough remains open on Main Bedroom**
+**2026-12-23 · SDR encoder selection uses the generated init segment. T106 HDR passthrough remains open on Main Bedroom.**
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -8,7 +8,7 @@ The goal is to play HDR movies on SDR displays without losing native HDR playbac
 
 Branch `hdr-sdr-fallback` contains baseline `5577f224` on top of fxousselin's [PR #127](https://github.com/keiver/tomotv/pull/127) at `418cb53b`. The baseline retains his conversion work and credit for [issue #126](https://github.com/keiver/tomotv/issues/126). Unrelated `CLAUDE.md` edits are outside this work.
 
-**Current focus** — Preserve original HDR on a compatible HDR output, including during buffering. Keep both variants in one master and preserve on-device SDR for #126. Server transcoding stays off. The [range selection proposal](#range-selection-proposal) would restrict which variants can compete before AVPlayer adapts. It needs approval before implementation. The opening switch and later delivery failures remain separate observations. Leave the player patch unchanged. Segment sizing and further slow-network validation are closed.
+**Current focus** — Preserve original HDR and offer on-device SDR for the same eligible titles. Keep both variants in one master. Correct timing and describe the actual media before evaluating AVPlayer selection. Server transcoding stays off. Leave the player patch unchanged. Segment sizing and further slow-network validation are closed.
 
 ## Manual checks and regression status
 
@@ -39,7 +39,8 @@ The user's latest instructions and decisions in the conversation govern scope. T
 - [x] **Detect native item failures.** Committed in `e0a92424`. Confirmed failures use the existing playback policy.
 - [x] **Validate the shared queue on Main Bedroom.** T106 played uninterrupted for ten minutes in SDR. The user accepted this Wi-Fi run. Manual audio sync remains a separate check.
 - [x] **Measure variant selection directly on Main Bedroom.** The saved TV traces distinguish switch attempts, completion outcomes and segment delivery.
-- [ ] **Isolate HDR passthrough from SDR adaptation.** Review the proposed session policy, verify the generated playlists and confirm range selection on Main Bedroom. No steering code has been added.
+- [x] **Select the SDR encoder on device.** Prefer the source codec, preserve dimensions and target the source video rate. Check the generated init with `DeviceDecode` before selecting the encoder.
+- [ ] **Verify HDR passthrough and local SDR together.** Resolve the playlist and timing findings below before evaluating range selection on Main Bedroom. Filtering and steering remain rejected.
 - [ ] **Validate in Tomo before merging.** Record results for each step above and review any remaining gaps against #126.
 
 The standalone prototype assumed 4K PQ input and half-size output. Production must respect actual transfer characteristics, fitted dimensions and color tags, including HLG. Verify buffer lifetime through encode completion and avoid stale output after seeks. Direct buffers alone did not achieve real time.
@@ -64,6 +65,7 @@ Temporary local artifacts were under `/private/tmp/tomo126ab/` including `Bench.
 
 | Check                     | Last confirmed result or remaining work                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| SDR encoder selection     | 2026-12-23 on Mac. 16 focused Swift tests passed, including H.264 fallback, SDR playback fragments and init consistency. The local SDR fixture check and engine plan Jest test passed. T106 HDR passthrough remains open on Apple TV.                                                                                                                                                        |
 | Baseline automated checks | 56 focused Swift tests passed across HdrFlattenTests, SdrVariantTests and MasterPlaylistTests. 517 focused Jest tests passed. TypeScript and `git diff --check` passed. Full baseline Swift run finished with 987 passes, 46 skips and zero failures across engine and live sources.                                                                                                         |
 | Integrated engine         | 99 distinct Swift tests passed. The 98-test run covered HDR eligibility, scrub previews, master playlists, local SDR and transcoder timelines. The subsequent five-test timeline run added wide-frame scaling (2048×864 to 1920×810). The no-Metal and frame-nine failure cases retained all 24 timestamps.                                                                                  |
 | Main Bedroom, SDR         | T10 ran in the Debug app on a single stream. The probe recorded display-ready at 5.705 s, playing at 6.023 s and progress to 30.75 s with no cancelled requests. T106 reached display-ready at 117.52 s and began buffering at 150 s of playback. The first 27 SDR segments published in under five seconds each, while median source read time was 6.97 s per roughly six seconds of media. |
@@ -347,7 +349,60 @@ On all four T106 launches AVPlayer reported an initial PQ-to-SDR attempt at posi
 
 **Verification** — All 11 playback script tests passed and the 105-item manifest matched its baselines. The focused Swift run passed 91 tests and skipped the optional real-file check. That check passed separately with T106 at four seek targets. The Mac checked decoding correctness only. All playback timings above came from Main Bedroom.
 
+### 2026-12-22 · Standards review of the master and the SDR variant · working tree on `0bfd8560`
+
+Keep HDR and SDR together in the master. Correct playlist declarations and media timing before evaluating variant selection. Earlier Apple TV results apply only to their recorded builds.
+
+Changed against [draft-pantos-hls-rfc8216bis-22](https://datatracker.ietf.org/doc/html/draft-pantos-hls-rfc8216bis-22) and [Apple's HLS authoring specification](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html):
+
+- The copied variant's `BANDWIDTH` read off the file index counted one more GOP at every segment start that falls on a keyframe, stopped at 1.5 target durations where the draft allows 0.5 s more, and counted split audio twice. T106's index peak reads 91,392,232 b/s, the whole-file peak, where it read 106,608,736.
+- The SDR variant is HEVC at the source's picture size and video rate, Main 10 where a 10-bit encoder opens, 8-bit Main otherwise, and absent when neither opens. The session opens the encoder once at startup and reads the line's `CODECS` from the init it muxes. Each converter run logs an init that differs. Until its segments are all encoded its line declares the original's `BANDWIDTH` (draft 4.4.6.2).
+- The `flattenHdr` session flag is gone: nothing set it.
+
+Open:
+
+- The SDR variant's `CODECS` does not match the source's on a high-rate file. VideoToolbox's HEVC encoder takes no tier or level (`VTCompressionProperties.h` lists only `AutoLevel` profiles). On a Mac at 3840x2160 it labeled the stream by target rate: Level 5.0 up to 25 Mb/s, 5.1 at 30 to 40, 5.2 at 46 to 60 and 6.1 (`hvc1.2.4.L183.B0`) at T106's 89 Mb/s. T106's source is `hvc1.2.4.H153.90`, and authoring 1.6b stops at Level 5.1.
+- FFmpeg 8.1.3 passes the encoder no frame rate, so 1080p60 at 12 Mb/s is labeled Level 4.0 where H.265 calls for 4.1.
+- Apple TV speed for a 2160p HEVC conversion, and whether the A10X opens a 10-bit HEVC encoder, are unmeasured.
+- Dolby Vision profile 5 and live HDR still get no SDR variant.
+- `mediastreamvalidator` 2.0.284 on T10 at `0bfd8560`, before these changes, reported two MUST errors: playlist and segment durations apart by up to 0.25 s on 9 of 11 segments of `media.m3u8` and of `a0.m3u8` (535024), and `LANGUAGE="und"` (522066). It also reported declared rates off the measured ones on the SDR and I-frame lines (235021, 235019), a peak over twice the average on the copy (235045), no subtitle or caption attribute (242528) and no `EXT-X-INDEPENDENT-SEGMENTS` in the master (135042). None is fixed yet.
+- On T10 with these changes the SDR line declares 4,414,798 b/s, the original's peak, and its segments measure 3,748,460 (235019, 15% under).
+
+## 2026-12-22 · Playlist corrections and encoder fallback
+
+The copy retains the selected keyframes’ file positions. The indexed peak excludes estimated non-video bytes before adding the audio group. The timing and language findings above remain open.
+
+HEVC Main 10, HEVC Main and H.264 are tried in order where supported. This supersedes the HEVC-only selection above. The build has no AV1 encoder. T118 and T126 expectations are unchanged. If every candidate fails the engine reports the failures and omits local SDR.
+
+On Mac a forced HEVC rejection produced H.264 matching the master. All 24 fixture frames decoded and the original HDR init stayed byte-identical. The engine rejected a replacement init with a different codec.
+
+## 2026-12-23 · SDR encoder selection
+
+VideoToolbox chooses the codec level. The engine checks the generated init for device support, source dimensions and limited-range BT.709. Reopening keeps the source pixel aspect ratio and checks the declared codec, dimensions and color before replacing the init. Movie conversion starts on demand.
+
+The engine reports encoder selection and rejection reasons for diagnostics. Apple TV playback checks still require display readiness and a single stream. The simulator can also inspect the SDR media through the loopback server.
+
+### Source bitrate
+
+The engine resolves the selected video rate once for the master and SDR encoder. It prefers FFmpeg's stream bitrate, then the stream’s BPS tag, then Jellyfin’s reported video rate. For estimates it uses the selected live program or file total, falling back to the app’s source total (including size divided by duration). It subtracts available rates for other embedded tracks. Unknown track rates and container overhead can inflate the estimate. A nonpositive remainder leaves video unknown.
+
+Both variants start with the same average including audio. Complete measurements supersede estimates per rendition. With no usable metadata the master can use measured media, including the first live part. If no rate or alternative is available within the master wait budget, the route returns HTTP 503. The SDR encoder receives zero when the source video rate is unknown. The fixed 20 Mbps master and scoring defaults are gone.
+
+Mac correctness checks passed 162 Swift tests. One live HE-AAC test skipped because no channel URL was configured. Four focused Swift tests passed again after the final estimate adjustment. All 290 targeted Jest tests, TypeScript, targeted lint and diff checks passed. The earlier four playback fixture checks passed. Apple TV playback remains unverified for these changes.
+
+### 2026-12-23 · Primary encoder and device checks
+
+The working tree uses the resolved video rate for primary re-encoding on startup and seek, removing the 12 Mbps default. Clips and previews retain explicit limits. Source admission uses the resolved program or container total once available. Before probing it uses configuration. With no total, the larger of the resolved video rate and configured output estimate serves as a lower estimate of input cost.
+
+Fixtures requiring local SDR now check the engine plan for a selected HEVC or H.264 encoder at source dimensions. A successful fallback passes. If none succeeded, the failure includes the rejection reasons. This checks availability only. It cannot establish which variant AVPlayer displayed.
+
+43 focused Swift tests and five playback fixture checks passed on Mac. Targeted lint and diff checks passed. Physical Apple TV validation remains pending.
+
+The codec and transfer check is now named `matchesSupportedHdrInput`. Its behavior is unchanged. All 43 focused Swift tests passed again after the rename.
+
 ## Range selection proposal
+
+**Rejected on 2026-12-22.** Retained for the decision history.
 
 **2026-12-20 · Design review on `hdr-sdr-fallback`, working tree on `e3aee9d2`.** Preserve both outputs in the master delivered to AVPlayer. On an output that supports the original HDR format, a drop in throughput must never start SDR conversion. On SDR, keep the existing on-device conversion. AVPlayer owns startup, buffering, resumption and adaptation within the selected range. Selecting the range in the engine would change who makes that decision. This is the proposed change to the earlier agreement.
 

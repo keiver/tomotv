@@ -44,7 +44,7 @@ extension RemuxSession {
         noteRequest(name)
         if name == "sdr.m3u8" || name.hasPrefix("sdr-") {
             stateLock.lock()
-            let available = sdrSettings != nil && !sourceUnusable && !failed && !cancelled
+            let available = sdrSelection != nil && !sourceUnusable && !failed && !cancelled
             stateLock.unlock()
             guard available else { return .notFound }
             if name == "sdr.m3u8" { return .mediaPlaylist(mediaPlaylist(prefix: "sdr")) }
@@ -58,9 +58,14 @@ extension RemuxSession {
             }
         }
 
+        func masterResponse() -> LocalHTTPResponse {
+            let master = masterPlaylist()
+            return master.isEmpty ? .temporarilyUnavailable : .data(Data(master.utf8), contentType: m3u8)
+        }
+
         switch name {
         case "master.m3u8":
-            return .data(Data(masterPlaylist().utf8), contentType: m3u8)
+            return masterResponse()
         case "media.m3u8":
             if config.isLive, servesParts { return lowLatencyPlaylistResponse(prefix: "", query: query) }
             return .mediaPlaylist(mediaPlaylist())
@@ -94,7 +99,7 @@ extension RemuxSession {
         }
         // "master{N}.m3u8": the master re-served after a subtitle swap, under a name AVPlayer has not read.
         if name.hasPrefix("master"), name.hasSuffix(".m3u8"), Int(name.dropFirst(6).dropLast(5)) != nil {
-            return .data(Data(masterPlaylist().utf8), contentType: m3u8)
+            return masterResponse()
         }
         if name.hasPrefix("sub"), name.hasSuffix(".m3u8"),
            let index = Int(name.dropFirst(3).dropLast(5)) {

@@ -105,6 +105,9 @@ extension RemuxSession {
         // The startup probe reads the way the pipeline does, on several connections: one connection read 65
         // to 153 Mb/s run to run on a link the pipeline's three read at 150 to 320 (measured on an Apple TV).
         // Beside a rung, one connection: a probe there takes its share of a thin link for its length.
+        stateLock.lock()
+        let sourceBandwidth = self.sourceBandwidth
+        stateLock.unlock()
         let settleBps = Double(sourceBandwidth) * Self.copyLeadsMargin * Self.linkProbeSettleFactor
         let settled: ((RateMeter.Reading) -> Bool)? = reporting || sourceBandwidth <= 0 ? nil : { $0.bps >= settleBps }
         let probe = RateProbe(request: request, budget: Self.linkProbeSeconds, firstByteWithin: firstByteWithin,

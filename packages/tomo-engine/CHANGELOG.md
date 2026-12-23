@@ -2,7 +2,8 @@
 
 ## 1.8.3
 
-- Offer local SDR video alongside a copied HDR movie when the master has no SDR server variants. Consecutive SDR segments reuse one conversion pipeline. Pending SDR video and shared audio requests receive keep-alive bytes while the engine prepares them. Thanks to @fxousselin for diagnosing the silent Apple TV stall, implementing the original VideoToolbox conversion and verifying it on a 1080p SDR television ([#127](https://github.com/keiver/tomotv/pull/127)).
+- Offer local SDR video alongside a copied HDR movie when the master has no SDR server variants. Consecutive SDR segments reuse one conversion pipeline. Pending SDR video and shared audio requests receive keep-alive bytes while the engine prepares them. SDR preserves source dimensions and targets the source video bitrate when available. The master declares the selected HEVC or H.264 encoder’s codec from its init segment. Thanks to @fxousselin for diagnosing the silent Apple TV stall, implementing the original VideoToolbox conversion and verifying it on a 1080p SDR television ([#127](https://github.com/keiver/tomotv/pull/127)).
+- Correct peak bandwidth estimates at keyframe boundaries and account for split audio once.
 
 ## 1.8.2
 

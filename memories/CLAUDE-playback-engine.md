@@ -360,9 +360,15 @@ For PQ or HLG HEVC and AV1 movies with a compatible HDR base layer, the local
 an AV1 picture the device re-encodes to Main 10 HEVC. Both variants share the segment grid,
 audio group and subtitles. The app stores no screen decision and performs no HDR restart.
 
-Only a request for SDR media or its init opens the converter. `RemuxSession` supplies completed
-local video fragments to `VideoRenditionPipeline`. One worker keeps the VideoToolbox decoder
-(where supported), tone mapper, H.264 encoder and muxer across consecutive fragments. It reads
+The SDR variant keeps the source dimensions and targets the source video rate when known.
+Startup probes HEVC Main 10 where supported, then HEVC Main and H.264. The master takes
+`CODECS` from the selected init segment and omits local SDR if all candidates fail.
+Later runs must match the declaration. The original peak is a floor for the SDR peak
+until the engine has measurements for the whole rendition.
+
+Movie conversion starts on demand. `RemuxSession` supplies completed local video
+fragments to `VideoRenditionPipeline`. One worker keeps the VideoToolbox decoder
+(where supported), tone mapper, selected encoder and muxer across consecutive fragments. It reads
 up to two local fragments ahead and cuts on encoded timestamps so delayed frames stay in the
 correct segment. A missing next fragment drains the codec immediately. A distant seek discards
 the old run. Requests for the original video suspend speculative conversion. Closing one socket

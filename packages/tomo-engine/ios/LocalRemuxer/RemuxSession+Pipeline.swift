@@ -615,6 +615,7 @@ extension RemuxSession {
     /// Build (or rebuild) the muxer for one rendition and write its init
     /// segment. Returns false on a fatal error.
     func buildMuxer(for rendition: Rendition, input: UnsafeMutablePointer<AVFormatContext>,
+                    expectedVideo: VideoCodecDeclaration.Configuration? = nil, captureInit: ((Data) -> Void)? = nil,
                     onFailure: ((String) -> Void)? = nil) -> Bool {
         let fail = onFailure ?? self.fail
         var outputCtx: UnsafeMutablePointer<AVFormatContext>? = nil
@@ -793,17 +794,25 @@ extension RemuxSession {
             rendition.awaitingDeferredInit = true
             _ = rendition.takePending()
         } else {
-            // Bytes emitted by write_header (ftyp + empty moov) are the init
-            // segment. Identical every generation, so overwriting is harmless.
             do {
                 let initialization = rendition.takePending()
-                try initialization.write(to: dir.appendingPathComponent(rendition.initName),
-                                         options: rendition.videoTranscoder != nil && !rendition.prefix.isEmpty ? .atomic : [])
-                let codec = VideoCodecDeclaration.fromInit(initialization)
-                stateLock.lock()
-                if rendition.prefix.isEmpty, let codec { resolvedVideoCodecs = codec }
-                if rendition.prefix.isEmpty { primaryInitWritten = true }
-                stateLock.unlock()
+                if let captureInit {
+                    captureInit(initialization)
+                } else {
+                    let video = VideoCodecDeclaration.configuration(in: initialization)
+                    if let expectedVideo, video != expectedVideo {
+                        fail("\(rendition.initName) declaration changed (\(video?.codecs ?? "no codec"), expected \(expectedVideo.codecs))")
+                        return false
+                    }
+                    try initialization.write(to: dir.appendingPathComponent(rendition.initName),
+                                             options: rendition.videoTranscoder != nil && !rendition.prefix.isEmpty ? .atomic : [])
+                    if rendition.prefix.isEmpty {
+                        stateLock.lock()
+                        if let video { resolvedVideoCodecs = video.codecs }
+                        primaryInitWritten = true
+                        stateLock.unlock()
+                    }
+                }
             } catch {
                 fail("write \(rendition.initName): \(error.localizedDescription)")
                 return false
@@ -897,11 +906,48 @@ extension RemuxSession {
         return sessionSubtitles()
     }
 
+    struct InputBitrates {
+        let video: Int
+        let total: Int
+
+        init(_ input: UnsafeMutablePointer<AVFormatContext>, videoIn: Int32, config: RemuxConfig,
+             programRate: Int = 0, programStreams: [Int32]? = nil) {
+            let format = input.pointee
+            let container = programRate > 0 ? programRate : Int(clamping: format.bit_rate)
+            total = container > 0 ? container : config.sourceBandwidth
+            guard videoIn >= 0, videoIn < format.nb_streams, let stream = format.streams[Int(videoIn)] else {
+                video = 0
+                return
+            }
+            let direct = InputProbe.streamBitrate(stream.pointee)
+            if direct > 0 {
+                video = direct
+            } else if !config.videoRateEstimated && config.primaryVideoBandwidth > 0 {
+                video = config.primaryVideoBandwidth
+            } else if total > 0 {
+                // A program's bitrate covers only its streams. A file's total covers every track.
+                let indices = programRate > 0 ? programStreams : nil
+                var remaining = total
+                for index in indices ?? Array(0..<Int32(format.nb_streams)) where index != videoIn {
+                    guard let other = format.streams[Int(index)] else { continue }
+                    remaining -= InputProbe.streamBitrate(other.pointee)
+                    if remaining <= 0 { break }
+                }
+                // For the same total, keep the estimate that accounts for more tracks.
+                if total == config.sourceBandwidth && config.primaryVideoBandwidth > 0 {
+                    remaining = min(remaining, config.primaryVideoBandwidth)
+                }
+                video = max(0, remaining)
+            } else {
+                video = config.primaryVideoBandwidth
+            }
+        }
+    }
+
     /// The variant attributes of a self-described session, read where the muxers were built: the
     /// picture that leaves (an encode's size), the source's range unless an 8-bit encode flattens it.
     func describeInput(_ input: UnsafeMutablePointer<AVFormatContext>, videoIn: Int32, transcoder: VideoTranscoder?, output: Rendition?) -> InputDescription {
         var description = InputDescription()
-        description.bandwidth = input.pointee.bit_rate > 0 ? Int(clamping: input.pointee.bit_rate) : 0
         guard videoIn >= 0, let stream = input.pointee.streams[Int(videoIn)], let source = stream.pointee.codecpar else { return description }
         let written = output.flatMap { rendition in rendition.streamMap[videoIn].flatMap { rendition.ctx?.pointee.streams[Int($0)]?.pointee.codecpar } } ?? source
         description.width = Int(written.pointee.width)
@@ -1097,6 +1143,14 @@ extension RemuxSession {
 
         var payload: [String: Any] = ["token": token, "audio": audio]
         if videoIn >= 0 { payload["video"] = video }
+        stateLock.lock()
+        let sdr = sdrSelection?.configuration
+        let rejections = sdrRejections
+        stateLock.unlock()
+        if !rejections.isEmpty { payload["sdrRejections"] = rejections }
+        if let sdr {
+            payload["localSdr"] = ["codecs": sdr.codecs, "width": Int(sdr.width), "height": Int(sdr.height)]
+        }
         onPlan?(payload)
     }
 
@@ -1379,13 +1433,15 @@ extension RemuxSession {
         }
         let count = avformat_index_get_entries_count(stream)
         guard count > 1, let first = avformat_index_get_entry(stream, 0) else { return nil }
-        let origin = first.pointee.timestamp
-        let timeBase = av_q2d(stream.pointee.time_base)
+        let timeBase = stream.pointee.time_base
+        let microTb = AVRational(num: 1, den: SWIFT_AV_TIME_BASE)
+        let origin = av_rescale_q(first.pointee.timestamp, timeBase, microTb)
         var points: [SegmentBitrates.IndexPoint] = []
         for index in 0..<count {
             guard let entry = avformat_index_get_entry(stream, index), entry.pointee.pos >= 0 else { return nil }
-            let seconds = Double(entry.pointee.timestamp - origin) * timeBase
             if points.last?.position == entry.pointee.pos { continue }
+            let us = av_rescale_q(entry.pointee.timestamp, timeBase, microTb)
+            let seconds = Double(us - origin) / Double(SWIFT_AV_TIME_BASE)
             points.append(.init(seconds: seconds, position: entry.pointee.pos))
         }
         return (points, avio_size(io))
@@ -1428,7 +1484,15 @@ extension RemuxSession {
             seekAheadWindow = rescaled(Self.seekAheadSegments)
         }
         stateLock.unlock()
-        let peak = indexPoints.flatMap { indexedPeak(points: $0.points, size: $0.size) }
+        let peak = indexPoints.flatMap { index in
+            if let picked, entries.positions.count == seconds.count {
+                let cuts = picked.enumerated().map { offset, i in
+                    SegmentBitrates.IndexPoint(seconds: offset == 0 ? 0 : seconds[i], position: entries.positions[i])
+                }
+                if let peak = indexedPeak(points: cuts, size: index.size) { return peak }
+            }
+            return indexedPeak(points: index.points, size: index.size)
+        }
         stateLock.lock()
         indexedSourcePeak = peak
         copyGridDecided = true
@@ -1707,6 +1771,7 @@ extension RemuxSession {
         // Live: a manifest exposes every variant as a program tagged with its bandwidth;
         // carry the top one and confine audio discovery to it.
         var carriedProgram: UnsafeMutablePointer<AVProgram>? = nil
+        var programRate = 0
         if config.isLive, videoIn >= 0 {
             var bestBitrate: Int64 = -1
             for p in 0..<Int(input.pointee.nb_programs) {
@@ -1724,6 +1789,7 @@ extension RemuxSession {
             }
             if carriedProgram == nil { carriedProgram = av_find_program_from_stream(input, nil, videoIn) }
             if bestBitrate > 0 {
+                programRate = Int(clamping: bestBitrate)
                 NSLog("[LocalRemuxer] live variant: %lld bps of %d program(s)", bestBitrate, input.pointee.nb_programs)
             }
         }
@@ -1840,6 +1906,7 @@ extension RemuxSession {
                 let title = av_dict_get(metadata, "title", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 let name = !title.isEmpty ? title : !language.isEmpty ? language : "Audio \(position + 1)"
                 var track = RemuxAudioTrack(index: Int(index), name: name, language: language, serverAudioUrl: "")
+                if let stream = input.pointee.streams[Int(index)] { track.bandwidth = InputProbe.streamBitrate(stream.pointee) }
                 track.isDefault = index == opening
                 return track
             }
@@ -2239,11 +2306,12 @@ extension RemuxSession {
         // Built before the muxers, which describe the output track from the
         // encoder. A nil here (interlaced, wrong pixel format, no encoder)
         // fails the session cleanly and the player falls back to the server.
+        let rates = InputBitrates(input, videoIn: videoIn, config: config, programRate: programRate, programStreams: candidates)
         var primaryVideoTranscoder: VideoTranscoder? = nil
         if hasVideo, let videoStream = input.pointee.streams[Int(videoIn)] {
             let videoCodecId = videoStream.pointee.codecpar.pointee.codec_id
-            if VideoTranscoder.needsTranscode(stream: videoStream) || VideoTranscoder.flattensHdr(stream: videoStream, enabled: config.flattenHdr) {
-                guard let transcoder = VideoTranscoder.makePrimary(stream: videoStream, flattenHdr: config.flattenHdr) else {
+            if VideoTranscoder.needsTranscode(stream: videoStream) {
+                guard let transcoder = VideoTranscoder(inputStream: videoStream, videoRate: rates.video) else {
                     return failStartup("no transcode path for video codec \(videoCodecId.rawValue)")
                 }
                 NSLog("[LocalRemuxer] Transcoding video stream %d via VideoToolbox", videoIn)
@@ -2316,22 +2384,23 @@ extension RemuxSession {
             let rate = av_guess_frame_rate(input, stream, nil)
             if rate.num > 0, rate.den > 0 { detectedRate = av_q2d(rate) }
         }
-        var localSDR: VideoTranscoder.SDRSettings?
-        if hasVideo, !config.isLive, !config.serverVideoOnly, !config.flattenHdr,
+        var localSDR: VideoTranscoder.SDRSelection?
+        if hasVideo, !config.isLive, !config.serverVideoOnly,
            primaryVideoTranscoder == nil || primaryVideoTranscoder?.encoderParameters?.pointee.codec_id == AV_CODEC_ID_HEVC,
-           let stream = input.pointee.streams[Int(videoIn)], VideoTranscoder.flattensHdr(stream: stream, enabled: true) {
+           let stream = input.pointee.streams[Int(videoIn)], VideoTranscoder.matchesSupportedHdrInput(stream: stream) {
             let dv = DolbyVisionConverter.configuration(stream.pointee.codecpar)
             if dv?.dv_profile != 5 && dv?.dv_bl_signal_compatibility_id != 0 {
                 let params = stream.pointee.codecpar.pointee
                 let rate = detectedRate > 0 ? detectedRate : config.frameRate
-                let source = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth : Int(params.bit_rate)
-                localSDR = VideoTranscoder.SDRSettings(width: params.width, height: params.height,
-                                                       frameRate: rate, sourceVideoRate: source)
+                let wanted = VideoTranscoder.SDRSettings(width: params.width, height: params.height,
+                                                         frameRate: rate, sourceVideoRate: rates.video)
+                localSDR = resolvedSdr(wanted, input: input, videoIn: videoIn)
             }
         }
         stateLock.lock()
         if detectedRate > 0 { detectedFrameRate = detectedRate }
-        sdrSettings = localSDR
+        inputBitrates = rates
+        sdrSelection = localSDR
         stateLock.unlock()
         if gridKeyframes == nil {
             if let index = gridIndexPoints {
@@ -2939,7 +3008,7 @@ extension RemuxSession {
                 // the harness, since AVPlayer caches init segments).
                 if rendition.videoTranscoder != nil {
                     guard let stream = input.pointee.streams[Int(videoIn)],
-                          let rebuilt = VideoTranscoder.makePrimary(stream: stream, flattenHdr: config.flattenHdr) else {
+                          let rebuilt = VideoTranscoder(inputStream: stream, videoRate: rates.video) else {
                         fail("failed to rebuild video transcoder after seek")
                         return false
                     }
@@ -4224,9 +4293,8 @@ extension RemuxSession {
         if !doomed {
             current.completed.insert(n)
             committed = !cancelled && !failed
-            if !config.isLive {
-                renditionBitrates[current.prefix, default: SegmentBitrates()].record(index: n, bytes: bytes, duration: duration)
-            }
+            if config.isLive { renditionBitrates[current.prefix] = SegmentBitrates() }
+            renditionBitrates[current.prefix, default: SegmentBitrates()].record(index: n, bytes: bytes, duration: duration)
         }
         sourceRetryAttempts = 0
         recovering = false

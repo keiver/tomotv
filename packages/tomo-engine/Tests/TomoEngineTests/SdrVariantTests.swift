@@ -244,7 +244,7 @@ final class SdrVariantTests: XCTestCase {
         let session = try RemuxSession(config: makeConfig(durationSeconds: 24))
         defer { session.stop() }
         session.sourceReady = true
-        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+        session.sdrSelection = makeSdrSelection()
         for name in ["seg1.m4s", "a0-seg1.m4s", "sdr-seg1.m4s"] {
             guard case .segment(_, let lead, let padding, _) = session.route(name) else {
                 return XCTFail("Expected a pending segment for \(name)")
@@ -259,12 +259,11 @@ final class SdrVariantTests: XCTestCase {
         defer { session.stop() }
         let audio = RemuxSession.Rendition(prefix: "a0", inputStreams: [], transcoder: nil)
         session.renditions = [audio]
-        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+        session.sdrSelection = makeSdrSelection()
         session.sourceReady = true
         let body = Data("audio payload".utf8)
         let server = LocalHTTPServer { path in
             let response = session.route(String(path.dropFirst()))
-            // Hold this fragment longer than the six-second failure seen on T106.
             session.segmentWriter.asyncAfter(deadline: .now() + 6.3) {
                 session.writeFinishedSegment(body, for: audio, index: 1, bytes: body.count, duration: 6)
             }
@@ -366,7 +365,8 @@ final class SdrVariantTests: XCTestCase {
                    "color-primaries=9:transfer-characteristics=16:matrix-coefficients=9"]
                 : ["libx265", "-preset", "ultrafast", "-x265-params",
                    "log-level=error:open-gop=0:keyint=48:colorprim=bt2020:transfer=\(transfer):colormatrix=bt2020nc"]
-            process.arguments = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24",
+            let aspect = range == "HLG" ? "4/3" : "1/1"
+            process.arguments = ["-v", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=24,setsar=\(aspect)",
                                  "-f", "lavfi", "-i", "sine=frequency=440", "-t", "36", "-pix_fmt", "yuv420p10le",
                                  "-c:v"] + codec + ["-color_trc", transfer, "-color_primaries", "bt2020", "-colorspace", "bt2020nc",
                                                    "-tag:v", av1 ? "av01" : "hvc1", "-c:a", "aac", movie.path]
@@ -378,13 +378,25 @@ final class SdrVariantTests: XCTestCase {
                 videoRange: range, codecs: av1 ? "av01.0.05M.10,mp4a.40.2" : "hvc1.2.4.L120.B0,mp4a.40.2", width: 320, height: 180, frameRate: av1 ? 24 : 0,
                 readAheadSegments: range == "PQ" && !av1 ? 1 : 0))
             defer { session.stop() }
+            let plan = expectation(description: "Engine reports the selected SDR configuration")
+            session.onPlan = { [weak session] payload in
+                let sdr = payload["localSdr"] as? [String: Any]
+                XCTAssertEqual(sdr?["width"] as? Int, 320)
+                XCTAssertEqual(sdr?["height"] as? Int, 180)
+                XCTAssertEqual(sdr?["codecs"] as? String, session?.sdrSelection?.configuration.codecs)
+                plan.fulfill()
+            }
             session.start()
             let master = session.masterPlaylist()
+            wait(for: [plan], timeout: 5)
             let versions = master.split(separator: "\n").filter { $0.hasPrefix("#EXT-X-STREAM-INF:") }
             XCTAssertEqual(versions.count, 2, master)
             XCTAssertTrue(versions.allSatisfy { $0.contains("FRAME-RATE=24,") }, master)
             XCTAssertTrue(versions.first?.contains("VIDEO-RANGE=\(range)") == true, master)
-            XCTAssertTrue(versions.last?.contains("VIDEO-RANGE=SDR,CODECS=\"avc1.640028,mp4a.40.2\"") == true, master)
+            let sdrVersion = String(try XCTUnwrap(versions.last))
+            let selected = try XCTUnwrap(session.sdrSelection)
+            XCTAssertTrue(sdrVersion.contains("VIDEO-RANGE=SDR,CODECS=\"\(selected.configuration.codecs),mp4a.40.2\""), master)
+            XCTAssertTrue(sdrVersion.contains(",RESOLUTION=320x180,"), master)
             XCTAssertTrue(versions.allSatisfy { $0.contains("AUDIO=\"audio\"") })
             XCTAssertTrue(master.contains("\nmedia.m3u8\n"))
             XCTAssertTrue(master.contains("\nsdr.m3u8\n"))
@@ -400,7 +412,14 @@ final class SdrVariantTests: XCTestCase {
             }
             XCTAssertNil(session.sdrPipeline)
             let header = try load("sdr-init.mp4")
-            XCTAssertNotNil(header.range(of: Data("avcC".utf8)))
+            let served = try XCTUnwrap(VideoCodecDeclaration.fromInit(header))
+            XCTAssertEqual(VideoCodecDeclaration.configuration(in: header), selected.configuration)
+            XCTAssertTrue(selected.configuration.isBT709VideoRange)
+            switch selected.settings.encoder {
+            case .hevcMain10: XCTAssertTrue(served.hasPrefix("hvc1.2.4."), served)
+            case .hevcMain: XCTAssertTrue(served.hasPrefix("hvc1.1.6."), served)
+            case .h264: XCTAssertTrue(served.hasPrefix("avc1."), served)
+            }
             var fragments: [Int: Data] = [:]
             var audioBytes = 0
             let pipeline = try XCTUnwrap(session.sdrPipeline)
@@ -486,7 +505,7 @@ final class SdrVariantTests: XCTestCase {
             try joined.write(to: converted)
             let probe = Process()
             probe.executableURL = URL(fileURLWithPath: "/opt/homebrew/bin/ffprobe")
-            probe.arguments = ["-v", "error", "-count_frames", "-show_entries", "stream=codec_name,color_transfer,nb_read_frames,duration",
+            probe.arguments = ["-v", "error", "-count_frames", "-show_entries", "stream=codec_name,sample_aspect_ratio,color_transfer,color_space,color_primaries,nb_read_frames,duration",
                                "-of", "default=nw=1", converted.path]
             let output = Pipe()
             probe.standardOutput = output
@@ -494,8 +513,11 @@ final class SdrVariantTests: XCTestCase {
             let facts = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
             probe.waitUntilExit()
             XCTAssertEqual(probe.terminationStatus, 0)
-            XCTAssertTrue(facts.contains("codec_name=h264"), facts)
+            XCTAssertTrue(facts.contains(selected.settings.encoder == .h264 ? "codec_name=h264" : "codec_name=hevc"), facts)
             XCTAssertTrue(facts.contains("color_transfer=bt709"), facts)
+            XCTAssertTrue(facts.contains("color_space=bt709"), facts)
+            XCTAssertTrue(facts.contains("color_primaries=bt709"), facts)
+            XCTAssertTrue(facts.contains("sample_aspect_ratio=\(aspect.replacingOccurrences(of: "/", with: ":"))"), facts)
             XCTAssertTrue(facts.contains("nb_read_frames=864"), facts)
             XCTAssertTrue(session.masterPlaylist().contains("\nsdr.m3u8\n"))
         }

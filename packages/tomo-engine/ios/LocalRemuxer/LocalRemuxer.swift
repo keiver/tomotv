@@ -276,7 +276,6 @@ class LocalRemuxer: RCTEventEmitter {
     ///   liveLowLatencyTargetSeconds: Int? : live LL-HLS: the least TARGETDURATION, fixed for the session (default 4)
     ///   describesInput: Bool?      : the open input names its own range, size, rate and bit rate, and the audio tracks,
     ///                                subtitles and durationSeconds the config leaves empty; the master waits for it
-    ///   flattenHdr: Bool?          : PQ and HLG video is re-encoded to 8-bit SDR H.264 inside 1920x1080 rather than copied
     ///
     /// Everything after durationSeconds comes from Jellyfin's metadata rather
     /// than from the file, because the master playlist is written before FFmpeg
@@ -400,9 +399,9 @@ class LocalRemuxer: RCTEventEmitter {
                 liveLowLatencyTargetSeconds: (config["liveLowLatencyTargetSeconds"] as? Int) ?? 4,
                 primaryVideoCodecs: (config["primaryVideoCodecs"] as? String) ?? "",
                 primaryVideoBandwidth: (config["primaryVideoBandwidth"] as? Int) ?? 0,
+                videoRateEstimated: (config["videoRateEstimated"] as? Bool) ?? false,
                 sourceBandwidth: (config["sourceBandwidth"] as? Int) ?? 0,
                 serverVideoOnly: (config["serverVideoOnly"] as? Bool) ?? false,
-                flattenHdr: (config["flattenHdr"] as? Bool) ?? false,
                 stopRequests: (config["stopRequests"] as? [[String: Any]] ?? []).compactMap { raw in
                     guard let url = raw["url"] as? String, !url.isEmpty else { return nil }
                     return StopRequest(url: url, method: (raw["method"] as? String) ?? "GET")

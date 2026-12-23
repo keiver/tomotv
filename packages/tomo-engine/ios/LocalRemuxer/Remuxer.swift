@@ -160,7 +160,14 @@ final class RemuxSession {
     let token = UUID().uuidString
     let config: RemuxConfig
     let dir: URL
-    var sourceBandwidth: Int { config.sourceBandwidth > 0 ? config.sourceBandwidth : config.bandwidth }
+    /// Full input cost, including tracks that are dropped on output. Caller holds stateLock.
+    var sourceBandwidth: Int {
+        if let rates = inputBitrates {
+            if rates.total > 0 { return rates.total }
+            return max(rates.video, config.bandwidth)
+        }
+        return config.sourceBandwidth > 0 ? config.sourceBandwidth : config.bandwidth
+    }
 
     let stateLock = NSLock()
     /// Chapter keyframes for the tvOS info panel, from a context of their own; the
@@ -191,6 +198,7 @@ final class RemuxSession {
     /// under the lock.
     var renditions: [Rendition] = []
     var renditionBitrates: [String: SegmentBitrates] = [:]
+    var inputBitrates: InputBitrates?
     var indexedSourcePeak: Int?
     var producingSegment = 0
     /// Seeks the pipeline restarted on, under the lock.
@@ -209,8 +217,9 @@ final class RemuxSession {
     /// The first media playlist served and the first video init or segment asked for, each reported once as a stage.
     var mediaPlaylistReported = false
     var firstVideoRequestReported = false
-    /// Set with the resolved input. The converter is created only on video demand.
-    var sdrSettings: VideoTranscoder.SDRSettings?
+    /// Bound to the master for the session. Movie conversion starts on video demand.
+    var sdrSelection: VideoTranscoder.SDRSelection?
+    var sdrRejections: [String] = []
     var detectedFrameRate = 0.0
 
     /// Read under stateLock so the master and SDR encoder use the same rate.

@@ -675,6 +675,27 @@ export function inSourceOrder(record) {
   return { ...record, streams, enginePlan: plan };
 }
 
+export function localSdrPlanProblem(plan) {
+  if (!plan) return "missing engine plan for local SDR";
+  const { localSdr, sdrRejections, video } = plan;
+  if (!localSdr) return "no local SDR encoder selected" + (sdrRejections?.length ? ` (${sdrRejections.join(", ")})` : "");
+  if (!/^(hvc1|avc1)\./.test(localSdr.codecs)) return `unexpected local SDR codec ${localSdr.codecs}`;
+  if (!(localSdr.width > 0 && localSdr.height > 0) || localSdr.width !== video?.source?.width || localSdr.height !== video?.source?.height) {
+    return "local SDR dimensions missing or different from source";
+  }
+  return null;
+}
+
+export function localSdrProblem(codecs, served) {
+  const expected = codecs?.startsWith("hvc1.") ? "hevc" : codecs?.startsWith("avc1.") ? "h264" : null;
+  if (!expected) return `Unexpected local SDR declaration: ${codecs || "missing CODECS"}`;
+  if (served?.codec_name !== expected) return `SDR variant serves ${served?.codec_name ?? "no video"}, expected ${expected}`;
+  for (const key of ["color_transfer", "color_primaries", "color_space"]) {
+    if (served[key] !== "bt709") return `SDR ${key} is ${served[key] ?? "unknown"}, expected bt709`;
+  }
+  return null;
+}
+
 async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath, events = []) {
   const problems = [];
   const streams = await ffprobeStreams(masterUrl);
@@ -740,7 +761,7 @@ async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath,
     problems.push("no enginePlan event: the remux engine did not report its decisions (native emitter or its JS listener is broken)");
   }
 
-  if (expect.videoRange || expect.subtitles !== undefined || expect.tier !== undefined || expect.imageSubtitleSets !== undefined) {
+  if (expect.localSdr || expect.videoRange || expect.subtitles !== undefined || expect.tier !== undefined || expect.imageSubtitleSets !== undefined) {
     const master = await (await fetch(masterUrl, { signal: AbortSignal.timeout(10000) })).text();
     if (expect.videoRange && !master.includes(`VIDEO-RANGE=${expect.videoRange}`)) problems.push(`master playlist missing VIDEO-RANGE=${expect.videoRange}`);
 
@@ -764,12 +785,30 @@ async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath,
     if (expect.localSdr) {
       const copy = variants.find((v) => v.uri === "media.m3u8");
       const sdr = variants.find((v) => v.uri === "sdr.m3u8");
-      if (!copy?.line.includes(`VIDEO-RANGE=${expect.videoRange}`) || !sdr?.line.includes("VIDEO-RANGE=SDR") || !sdr.codecs.startsWith("avc1.")) {
+      const size = (variant) => /RESOLUTION=(\d+x\d+)/.exec(variant.line)?.[1];
+      const range = /,VIDEO-RANGE=(PQ|HLG)(?:,|$)/.exec(copy?.line)?.[1];
+      if (!range || (expect.videoRange && range !== expect.videoRange) || !sdr?.line.includes("VIDEO-RANGE=SDR")) {
         problems.push("expected both the original HDR stream and local SDR video in the master");
       } else if (copy.audio !== sdr.audio || copy.subs !== sdr.subs) {
         problems.push("HDR and SDR versions use different rendition groups");
+      } else if (!size(copy) || size(copy) !== size(sdr)) {
+        problems.push(`SDR video is ${size(sdr)}, the original ${size(copy)}`);
       }
-      if (!streams.video.includes("h264")) problems.push("no playable H.264 SDR variant");
+      try {
+        const { stdout } = await exec(
+          "ffprobe",
+          ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,color_transfer,color_primaries,color_space,width,height", "-of", "json", new URL("sdr.m3u8", masterUrl).href],
+          {
+            timeout: 90000,
+          },
+        );
+        const served = JSON.parse(stdout).streams?.[0];
+        const problem = localSdrProblem(sdr?.codecs, served);
+        if (problem) problems.push(problem);
+        else if (size(sdr) !== `${served.width}x${served.height}`) problems.push("SDR video dimensions differ from its declaration");
+      } catch (e) {
+        problems.push(`SDR variant did not open: ${e.message}`);
+      }
     }
     if (expect.tier === "copy" || expect.localSdr) {
       const rungs = variants.filter((v) => /^t\d+\.m3u8$/.test(v.uri));
@@ -1199,6 +1238,8 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
     result.actual = `${modeEvent.mode}->${lastMode?.mode}`;
   }
   if (item.expect?.localSdr) {
+    const problem = localSdrPlanProblem(events.filter((e) => e.event === "enginePlan").at(-1));
+    if (problem) result.problems.push(problem);
     if (!events.some((e) => e.event === "displayReady")) result.problems.push("video never reached displayReady");
     if (events.filter((e) => e.event === "stream").length !== 1) result.problems.push("expected one stream without a restart");
   }

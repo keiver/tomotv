@@ -122,36 +122,60 @@ final class VideoTranscoder {
         }
     }
 
-    /// Encoder settings for the local H.264 rendition. Before demand there are
-    /// no encoded samples. Scale Apple's two 1080p30 H.264 starting rates by
-    /// output pixels per second. Using the higher rate as a ceiling is our policy.
-    /// https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html
-    struct SDRSettings {
-        let width: Int32
-        let height: Int32
-        let target: Int
-        let peak: Int
+    enum SDREncoder {
+        case hevcMain10, hevcMain, h264
 
-        init(width: Int32, height: Int32, frameRate: Double, sourceVideoRate: Int) {
-            let size = VideoTranscoder.fittedSize(width: width, height: height, maxWidth: 1920, maxHeight: 1080)
-            self.width = size.width
-            self.height = size.height
-            let fps = frameRate.isFinite && frameRate > 0 ? min(frameRate, 60) : 30
-            let scale = Double(size.width) * Double(size.height) * fps / (1920.0 * 1080 * 30)
-            let estimate = max(1, Int((6_000_000 * scale).rounded()))
-            target = sourceVideoRate > 0 ? min(estimate, sourceVideoRate) : estimate
-            peak = Int(ceil(Double(target) * 7_800_000 / 6_000_000))
+        var codec: AVCodecID { self == .h264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC }
+
+        var profile: String {
+            switch self {
+            case .hevcMain10: return "main10"
+            case .hevcMain: return "main"
+            case .h264: return "high"
+            }
         }
     }
 
-    /// The local SDR rendition requires a PQ or HLG base layer.
-    static func flattensHdr(transfer: AVColorTransferCharacteristic, codec: AVCodecID, enabled: Bool) -> Bool {
-        enabled && (codec == AV_CODEC_ID_HEVC || codec == AV_CODEC_ID_AV1) && (transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67)
+    struct SDRSelection {
+        let settings: SDRSettings
+        let configuration: VideoCodecDeclaration.Configuration
     }
 
-    static func flattensHdr(stream: UnsafeMutablePointer<AVStream>, enabled: Bool) -> Bool {
+    struct SDRSettings {
+        let width: Int32
+        let height: Int32
+        let frameRate: Double
+        let target: Int
+        var sampleAspectRatio: AVRational?
+        var encoder: SDREncoder = .hevcMain
+
+        init(width: Int32, height: Int32, frameRate: Double, sourceVideoRate: Int) {
+            self.width = width
+            self.height = height
+            self.frameRate = frameRate.isFinite && frameRate > 0 ? frameRate : 30
+            target = max(0, sourceVideoRate)
+        }
+
+        func selectingEncoder(main10: Bool, probe: (Self) -> VideoCodecDeclaration.Configuration?) -> SDRSelection? {
+            let available: [SDREncoder] = main10 ? [.hevcMain10, .hevcMain, .h264] : [.hevcMain, .h264]
+            for encoder in available {
+                var candidate = self
+                candidate.encoder = encoder
+                guard let output = probe(candidate) else { continue }
+                return SDRSelection(settings: candidate, configuration: output)
+            }
+            return nil
+        }
+    }
+
+    /// Checks codec and transfer only. Dolby Vision compatibility and device support are evaluated separately.
+    static func matchesSupportedHdrInput(transfer: AVColorTransferCharacteristic, codec: AVCodecID) -> Bool {
+        (codec == AV_CODEC_ID_HEVC || codec == AV_CODEC_ID_AV1) && (transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67)
+    }
+
+    static func matchesSupportedHdrInput(stream: UnsafeMutablePointer<AVStream>) -> Bool {
         let par = stream.pointee.codecpar!
-        return flattensHdr(transfer: par.pointee.color_trc, codec: par.pointee.codec_id, enabled: enabled)
+        return matchesSupportedHdrInput(transfer: par.pointee.color_trc, codec: par.pointee.codec_id)
     }
 
     static func hdrSpace(_ transfer: AVColorTransferCharacteristic) -> (space: CFString, name: String)? {
@@ -181,27 +205,17 @@ final class VideoTranscoder {
     }
 
     /// A fragmented MP4 map has no samples to estimate a rate from.
-    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, frameRate: Double, settings: SDRSettings,
+    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, settings: SDRSettings,
                         renderer: () -> SDRRender? = metalRenderer) -> VideoTranscoder? {
-        if frameRate > 0 { stream.pointee.avg_frame_rate = av_d2q(frameRate, 100_000) }
         let hardware = DeviceDecode.canDecode(stream: stream)
         func open(_ render: SDRRender?) -> VideoTranscoder? {
-            VideoTranscoder(inputStream: stream, maxHeight: 1080,
-                            hardwareDecode: hardware, maxWidth: 1920, sdr: true, renderSDR: render, sdrSettings: settings)
+            VideoTranscoder(inputStream: stream, hardwareDecode: hardware, sdr: true, renderSDR: render, sdrSettings: settings)
         }
-        if hardware, flattensHdr(stream: stream, enabled: true), let render = renderer() {
+        if hardware, matchesSupportedHdrInput(stream: stream), let render = renderer() {
             if let converter = open(render) { return converter }
-            NSLog("[VideoTranscoder] Surface setup failed, retrying SDR with NV12")
+            NSLog("[VideoTranscoder] Surface setup failed, retrying SDR with software frames")
         }
         return open(nil)
-    }
-
-    /// The session's video transcoder: the plain re-encode of a codec the device cannot decode, or, when the
-    /// session flattens HDR, 8-bit SDR H.264 inside 1920x1080 through the same tone-mapping pixel transfer the
-    /// I-frame rendition uses. Hardware decode where the device has it, so a 4K source stays above realtime.
-    static func makePrimary(stream: UnsafeMutablePointer<AVStream>, flattenHdr: Bool) -> VideoTranscoder? {
-        guard flattensHdr(stream: stream, enabled: flattenHdr) else { return VideoTranscoder(inputStream: stream) }
-        return VideoTranscoder(inputStream: stream, maxHeight: 1080, hardwareDecode: DeviceDecode.canDecode(stream: stream), maxWidth: 1920, sdr: true)
     }
 
     /// Interlaced by the demuxer's field order, or by the SPS where live TS leaves it unknown.
@@ -275,9 +289,9 @@ final class VideoTranscoder {
     ///   boundary is always one, so this only bounds the GOP between boundaries.
     /// - Parameter maxHeight/maxFrameRate: 0 keeps the source's; `hardwareDecode` decodes through VideoToolbox when it can;
     ///   `quiet` skips the conversion log line, for callers that make one transcoder per short job.
-    /// - Parameter sdr: H.264 High 4.0, 8-bit, BT.709, fitted inside `maxWidth` x `maxHeight`; a PQ or HLG
-    ///   source is tone-mapped using the decoded frame’s colour tags.
-    init?(inputStream: UnsafeMutablePointer<AVStream>, keyframeInterval: Double = 6.0, maxBitrate: Int64 = 12_000_000, openEncoder: Bool = true,
+    /// - Parameter sdr: BT.709 output, a PQ or HLG source tone-mapped using the decoded frame's color tags. With
+    ///   `sdrSettings` use the selected rendition encoder. I-frame previews use H.264 High 4.0.
+    init?(inputStream: UnsafeMutablePointer<AVStream>, videoRate: Int? = nil, keyframeInterval: Double = 6.0, maxBitrate: Int64? = nil, openEncoder: Bool = true,
           maxHeight: Int32 = 0, maxFrameRate: Int32 = 0, hardwareDecode: Bool = false, quiet: Bool = false,
           maxWidth: Int32 = 0, sdr: Bool = false, renderSDR: SDRRender? = nil, sdrSettings: SDRSettings? = nil) {
         conversionLogged = quiet
@@ -355,9 +369,10 @@ final class VideoTranscoder {
         // Interlaced sources take the 8-bit path; 10-bit interlaced content
         // essentially does not exist. So does a device that cannot decode Main 10:
         // the output has to be something its AVPlayer opens.
-        let tenBit = !sdr && sourceDepth > 8 && !deinterlacing && DeviceDecode.main10ForEncoder
+        let tenBit = sdr ? sdrSettings?.encoder == .hevcMain10 : sourceDepth > 8 && !deinterlacing && DeviceDecode.main10ForEncoder
         sourceDeep = sourceDepth > 8
-        let encoderName = tenBit ? "hevc_videotoolbox" : "h264_videotoolbox"
+        let hevc = sdrSettings.map { $0.encoder.codec == AV_CODEC_ID_HEVC } ?? tenBit
+        let encoderName = hevc ? "hevc_videotoolbox" : "h264_videotoolbox"
 
         guard let encCodec = avcodec_find_encoder_by_name(encoderName),
               let encCtx = avcodec_alloc_context3(encCodec) else {
@@ -378,14 +393,13 @@ final class VideoTranscoder {
             encCtx.pointee.width = params.pointee.width
             encCtx.pointee.height = params.pointee.height
         }
-        // The software-frame path uses NV12 or P010. Pooled SDR surfaces carry NV12 directly.
         encCtx.pointee.pix_fmt = tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12
         if sdr, let renderSDR, let device = decCtx.pointee.hw_device_ctx {
             guard let pool = av_hwframe_ctx_alloc(device) else { return nil }
             encCtx.pointee.hw_frames_ctx = pool
             let frames = UnsafeMutableRawPointer(pool.pointee.data).assumingMemoryBound(to: AVHWFramesContext.self)
             frames.pointee.format = AV_PIX_FMT_VIDEOTOOLBOX
-            frames.pointee.sw_format = AV_PIX_FMT_NV12
+            frames.pointee.sw_format = encCtx.pointee.pix_fmt
             frames.pointee.width = encCtx.pointee.width
             frames.pointee.height = encCtx.pointee.height
             guard av_hwframe_ctx_init(pool) >= 0 else { return nil }
@@ -393,13 +407,13 @@ final class VideoTranscoder {
             self.renderSDR = renderSDR
             streamTransfer = params.pointee.color_trc
         }
-        encCtx.pointee.sample_aspect_ratio = params.pointee.sample_aspect_ratio
+        encCtx.pointee.sample_aspect_ratio = sdrSettings?.sampleAspectRatio ?? params.pointee.sample_aspect_ratio
 
         // The encoder runs on the input stream's clock (see encoderTimeBase).
         encCtx.pointee.time_base = inputStream.pointee.time_base
         encoderTimeBase = inputStream.pointee.time_base
 
-        var guessed = av_guess_frame_rate(nil, inputStream, nil)
+        var guessed = sdrSettings.map { av_d2q($0.frameRate, 100_000) } ?? av_guess_frame_rate(nil, inputStream, nil)
         if maxFrameRate > 0, guessed.num <= 0 || guessed.den <= 0 || Double(guessed.num) / Double(guessed.den) > Double(maxFrameRate) {
             guessed = AVRational(num: maxFrameRate, den: 1)
             let tb = inputStream.pointee.time_base
@@ -411,24 +425,28 @@ final class VideoTranscoder {
         // B-frames complicate DTS across fragment boundaries for no real gain
         // at these bitrates.
         encCtx.pointee.max_b_frames = 0
-        if let sdrSettings {
-            encCtx.pointee.bit_rate = Int64(sdrSettings.target)
-            encCtx.pointee.rc_max_rate = Int64(sdrSettings.peak)
-        } else {
+        if let maxBitrate {
+            // Clips and scrub previews have their own output budgets.
             encCtx.pointee.bit_rate = min(params.pointee.bit_rate > 0 ? params.pointee.bit_rate : maxBitrate, maxBitrate)
+        } else {
+            encCtx.pointee.bit_rate = Int64(sdrSettings?.target ?? videoRate ?? InputProbe.streamBitrate(inputStream.pointee))
         }
         encCtx.pointee.flags |= AV_CODEC_FLAG_GLOBAL_HEADER
         // Favour throughput over compression: this races playback.
         av_opt_set(encCtx.pointee.priv_data, "realtime", "1", 0)
         if sdr {
-            // Pinned so the I-frame line's CODECS (avc1.640028) is known before any frame is made.
-            av_opt_set(encCtx.pointee.priv_data, "profile", "high", 0)
-            av_opt_set(encCtx.pointee.priv_data, "level", "4.0", 0)
+            if let sdrSettings {
+                guard av_opt_set(encCtx.pointee.priv_data, "profile", sdrSettings.encoder.profile, 0) >= 0 else { return nil }
+            } else {
+                // Pinned so the I-frame line's CODECS (avc1.640028) is known before any frame is made.
+                av_opt_set(encCtx.pointee.priv_data, "profile", "high", 0)
+                av_opt_set(encCtx.pointee.priv_data, "level", "4.0", 0)
+            }
             encCtx.pointee.color_primaries = AVCOL_PRI_BT709
             encCtx.pointee.color_trc = AVCOL_TRC_BT709
             encCtx.pointee.colorspace = AVCOL_SPC_BT709
             encCtx.pointee.color_range = AVCOL_RANGE_MPEG
-        } else if tenBit && Self.flattensHdr(stream: inputStream, enabled: true) {
+        } else if tenBit && Self.matchesSupportedHdrInput(stream: inputStream) {
             // AV1 on a device without AV1 decode can reach the local reader as
             // Main 10 HEVC. Its map must still describe the source transfer.
             encCtx.pointee.color_primaries = params.pointee.color_primaries

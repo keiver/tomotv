@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Libavformat
 
 extension RemuxSession {
     // MARK: - Segment serving
@@ -32,7 +33,7 @@ extension RemuxSession {
         let openingVideo = !config.isLive && prefix.isEmpty && !servedOpeningVideo
         let paired = !openingVideo || missingOpeningAudioLocked(n) == nil
         let alternative = prefix.isEmpty ? sdrPipeline : nil
-        let keepAlive = sdrSettings != nil && (prefix.isEmpty || prefix.hasPrefix("a"))
+        let keepAlive = sdrSelection != nil && (prefix.isEmpty || prefix.hasPrefix("a"))
         let dead = failed || cancelled
         let landing = rendition.flatMap { landingSegmentLocked(n, $0) }
         if landing != nil, !sourceReleased { lastPrimaryDemandAt = Date() }
@@ -423,8 +424,7 @@ extension RemuxSession {
             stateLock.unlock()
             return nil
         }
-        if sdrPipeline == nil, let settings = sdrSettings {
-            let frameRate = videoFrameRateLocked
+        if sdrPipeline == nil, let selection = sdrSelection {
             sdrPipeline = VideoRenditionPipeline(directory: dir, prefix: "sdr", header: header, source: { [weak self] n in
                 guard let self else { return nil }
                 self.stateLock.lock()
@@ -441,14 +441,61 @@ extension RemuxSession {
                 self.stateLock.unlock()
             }, factory: { [weak self] input in
                 guard let self, input.pointee.nb_streams == 1, let stream = input.pointee.streams[0],
-                      let encoder = VideoTranscoder.makeSdr(stream: stream, frameRate: frameRate, settings: settings) else { return nil }
+                      let encoder = VideoTranscoder.makeSdr(stream: stream, settings: selection.settings) else { return nil }
                 let rendition = Rendition(prefix: "sdr", inputStreams: [0], transcoder: nil, videoTranscoder: encoder)
-                guard self.buildMuxer(for: rendition, input: input, onFailure: { NSLog("[LocalRemuxer] SDR: %@", $0) }) else { return nil }
+                guard self.buildMuxer(for: rendition, input: input, expectedVideo: selection.configuration,
+                                      onFailure: { NSLog("[LocalRemuxer] SDR: %@", $0) }) else { return nil }
                 return rendition
             })
         }
         let pipeline = sdrPipeline
         stateLock.unlock()
         return pipeline?.file(videoIndex, abandoned: abandoned)
+    }
+
+    /// Resolve the codec before publishing the master. Every later run uses the same encoder.
+    func resolvedSdr(_ wanted: VideoTranscoder.SDRSettings, input: UnsafeMutablePointer<AVFormatContext>, videoIn: Int32,
+                     canDecode: (UnsafeMutablePointer<AVStream>) -> Bool = DeviceDecode.canDecode) -> VideoTranscoder.SDRSelection? {
+        guard videoIn >= 0, videoIn < input.pointee.nb_streams, let stream = input.pointee.streams[Int(videoIn)] else { return nil }
+        let started = DispatchTime.now()
+        // A reopened fMP4 map can carry the pixel aspect on the stream alone.
+        var request = wanted
+        request.sampleAspectRatio = av_guess_sample_aspect_ratio(input, stream, nil)
+        var rejections: [String] = []
+        let selected = request.selectingEncoder(main10: DeviceDecode.main10ForEncoder) { settings in
+            guard !isCancelled else { return nil }
+            func reject(_ reason: String) -> VideoCodecDeclaration.Configuration? {
+                let message = "\(settings.encoder) (\(reason))"
+                rejections.append(message)
+                NSLog("[LocalRemuxer] SDR: rejected %@", message)
+                return nil
+            }
+            guard let encoder = VideoTranscoder.makeSdr(stream: stream, settings: settings) else {
+                return reject("encoder setup failed")
+            }
+            let probe = Rendition(prefix: "sdr-probe", inputStreams: [videoIn], transcoder: nil, videoTranscoder: encoder)
+            defer { probe.freeMuxer() }
+            var header = Data()
+            guard buildMuxer(for: probe, input: input, captureInit: { header = $0 }, onFailure: { _ = reject($0) }) else { return nil }
+            guard let output = VideoCodecDeclaration.configuration(in: header) else { return reject("missing decoder configuration") }
+            guard output.width == settings.width, output.height == settings.height else { return reject("resolution changed") }
+            guard output.isBT709VideoRange else { return reject("expected limited-range BT.709") }
+            let supported = FragmentBuffer(input: header).withInput { input -> Bool? in
+                guard input.pointee.nb_streams == 1, let video = input.pointee.streams[0] else { return false }
+                return video.pointee.codecpar.pointee.codec_id == settings.encoder.codec && canDecode(video)
+            }
+            guard supported == true else { return reject("\(output.codecs) decoder setup failed") }
+            return output
+        }
+        guard !isCancelled else { return nil }
+        stateLock.lock()
+        sdrRejections = rejections
+        stateLock.unlock()
+        guard let selected else {
+            NSLog("[LocalRemuxer] SDR: no playable encoder output at %dx%d, the master lists no SDR variant", wanted.width, wanted.height)
+            return nil
+        }
+        NSLog("[LocalRemuxer] SDR: %@ %dx%d at %ld b/s, selected in %ld ms", selected.configuration.codecs, wanted.width, wanted.height, wanted.target, EngineLog.elapsedMs(started))
+        return selected
     }
 }

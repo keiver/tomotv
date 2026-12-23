@@ -1,7 +1,18 @@
 import Foundation
 
 enum VideoCodecDeclaration {
+    struct Configuration: Equatable {
+        let codecs: String
+        let width: Int32
+        let height: Int32
+        let isBT709VideoRange: Bool
+    }
+
     static func fromInit(_ data: Data) -> String? {
+        configuration(in: data)?.codecs
+    }
+
+    static func configuration(in data: Data) -> Configuration? {
         let path = ["moov", "trak", "mdia", "minf", "stbl", "stsd"]
         var parents = [Data(data)]
         for type in path {
@@ -11,7 +22,11 @@ enum VideoCodecDeclaration {
             for entry in boxes(parent.subdata(in: 8..<parent.count)) where entry.payload.count >= 78 {
                 let children = boxes(entry.payload.subdata(in: 78..<entry.payload.count))
                 for child in children {
-                    if let codec = fromConfiguration(sampleEntry: entry.type, box: child.type, data: child.payload) { return codec }
+                    guard let codec = fromConfiguration(sampleEntry: entry.type, box: child.type, data: child.payload) else { continue }
+                    let width = Int32(entry.payload[24]) << 8 | Int32(entry.payload[25])
+                    let height = Int32(entry.payload[26]) << 8 | Int32(entry.payload[27])
+                    let color = children.first { $0.type == "colr" }?.payload
+                    return Configuration(codecs: codec, width: width, height: height, isBT709VideoRange: color == InitSegmentSdr.videoRangeBT709)
                 }
             }
         }

@@ -190,11 +190,27 @@ final class MasterPlaylistTests: XCTestCase {
         XCTAssertTrue(many.contains(",AUDIO=\"audio\""))
     }
 
-    /// BANDWIDTH is the one REQUIRED attribute of EXT-X-STREAM-INF, so an
-    /// unknown bit rate falls back rather than disappearing.
-    func testBandwidthAlwaysPresentAndFallsBack() throws {
-        XCTAssertTrue(try playlist(bandwidth: 0).contains("BANDWIDTH=20000000"))
+    func testMissingRatesUseActualMediaAndCountMuxedAudioOnce() throws {
+        var track = audio(1)
+        track.bandwidth = 192_000
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 12, audioTracks: [track], bandwidth: 0))
+        defer { session.stop() }
+        for name in ["master.m3u8", "master1.m3u8"] {
+            guard case .temporarilyUnavailable = session.route(name) else { return XCTFail(name) }
+        }
+        session.renditionBitrates["", default: SegmentBitrates()].record(index: 0, bytes: 900_000, duration: 6)
+        XCTAssertTrue(session.masterPlaylist().contains("BANDWIDTH=1200000,AVERAGE-BANDWIDTH=1200000"))
         XCTAssertTrue(try playlist(bandwidth: 3_000_000).contains("BANDWIDTH=3000000"))
+    }
+
+    func testLiveMasterCanUseTheFirstPartBeforeACompleteSegment() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 0, bandwidth: 0, isLive: true))
+        defer { session.stop() }
+        session.inputStreamsResolved = true
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [0], transcoder: nil)
+        video.partEndSeconds = 0.5
+        session.publishLivePart(Data(count: 100_000), in: video, segment: 0, start: 0, closing: false)
+        XCTAssertTrue(session.masterPlaylist().contains("BANDWIDTH=1600000,AVERAGE-BANDWIDTH=1600000"))
     }
 
     func testPeakUsesSegmentBytesAndDurationsRatherThanAverage() {
@@ -244,12 +260,61 @@ final class MasterPlaylistTests: XCTestCase {
         XCTAssertEqual(SegmentBitrates.indexedPeak(points: points, durations: [6, 6], targetDuration: 12), 933_334)
     }
 
+    func testIndexedPeakUsesPlaylistPrecisionAtExactCuts() {
+        let cut = 6.006
+        for instant in [cut.nextUp, cut.nextDown] {
+            let points: [SegmentBitrates.IndexPoint] = [
+                .init(seconds: 0, position: 0),
+                .init(seconds: instant, position: 600_600),
+                .init(seconds: 12.012, position: 1_201_200),
+            ]
+            XCTAssertEqual(SegmentBitrates.indexedPeak(points: points, durations: [cut, cut], targetDuration: 7), 800_000)
+        }
+    }
+
+    func testPeakWindowIncludesTheLastPermittedHalfSecond() {
+        for (length, expected) in [(3.5, 640_000), (3.500001, 488_889)] {
+            var rates = SegmentBitrates()
+            rates.record(index: 0, bytes: 450_000, duration: length)
+            rates.record(index: 1, bytes: 100_000, duration: 5.5)
+            rates.record(index: 2, bytes: 450_000, duration: 3.5)
+            let points: [SegmentBitrates.IndexPoint] = [
+                .init(seconds: 0, position: 0),
+                .init(seconds: length, position: 450_000),
+                .init(seconds: length + 5.5, position: 550_000),
+                .init(seconds: length + 9, position: 1_000_000),
+            ]
+            XCTAssertEqual(rates.peak(targetDuration: 8), expected)
+            XCTAssertEqual(SegmentBitrates.indexedPeak(points: points, durations: [length, 5.5, 3.5], targetDuration: 8), expected)
+        }
+    }
+
     func testInvalidByteIndexDoesNotProduceAPeak() {
         let points: [SegmentBitrates.IndexPoint] = [
             .init(seconds: 0, position: 1_000),
             .init(seconds: 6, position: 0),
         ]
         XCTAssertNil(SegmentBitrates.indexedPeak(points: points, durations: [6], targetDuration: 12))
+    }
+
+    private func splitAudioOriginal(video: Int, source: Int, indexed: Int) throws -> String {
+        let surround = RemuxAudioTrack(index: 1, name: "Surround", language: "eng", serverAudioUrl: "", bandwidth: 2_000_000)
+        let stereo = RemuxAudioTrack(index: 2, name: "Stereo", language: "eng", serverAudioUrl: "", bandwidth: 640_000)
+        var config = makeConfig(durationSeconds: 12, audioTracks: [surround, stereo])
+        config.primaryVideoBandwidth = video
+        config.sourceBandwidth = source
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.indexedSourcePeak = indexed
+        return try XCTUnwrap(variants(session.masterPlaylist(), uri: "media.m3u8").first)
+    }
+
+    /// The indexed peak spans every stream of the file, so the audio the group adds is not in it a second time.
+    func testIndexedPeakCountsSplitAudioOnce() throws {
+        let known = try splitAudioOriginal(video: 20_000_000, source: 21_500_000, indexed: 25_500_000)
+        XCTAssertTrue(known.contains(":BANDWIDTH=26000000,AVERAGE-BANDWIDTH=22000000,"), known)
+        let unknown = try splitAudioOriginal(video: 0, source: 0, indexed: 9_000_000)
+        XCTAssertTrue(unknown.contains(":BANDWIDTH=9000000,AVERAGE-BANDWIDTH=8000000,"), unknown)
     }
 
     func testMeasuredPeaksKeepOriginalAndBridgeAveragesSeparate() throws {
@@ -261,6 +326,20 @@ final class MasterPlaylistTests: XCTestCase {
         let originals = variants(session.masterPlaylist(), uri: "media.m3u8")
         XCTAssertTrue(originals[0].contains(":BANDWIDTH=10960000,AVERAGE-BANDWIDTH=6640000,"))
         XCTAssertTrue(originals[1].contains(":BANDWIDTH=10120000,AVERAGE-BANDWIDTH=6120000,"))
+    }
+
+    func testContainerPeakAlreadyIncludesAudio() throws {
+        let session = try gateway(audio: [serverAudio(1)])
+        defer { session.stop() }
+        session.indexedSourcePeak = 9_000_000
+        let originals = variants(session.masterPlaylist(), uri: "media.m3u8")
+        XCTAssertEqual(originals.count, 2)
+        XCTAssertTrue(try XCTUnwrap(originals.first).contains(":BANDWIDTH=9000000,"))
+        XCTAssertTrue(try XCTUnwrap(originals.last).contains(":BANDWIDTH=8480000,"))
+        session.renditionBitrates["", default: SegmentBitrates()].record(index: 0, bytes: 7_500_000, duration: 6)
+        let measured = variants(session.masterPlaylist(), uri: "media.m3u8")
+        XCTAssertTrue(try XCTUnwrap(measured.first).contains(":BANDWIDTH=10640000,"))
+        XCTAssertTrue(try XCTUnwrap(measured.last).contains(":BANDWIDTH=10120000,"))
     }
 
     func testMuxedAudioIsNotAddedToMeasuredPrimaryTwice() throws {
@@ -401,7 +480,7 @@ final class MasterPlaylistTests: XCTestCase {
     func testLocalSdrScoreWhenOpeningServerVariantFails() throws {
         let session = try gateway(audio: [serverAudio(1)], videoRange: "PQ")
         defer { session.stop() }
-        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+        session.sdrSelection = makeSdrSelection()
         session.rungsUnavailable.insert(1)
         var failure = SupplierRecoveryState()
         failure.record(.http(404), now: Date())
@@ -412,29 +491,44 @@ final class MasterPlaylistTests: XCTestCase {
         XCTAssertTrue(try XCTUnwrap(variants(master, uri: "sdr.m3u8").first).contains(",SCORE=1"))
     }
 
-    func testSdrSettingsFollowFittedSizeFrameRateAndKnownVideoRate() {
-        let full = VideoTranscoder.SDRSettings(width: 3840, height: 2160, frameRate: 30, sourceVideoRate: 90_000_000)
-        XCTAssertEqual(full.width, 1920)
-        XCTAssertEqual(full.height, 1080)
-        XCTAssertEqual(full.target, 6_000_000)
-        XCTAssertEqual(full.peak, 7_800_000)
+    func testSdrSettingsKeepTheSourceSizeAndVideoRate() {
+        let full = VideoTranscoder.SDRSettings(width: 3840, height: 2160, frameRate: 24, sourceVideoRate: 90_000_000)
+        XCTAssertEqual(full.width, 3840)
+        XCTAssertEqual(full.height, 2160)
+        XCTAssertEqual(full.target, 90_000_000)
+        let unknown = VideoTranscoder.SDRSettings(width: 3840, height: 2160, frameRate: 30, sourceVideoRate: 0)
+        XCTAssertEqual(unknown.target, 0)
         let small = VideoTranscoder.SDRSettings(width: 960, height: 540, frameRate: 24, sourceVideoRate: 0)
-        XCTAssertEqual(small.target, 1_200_000)
+        XCTAssertEqual(small.target, 0)
         let low = VideoTranscoder.SDRSettings(width: 1920, height: 1080, frameRate: 24, sourceVideoRate: 900_000)
         XCTAssertEqual(low.target, 900_000)
-        XCTAssertEqual(low.peak, 1_170_000)
+    }
+
+    func testLocalSdrLineDeclaresItsEncoderCodecsAtTheSourceSize() throws {
+        let audio = RemuxAudioTrack(index: 1, name: "Stereo", language: "eng", serverAudioUrl: "", codecs: "mp4a.40.2")
+        var config = makeConfig(durationSeconds: 12, audioTracks: [audio], videoRange: "PQ", width: 3840, height: 2160)
+        config.primaryVideoBandwidth = 31_000_000
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.sdrSelection = makeSdrSelection(width: 3840, height: 2160, videoRate: config.primaryVideoBandwidth, codecs: "hvc1.2.4.L150.B0")
+        let master = session.masterPlaylist()
+        let line = try XCTUnwrap(variants(master, uri: "sdr.m3u8").first)
+        for uri in ["media.m3u8", "sdr.m3u8"] {
+            XCTAssertTrue(try XCTUnwrap(variants(master, uri: uri).first).contains(",AVERAGE-BANDWIDTH=31000000,"))
+        }
+        XCTAssertTrue(line.contains(",VIDEO-RANGE=SDR,CODECS=\"hvc1.2.4.L150.B0,mp4a.40.2\",RESOLUTION=3840x2160,"), line)
     }
 
     func testLocalHdrPreferenceAndSharedAudioMeasurements() throws {
         let audio = RemuxAudioTrack(index: 1, name: "Stereo", language: "eng", serverAudioUrl: "", bandwidth: 200_000)
         let session = try RemuxSession(config: makeConfig(durationSeconds: 12, audioTracks: [audio], videoRange: "PQ"))
         defer { session.stop() }
-        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+        session.sdrSelection = makeSdrSelection()
         let initial = session.masterPlaylist()
         XCTAssertTrue(initial.contains("#EXT-X-VERSION:10"))
         XCTAssertTrue(try XCTUnwrap(variants(initial, uri: "media.m3u8").first).contains(",SCORE=2,"))
         let sdr = try XCTUnwrap(variants(initial, uri: "sdr.m3u8").first)
-        XCTAssertTrue(sdr.contains(":BANDWIDTH=8000000,AVERAGE-BANDWIDTH=6200000,SCORE=1,"))
+        XCTAssertTrue(sdr.contains(":BANDWIDTH=8000000,AVERAGE-BANDWIDTH=8000000,SCORE=1,"), sdr)
         XCTAssertNil(session.sdrPipeline)
         session.renditionBitrates["sdr", default: SegmentBitrates()].record(index: 0, bytes: 750_000, duration: 6)
         XCTAssertEqual(variants(session.masterPlaylist(), uri: "sdr.m3u8").first, sdr)
@@ -451,7 +545,7 @@ final class MasterPlaylistTests: XCTestCase {
     func testLocalSdrSeparatesMeasuredPeakAndAverage() throws {
         let session = try RemuxSession(config: makeConfig(durationSeconds: 12, videoRange: "PQ"))
         defer { session.stop() }
-        session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+        session.sdrSelection = makeSdrSelection()
         session.renditionBitrates["sdr", default: SegmentBitrates()].record(index: 0, bytes: 15_000_000, duration: 6)
         session.renditionBitrates["sdr", default: SegmentBitrates()].record(index: 1, bytes: 1_500_000, duration: 6)
         let line = try XCTUnwrap(variants(session.masterPlaylist(), uri: "sdr.m3u8").first)
@@ -463,7 +557,7 @@ final class MasterPlaylistTests: XCTestCase {
         for link in [6_000_000.0, 30_000_000.0] {
             let session = try gateway(audio: [serverAudio(1)], videoRange: "PQ", link: link)
             defer { session.stop() }
-            session.sdrSettings = .init(width: 1920, height: 1080, frameRate: 30, sourceVideoRate: 0)
+            session.sdrSelection = makeSdrSelection()
             let master = session.masterPlaylist()
             XCTAssertFalse(variants(master, uri: "media.m3u8").isEmpty)
             let server = !variants(master, uri: "t0.m3u8").isEmpty

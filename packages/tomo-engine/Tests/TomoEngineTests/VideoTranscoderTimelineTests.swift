@@ -86,14 +86,18 @@ final class VideoTranscoderTimelineTests: XCTestCase {
         return (inputSpan, outputSpan, outPts.count, !(order == AV_FIELD_PROGRESSIVE || order == AV_FIELD_UNKNOWN))
     }
 
-    private func sdrFrames(_ transfer: String, size: String = "320x180", outputSize: (Int32, Int32) = (320, 180),
-                           renderer: () -> VideoTranscoder.SDRRender?) throws -> String {
-        let url = try fixture("timeline-sdr-\(transfer)-\(size).mp4", [
+    private func hdrFixture(_ transfer: String, size: String) throws -> URL {
+        try fixture("timeline-sdr-\(transfer)-\(size).mp4", [
             "-f", "lavfi", "-i", "testsrc2=size=\(size):rate=24:duration=1",
             "-pix_fmt", "yuv420p10le", "-c:v", "libx265", "-preset", "ultrafast",
             "-x265-params", "colorprim=bt2020:transfer=\(transfer):colormatrix=bt2020nc",
             "-tag:v", "hvc1", "-an",
         ])
+    }
+
+    private func sdrFrames(_ transfer: String, size: String = "320x180", encoder: VideoTranscoder.SDREncoder = .hevcMain10,
+                           renderer: () -> VideoTranscoder.SDRRender?) throws -> String {
+        let url = try hdrFixture(transfer, size: size)
         var ctx: UnsafeMutablePointer<AVFormatContext>?
         defer { avformat_close_input(&ctx) }
         XCTAssertGreaterThanOrEqual(avformat_open_input(&ctx, url.path, nil, nil), 0)
@@ -101,17 +105,21 @@ final class VideoTranscoderTimelineTests: XCTestCase {
         XCTAssertGreaterThanOrEqual(avformat_find_stream_info(input, nil), 0)
         let stream = try XCTUnwrap(input.pointee.streams[0])
         let original = stream.pointee.codecpar.pointee
-        let settings = VideoTranscoder.SDRSettings(width: original.width, height: original.height, frameRate: 24, sourceVideoRate: 0)
-        let converter = try XCTUnwrap(VideoTranscoder.makeSdr(stream: stream, frameRate: 24, settings: settings, renderer: renderer))
+        var settings = VideoTranscoder.SDRSettings(width: original.width, height: original.height, frameRate: 24, sourceVideoRate: 0)
+        settings.encoder = encoder
+        let converter = try XCTUnwrap(VideoTranscoder.makeSdr(stream: stream, settings: settings, renderer: renderer))
         let params = try XCTUnwrap(converter.encoderParameters).pointee
         XCTAssertEqual(stream.pointee.codecpar.pointee.bit_rate, original.bit_rate)
         XCTAssertEqual(params.bit_rate, Int64(settings.target))
-        XCTAssertEqual(params.codec_id, AV_CODEC_ID_H264)
+        XCTAssertEqual(params.codec_id, encoder == .h264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC)
+        if params.format != AV_PIX_FMT_VIDEOTOOLBOX.rawValue {
+            XCTAssertEqual(params.format, (encoder == .hevcMain10 ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12).rawValue)
+        }
         XCTAssertEqual(params.color_trc, AVCOL_TRC_BT709)
         XCTAssertEqual(params.color_primaries, AVCOL_PRI_BT709)
         XCTAssertEqual(params.color_space, AVCOL_SPC_BT709)
-        XCTAssertEqual(params.width, outputSize.0)
-        XCTAssertEqual(params.height, outputSize.1)
+        XCTAssertEqual(params.width, original.width)
+        XCTAssertEqual(params.height, original.height)
         var packet = av_packet_alloc()
         defer { av_packet_free(&packet) }
         let pkt = try XCTUnwrap(packet)
@@ -129,23 +137,151 @@ final class VideoTranscoderTimelineTests: XCTestCase {
         return try XCTUnwrap(converter.toneMapReport)
     }
 
-    func testSdrWithoutMetalUsesPixelTransfer() throws {
-        let report = try sdrFrames("smpte2084") { nil }
-        XCTAssertTrue(report.contains("status 0"), report)
+    func testDirectRatesPrecedeEstimatesAndLiveRatesUseOnlyTheSelectedProgram() throws {
+        let input = try XCTUnwrap(avformat_alloc_context())
+        defer { avformat_free_context(input) }
+        let video = try XCTUnwrap(avformat_new_stream(input, nil))
+        let audio = try XCTUnwrap(avformat_new_stream(input, nil))
+        var config = makeConfig(durationSeconds: 12)
+        func rate() -> Int { RemuxSession.InputBitrates(input, videoIn: 0, config: config).video }
+        XCTAssertEqual(rate(), 0)
+        audio.pointee.codecpar.pointee.bit_rate = 192_000
+        config.sourceBandwidth = 192_000
+        XCTAssertEqual(rate(), 0)
+        config.sourceBandwidth = 5_000_000
+        XCTAssertEqual(rate(), 4_808_000)
+        input.pointee.bit_rate = 8_000_000
+        config.primaryVideoBandwidth = 6_000_000
+        config.videoRateEstimated = true
+        XCTAssertEqual(rate(), 7_808_000)
+        let other = try XCTUnwrap(avformat_new_stream(input, nil))
+        other.pointee.codecpar.pointee.bit_rate = 3_000_000
+        XCTAssertEqual(rate(), 4_808_000)
+        let live = RemuxSession.InputBitrates(input, videoIn: 0, config: config, programRate: 4_000_000, programStreams: [0, 1])
+        XCTAssertEqual(live.video, 3_808_000)
+        config.videoRateEstimated = false
+        XCTAssertEqual(rate(), 6_000_000)
+        av_dict_set(&video.pointee.metadata, "BPS", "7600000", 0)
+        XCTAssertEqual(rate(), 7_600_000)
+        video.pointee.codecpar.pointee.bit_rate = 7_500_000
+        XCTAssertEqual(rate(), 7_500_000)
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.inputBitrates = .init(input, videoIn: 0, config: config)
+        XCTAssertTrue(session.masterPlaylist().contains("AVERAGE-BANDWIDTH=7500000"))
     }
 
-    func testMetalFitsWideHdrIntoTheEncoderSurface() throws {
-        guard let render = VideoTranscoder.metalRenderer() else { throw XCTSkip("Metal unavailable") }
-        let report = try sdrFrames("smpte2084", size: "2048x864", outputSize: (1920, 810)) {
-            { src, dst, space in
-                XCTAssertEqual(CVPixelBufferGetWidth(src), 2048)
-                XCTAssertEqual(CVPixelBufferGetWidth(dst), 1920)
-                XCTAssertEqual(CVPixelBufferGetHeight(dst), 810)
-                XCTAssertEqual(CVPixelBufferGetPixelFormatType(dst), kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange)
-                try render(src, dst, space)
+    func testPrimaryEncoderUsesResolvedVideoRateWhileAdmissionUsesTheWholeInput() throws {
+        let url = try hdrFixture("smpte2084", size: "320x180")
+        var ctx: UnsafeMutablePointer<AVFormatContext>?
+        defer { avformat_close_input(&ctx) }
+        XCTAssertGreaterThanOrEqual(avformat_open_input(&ctx, url.path, nil, nil), 0)
+        let input = try XCTUnwrap(ctx)
+        XCTAssertGreaterThanOrEqual(avformat_find_stream_info(input, nil), 0)
+        let stream = try XCTUnwrap(input.pointee.streams[0])
+        stream.pointee.codecpar.pointee.bit_rate = 0
+        av_dict_set(&stream.pointee.metadata, "BPS", "16000000", 0)
+        input.pointee.bit_rate = 20_000_000
+        var config = makeConfig(durationSeconds: 12, bandwidth: 4_000_000)
+        config.sourceBandwidth = 5_000_000
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        let rates = RemuxSession.InputBitrates(input, videoIn: 0, config: config)
+        let encoder = try XCTUnwrap(VideoTranscoder(inputStream: stream, videoRate: rates.video))
+        XCTAssertEqual(encoder.encoderParameters?.pointee.bit_rate, 16_000_000)
+        session.stateLock.lock()
+        XCTAssertEqual(session.sourceBandwidth, 5_000_000)
+        session.inputBitrates = rates
+        XCTAssertEqual(session.sourceBandwidth, 20_000_000)
+        session.stateLock.unlock()
+        XCTAssertTrue(session.masterPlaylist().contains("AVERAGE-BANDWIDTH=16000000"))
+    }
+
+    func testH264FallbackMatchesTheMasterAndLeavesTheHdrCopyIntact() throws {
+        let url = try hdrFixture("smpte2084", size: "320x180")
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 1, inputUrl: url.path, videoRange: "PQ",
+                                                         codecs: "hvc1.2.4.L60.B0", width: 320, height: 180, frameRate: 24))
+        defer { session.stop() }
+        session.start()
+        let original = try Data(contentsOf: XCTUnwrap(session.initSegmentURL()))
+        let hdr = try XCTUnwrap(VideoCodecDeclaration.fromInit(original))
+        XCTAssertTrue(hdr.hasPrefix("hvc1."))
+        let wanted = VideoTranscoder.SDRSettings(width: 320, height: 180, frameRate: 24, sourceVideoRate: 500_000)
+        let fallback = try XCTUnwrap(FragmentBuffer(input: original).withInput { input in
+            session.resolvedSdr(wanted, input: input, videoIn: 0) { stream in
+                stream.pointee.codecpar.pointee.codec_id == AV_CODEC_ID_H264 && DeviceDecode.canDecode(stream: stream)
             }
+        })
+        XCTAssertEqual(fallback.settings.encoder, .h264)
+        XCTAssertTrue(fallback.configuration.codecs.hasPrefix("avc1."))
+        XCTAssertNil(FragmentBuffer(input: original).withInput { input in
+            session.resolvedSdr(wanted, input: input, videoIn: 0) { _ in false }
+        })
+        XCTAssertTrue(session.sdrRejections.contains { $0.hasPrefix("hevcMain ") })
+        XCTAssertTrue(session.sdrRejections.last?.hasPrefix("h264 ") == true)
+        XCTAssertFalse(session.hasFailed)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-init.mp4").path))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-probe-init.mp4").path))
+        session.stateLock.lock()
+        session.sdrSelection = fallback
+        session.stateLock.unlock()
+        let master = session.masterPlaylist()
+        XCTAssertTrue(master.contains("CODECS=\"\(hdr)\""), master)
+        XCTAssertTrue(master.contains("VIDEO-RANGE=SDR,CODECS=\"\(fallback.configuration.codecs)\",RESOLUTION=320x180"), master)
+        let header = try Data(contentsOf: XCTUnwrap(session.sdrFile(nil, request: SegmentRequest())))
+        XCTAssertEqual(VideoCodecDeclaration.configuration(in: header), fallback.configuration)
+        let fragment = try Data(contentsOf: XCTUnwrap(session.sdrFile(0, request: SegmentRequest())))
+        let reading = try XCTUnwrap(CopySegmentIndependenceTests.read(initSegment: header, fragment: fragment, index: 0))
+        XCTAssertEqual(reading.decoded, 24)
+        XCTAssertEqual(try Data(contentsOf: XCTUnwrap(session.initSegmentURL())), original)
+    }
+
+    func testReopenedEncoderCannotReplaceInitWithDifferentCodecs() throws {
+        let url = try hdrFixture("smpte2084", size: "320x180")
+        var context: UnsafeMutablePointer<AVFormatContext>?
+        defer { avformat_close_input(&context) }
+        XCTAssertGreaterThanOrEqual(avformat_open_input(&context, url.path, nil, nil), 0)
+        let input = try XCTUnwrap(context)
+        XCTAssertGreaterThanOrEqual(avformat_find_stream_info(input, nil), 0)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 1))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "sdr", inputStreams: [0], transcoder: nil)
+        defer { video.freeMuxer() }
+        let map = session.dir.appendingPathComponent(video.initName)
+        let first = RemuxSession.Rendition(prefix: "sdr", inputStreams: [0], transcoder: nil)
+        XCTAssertTrue(session.buildMuxer(for: first, input: input))
+        first.freeMuxer()
+        let previous = try Data(contentsOf: map)
+        let config = try XCTUnwrap(VideoCodecDeclaration.configuration(in: previous))
+        let different = VideoCodecDeclaration.Configuration(codecs: "avc1.640028", width: config.width, height: config.height,
+                                                             isBT709VideoRange: config.isBT709VideoRange)
+        var error: String?
+        XCTAssertFalse(session.buildMuxer(for: video, input: input, expectedVideo: different, onFailure: { error = $0 }))
+        XCTAssertTrue(try XCTUnwrap(error).contains("hvc1."))
+        XCTAssertEqual(try Data(contentsOf: map), previous)
+    }
+
+    func testMetalRendersIntoAnEncoderSurfaceOfTheSourceSizeAtEitherDepth() throws {
+        guard let render = VideoTranscoder.metalRenderer() else { throw XCTSkip("Metal unavailable") }
+        for encoder in [VideoTranscoder.SDREncoder.hevcMain10, .hevcMain, .h264] {
+            let format = encoder == .hevcMain10 ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+            let report = try sdrFrames("smpte2084", size: "2048x864", encoder: encoder) {
+                { src, dst, space in
+                    XCTAssertEqual(CVPixelBufferGetWidth(dst), 2048)
+                    XCTAssertEqual(CVPixelBufferGetHeight(dst), 864)
+                    XCTAssertEqual(CVPixelBufferGetPixelFormatType(dst), format)
+                    try render(src, dst, space)
+                }
+            }
+            XCTAssertEqual(report, "Metal pq -> bt709")
         }
-        XCTAssertEqual(report, "Metal pq -> bt709")
+    }
+
+    func testSdrWithoutMetalKeepsEitherDepth() throws {
+        for encoder in [VideoTranscoder.SDREncoder.hevcMain10, .hevcMain, .h264] {
+            let report = try sdrFrames("smpte2084", encoder: encoder) { nil }
+            XCTAssertTrue(report.contains("status 0"), report)
+        }
     }
 
     func testMetalUsesTheFrameTransferAndFallsBackOnTheFailedFrame() throws {

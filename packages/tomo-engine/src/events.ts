@@ -46,6 +46,8 @@ export interface EngineTrackPlan {
 export interface EnginePlan {
   token: string;
   video?: EngineTrackPlan;
+  localSdr?: { codecs: string; width: number; height: number };
+  sdrRejections?: string[];
   audio: EngineTrackPlan[];
 }
 
@@ -86,12 +88,17 @@ function reportEnginePlan(plan: EnginePlan): void {
   // The engine's own account of what it did, which is the only one that
   // reaches a physical Apple TV: NSLog does not, and probing the output
   // stream infers rather than reports.
+  const sdr = {
+    ...(plan.localSdr && { localSdr: plan.localSdr }),
+    ...(plan.sdrRejections?.length && { sdrRejections: plan.sdrRejections }),
+  };
   engineLog().info("Local remux engine plan", {
     service: "LocalRemux",
     video: plan.video ? describeTrack(plan.video) : "none (audio-only)",
     audio: plan.audio.map(describeTrack),
+    ...sdr,
   });
-  probeEmit("enginePlan", { video: plan.video, audio: plan.audio });
+  probeEmit("enginePlan", { video: plan.video, audio: plan.audio, ...sdr });
 }
 
 export function watchEnginePlan(): void {
