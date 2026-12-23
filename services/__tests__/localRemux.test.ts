@@ -1758,6 +1758,25 @@ describe("subtitleRenditions", () => {
   });
 });
 
+describe("scrubbing preferences", () => {
+  afterEach(() => updateUiPreferences({ scrubThumbnails: true, sampleIFrames: true }));
+
+  it.each([
+    [true, true],
+    [true, false],
+    [false, true],
+    [false, false],
+  ])("passes thumbnails=%s and sampling=%s to the engine and gates only the server rendition on thumbnails", async (scrubThumbnails, sampleIFrames) => {
+    updateUiPreferences({ scrubThumbnails, sampleIFrames });
+    const video = item();
+    await startLocalRemux(video);
+    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ scrubThumbnails, sampleIFrames });
+    const plan = await serverIFramePlan(video);
+    if (scrubThumbnails) expect(plan).toMatchObject({ transcode: true });
+    else expect(plan).toBeNull();
+  });
+});
+
 describe("serverIFramePlan", () => {
   it("encodes every source's frames as the SDR rendition, declared by the cap the provider holds them under", async () => {
     const plan = await serverIFramePlan(

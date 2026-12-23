@@ -126,6 +126,7 @@ extension RemuxSession {
     /// The I-frame timeline, fixed once from the first keyframe's anchor: the playlist goes out from it
     /// without a grab, and the store's fragments are numbered by it.
     private func iframeTimeline() -> IFrameEntries? {
+        guard config.scrubThumbnails else { return nil }
         _ = waitUntil(deadline: Self.iframeAnchorWaitSeconds) { [weak self] in
             guard let self else { return true }
             self.stateLock.lock()

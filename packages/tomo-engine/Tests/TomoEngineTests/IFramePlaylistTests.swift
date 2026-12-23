@@ -157,6 +157,38 @@ final class IFramePlaylistTests: XCTestCase {
                        ["#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=2000000,AVERAGE-BANDWIDTH=2000000,CODECS=\"avc1.640028\",RESOLUTION=1920x800,VIDEO-RANGE=SDR,URI=\"iframes.m3u8\""])
     }
 
+    func testScrubbingOffOmitsTheRenditionAndRejectsRequestsEvenWithAPlannedVideo() throws {
+        var config = makeConfig(durationSeconds: 60, codecs: "avc1.640028,mp4a.40.2", bandwidth: 8_000_000)
+        config.scrubThumbnails = false
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.iframeTranscodes = false
+        session.sessionAnchorSeconds = 0
+
+        XCTAssertTrue(iframeLines(session.masterPlaylist()).isEmpty)
+        guard case .notFound = session.iframePlaylistResponse() else { return XCTFail("unexpected playlist") }
+        guard case .notFound = session.iframeInitResponse() else { return XCTFail("unexpected init") }
+        guard case .notFound = session.iframeFragmentResponse(0) else { return XCTFail("unexpected fragment") }
+        session.notePlayerBuffer(aheadSeconds: 600, sinceSeek: false)
+        XCTAssertFalse(session.iframeSamplingStarted)
+        XCTAssertNil(session.iframeGrabber)
+    }
+
+    func testSamplingOffKeepsTheRenditionAvailableOnDemand() throws {
+        var config = makeConfig(durationSeconds: 60, codecs: "avc1.640028,mp4a.40.2", bandwidth: 8_000_000)
+        config.sampleIFrames = false
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.iframeTranscodes = false
+        session.sessionAnchorSeconds = 0
+
+        XCTAssertEqual(iframeLines(session.masterPlaylist()).count, 1)
+        guard case .data = session.iframePlaylistResponse() else { return XCTFail("missing playlist") }
+        session.notePlayerBuffer(aheadSeconds: 600, sinceSeek: false)
+        XCTAssertFalse(session.iframeSamplingStarted)
+        XCTAssertNil(session.iframeGrabber)
+    }
+
     /// No source read for the sample until AVPlayer holds its reservoir; the item's next master declares the mean.
     func testASampleTakenAfterStartupIsDeclaredByTheItemsNextMaster() throws {
         let item = "sample-\(UUID().uuidString)"

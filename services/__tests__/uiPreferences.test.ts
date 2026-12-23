@@ -9,6 +9,8 @@ describe("uiPreferences", () => {
     expect(DEFAULT_UI_PREFERENCES).toEqual({
       version: 2,
       devicePosters: true,
+      scrubThumbnails: true,
+      sampleIFrames: true,
       serverTranscoding: "fileOnly",
       cardTheme: { id: "gold", name: "", accent: "#FFC312" },
       background: "artwork",
@@ -143,6 +145,17 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ findLyrics: 0, listenForLyrics: "off", saveLyrics: null }))).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences("{not json")).toEqual(DEFAULT_UI_PREFERENCES);
     expect(parseUiPreferences(undefined)).toEqual(DEFAULT_UI_PREFERENCES);
+  });
+
+  it("preserves each scrubbing choice independently, defaulting missing or malformed choices to on", () => {
+    expect(parseUiPreferences({ version: 2 })).toMatchObject({ scrubThumbnails: true, sampleIFrames: true });
+    expect(parseUiPreferences({ scrubThumbnails: false, sampleIFrames: "on" })).toMatchObject({ scrubThumbnails: false, sampleIFrames: true });
+    expect(parseUiPreferences({ scrubThumbnails: 0, sampleIFrames: false })).toMatchObject({ scrubThumbnails: true, sampleIFrames: false });
+    updateUiPreferences({ sampleIFrames: false });
+    updateUiPreferences({ scrubThumbnails: false });
+    updateUiPreferences({ scrubThumbnails: true });
+    expect(parseUiPreferences(Settings.get(UI_PREFERENCES_KEY))).toMatchObject({ scrubThumbnails: true, sampleIFrames: false });
+    updateUiPreferences({ sampleIFrames: true });
   });
 
   it("persists a change and tells subscribers", () => {
