@@ -62,6 +62,10 @@ export interface EngineSessionConfig {
   readAheadSegments: number;
   /** Segments a session cuts before any player asks for one (a prewarm); absent or 0 is no limit. */
   idleReadAheadSegments?: number;
+  /** Offer an I-frame rendition for scrubbing (default true). */
+  scrubThumbnails?: boolean;
+  /** Sample that rendition after startup to learn its average bandwidth (default true). */
+  sampleIFrames?: boolean;
   startOffsetSeconds: number;
   tiers: EngineTierConfig[];
   isLive: boolean;

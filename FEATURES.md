@@ -39,6 +39,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Chapters in the player panel, with pictures             | Yes      | No           | No  |                                                                                            |
 | Favorite from the player controls                       | Yes      | No           | No  |                                                                                            |
 | Scrubbing shows frames                                  | Yes      | Yes          | Yes | Dolby Vision frames are converted to SDR at up to 1080p. None on live channels             |
+| Scrubbing preview and background sampling switches      | Yes      | No           | No  | In Settings under Playback. Both are on by default and apply to the next video             |
 | Multi-episode files show their range, S01E01-E02        | Yes      | Yes          | Yes |                                                                                            |
 | Loading screen names what playback is waiting on        | Yes      | Yes          | Yes |                                                                                            |
 | Error screen with an error code                         | Yes      | Yes          | Yes |                                                                                            |

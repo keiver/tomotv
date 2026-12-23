@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.8.3
+
+- File sessions accept `scrubThumbnails` and `sampleIFrames`. Both default to on. A player can keep scrub previews and skip the background reads used to estimate their average bandwidth. `IFramePlaylistTests`.
+
 ## 1.8.2
 
 - A jump while the player still waits on an earlier segment plays on. Two waiting requests more than 2 segments apart each restarted the pipeline at its own segment about once a second, so on a video the engine re-encodes neither was ever finished (a Mac log: 69 restarts in 37 s, none of the segments asked for served). A request no longer restarts the pipeline once its track has asked for a segment more than 2 away, and of the requests still waiting near the playhead only the lowest does, on one track or across the video and audio tracks; one held back seeks as soon as nothing lower waits. `WaitingRequestSeekTests`.

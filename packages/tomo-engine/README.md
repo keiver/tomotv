@@ -111,6 +111,18 @@ const masterUrl = await startSession(liveSessionConfig({ inputUrl, itemId, httpH
   (`EngineLiveEvent`, with the reason and the tries it took); `subscribeEngineFailure` hands the
   failure that ends the session. `progress()` carries `bufferedSeconds`.
 
+## Scrubbing
+
+Both `EngineSessionConfig` options default to `true` for file sessions.
+
+- `scrubThumbnails: false` omits the I-frame rendition from the master and skips its background
+  reads. Seeking and chapter stills remain available.
+- `sampleIFrames: false` skips the background bandwidth measurement. Thumbnails can still be
+  requested while scrubbing. The master uses a previously measured mean or the peak as its estimate.
+
+For a separate server stream, omit the I-frame provider and its master playlist entry when
+scrub thumbnails are off.
+
 ## Provider connection limits
 
 Every read that names a provider (`originKey`, `liveOriginKey` on a session config) takes a lease
