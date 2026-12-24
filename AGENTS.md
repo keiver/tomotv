@@ -2,6 +2,10 @@
 
 ## Communication
 
+Keep replies short. Lead with the answer, give the evidence that matters, and skip repeated background.
+
+When reporting remaining code work, list only actionable code changes. Keep pending validation out of the issue list and mention it briefly at the end as a reminder.
+
 Always respond directly to the user before making changes, including when a new message arrives during ongoing work. Answer their questions and address their concerns or corrections first, even when the same message also requests an action. A progress update alone does not count as an answer. Treat discussion as discussion unless the user also authorizes changes.
 
 ## Project Structure & Module Organization
