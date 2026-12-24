@@ -4,6 +4,7 @@
  */
 import { appendUnique, useServerSearch } from "@/hooks/useServerSearch";
 import { searchVideos } from "@/services/jellyfinApi";
+import { notifyRemoteUserData } from "@/services/jellyfin/events";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import React, { forwardRef, useImperativeHandle } from "react";
 import TestRenderer, { act } from "react-test-renderer";
@@ -246,4 +247,16 @@ it("keeps the previous term's live cards on screen until the new term's land", a
     finishNewLive([item("new-channel")]);
   });
   expect(latest().liveResults.map(({ Id }) => Id)).toEqual(["new-channel"]);
+});
+
+it("moves a result to the progress another device saved, without searching again", async () => {
+  mockSearch.mockResolvedValueOnce({ items: [item("a"), item("b")], next: null });
+  const latest = await mount();
+  act(() => latest().search("film"));
+  await act(async () => {
+    jest.advanceTimersByTime(300);
+  });
+  act(() => notifyRemoteUserData("b", { PlaybackPositionTicks: 700, Played: false }));
+  expect(latest().items.map((video) => video.UserData?.PlaybackPositionTicks)).toEqual([undefined, 700]);
+  expect(mockSearch).toHaveBeenCalledTimes(1);
 });

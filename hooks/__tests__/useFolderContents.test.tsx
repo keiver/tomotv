@@ -9,6 +9,8 @@ import TestRenderer, { act } from "react-test-renderer";
 import { useFolderContents } from "@/hooks/useFolderContents";
 import { clearFolderContentsCache, requestReshuffle } from "@/services/folderContentsCache";
 import { addFavoriteIds, clearFavoriteIdsCache } from "@/services/favoritesCache";
+import { CACHE } from "@/constants/app";
+import { notifyPlayedChange, notifyRemoteUserData } from "@/services/jellyfin/events";
 import { clearPlayedCache, markPlayed } from "@/services/playedCache";
 import { EMPTY_FILTERS, JellyfinItem, LibraryFilters } from "@/types/jellyfin";
 import { folderWatchedProgress } from "@/utils/resumeProgress";
@@ -23,7 +25,6 @@ import {
   invalidateFolderReads,
   subscribeItemRemoved,
   subscribeItemRemoving,
-  subscribePlayedChange,
   subscribeResumeChange,
   subscribeRecordingsChange,
   subscribeAuthChange,
@@ -46,7 +47,6 @@ jest.mock("@/services/jellyfinApi", () => ({
   subscribeFavoriteChange: jest.fn(() => jest.fn()),
   subscribeItemRemoved: jest.fn(() => jest.fn()),
   subscribeItemRemoving: jest.fn(() => jest.fn()),
-  subscribePlayedChange: jest.fn(() => jest.fn()),
   subscribeResumeChange: jest.fn(() => jest.fn()),
   subscribeRecordingsChange: jest.fn(() => jest.fn()),
   subscribeAuthChange: jest.fn(() => jest.fn()),
@@ -57,12 +57,9 @@ const mockFolder = fetchFolderContents as jest.Mock;
 const mockShuffledPage = fetchShuffledPage as jest.Mock;
 const mockPlaylist = fetchPlaylistContents as jest.Mock;
 const mockFavoriteIds = fetchFavoriteIds as jest.Mock;
-const mockSubscribePlayed = subscribePlayedChange as jest.Mock;
 const mockSubscribeResume = subscribeResumeChange as jest.Mock;
 const mockDetails = fetchVideoDetails as jest.Mock;
 
-/** The played-change callback the hook registered last (fires the pub/sub by hand). */
-const lastPlayedListener = (): ((itemId: string, played: boolean) => void) => mockSubscribePlayed.mock.calls[mockSubscribePlayed.mock.calls.length - 1][0];
 /** The resume-change callback the hook registered last. */
 const lastResumeListener = (): ((itemId?: string, positionTicks?: number) => void) => mockSubscribeResume.mock.calls[mockSubscribeResume.mock.calls.length - 1][0];
 
@@ -293,7 +290,7 @@ describe("useFolderContents", () => {
 
       await act(async () => {
         markPlayed("a", true); // the real notifier updates the map before firing
-        lastPlayedListener()("a", true);
+        notifyPlayedChange("a", true);
       });
 
       expect(ref.current!.get().items.find((i) => i.Id === "a")?.UserData?.Played).toBe(true);
@@ -308,7 +305,7 @@ describe("useFolderContents", () => {
       });
 
       await act(async () => {
-        lastPlayedListener()("a", false);
+        notifyPlayedChange("a", false);
       });
 
       expect(ref.current!.get().items.map((i) => i.Id)).toEqual(["b"]);
@@ -322,7 +319,7 @@ describe("useFolderContents", () => {
       });
 
       await act(async () => {
-        lastPlayedListener()("b", true);
+        notifyPlayedChange("b", true);
       });
 
       expect(ref.current!.get().items.map((i) => i.Id)).toEqual(["a"]);
@@ -338,13 +335,13 @@ describe("useFolderContents", () => {
 
       await act(async () => {
         markPlayed("series-1", true);
-        lastPlayedListener()("series-1", true);
+        notifyPlayedChange("series-1", true);
       });
       expect(folderWatchedProgress(ref.current!.get().items[0])).toBe(1);
 
       await act(async () => {
         markPlayed("e1", false);
-        lastPlayedListener()("e1", false);
+        notifyPlayedChange("e1", false);
         // The normal background read must apply even when the aggregate returns to its original value.
         const calls = (useAppStateRefresh as jest.Mock).mock.calls;
         calls[calls.length - 1][0]();
@@ -370,7 +367,7 @@ describe("useFolderContents", () => {
 
       await act(async () => {
         markPlayed("series-1", false);
-        lastPlayedListener()("series-1", false);
+        notifyPlayedChange("series-1", false);
       });
 
       expect(ref.current!.get().items[0].UserData?.Played).toBe(false);
@@ -395,7 +392,7 @@ describe("useFolderContents", () => {
 
       await act(async () => {
         markPlayed("season-1", false);
-        lastPlayedListener()("season-1", false);
+        notifyPlayedChange("season-1", false);
       });
 
       expect(ref.current!.get().items.map((i) => i.UserData?.Played)).toEqual([false, false]);
@@ -410,7 +407,7 @@ describe("useFolderContents", () => {
 
       await act(async () => {
         markPlayed("season-1", false);
-        lastPlayedListener()("season-1", false);
+        notifyPlayedChange("season-1", false);
       });
 
       expect(ref.current!.get().items.map((i) => i.Id)).toEqual(["other"]);
@@ -1061,7 +1058,7 @@ describe("useFolderContents", () => {
       const ref = await mount("folder-1");
       await act(async () => {
         markPlayed("e2", true);
-        lastPlayedListener()("e2", true);
+        notifyPlayedChange("e2", true);
       });
       expect(ids(ref)).toEqual(["e1", "e2"]);
       expect(ref.current!.get().items[1].UserData?.Played).toBe(true);
@@ -1455,5 +1452,42 @@ describe("useFolderContents", () => {
         }
       });
     });
+  });
+});
+
+describe("useFolderContents while another device plays", () => {
+  it("shows the server's newer answer after this device's mark on the same card has aged", async () => {
+    clearFolderContentsCache();
+    clearPlayedCache();
+    const now = jest.spyOn(Date, "now").mockReturnValue(NOW);
+    const film = (Played: boolean) => ({ items: [{ Id: "film", Name: "film", Type: "Movie", UserData: { Played, IsFavorite: false } }], total: 1 });
+    mockFolder.mockReset().mockResolvedValue(film(false));
+    const ref = await mount("marked-folder");
+    const showAgain = async () => {
+      const [refreshWhenShown] = (useAppStateRefresh as jest.Mock).mock.lastCall;
+      await act(async () => refreshWhenShown());
+      return ref.current!.get().items[0].UserData?.Played;
+    };
+    act(() => {
+      markPlayed("film", true);
+      notifyPlayedChange("film", true);
+    });
+    expect(ref.current!.get().items[0].UserData?.Played).toBe(true);
+    expect(await showAgain()).toBe(true);
+    now.mockReturnValue(NOW + CACHE.DEFAULT_TTL_MS);
+    expect(await showAgain()).toBe(false);
+    now.mockRestore();
+  });
+
+  it("moves an open folder's card to its progress, then to watched, without reading the folder again", async () => {
+    clearFolderContentsCache();
+    clearPlayedCache();
+    mockFolder.mockReset().mockResolvedValue({ items: [{ Id: "film", Name: "film", Type: "Movie", UserData: { PlaybackPositionTicks: 100, IsFavorite: false } }], total: 1 });
+    const ref = await mount("remote-folder");
+    act(() => notifyRemoteUserData("film", { PlaybackPositionTicks: 700, Played: false }));
+    expect(ref.current!.get().items[0].UserData).toMatchObject({ PlaybackPositionTicks: 700, Played: false });
+    act(() => notifyRemoteUserData("film", { PlaybackPositionTicks: 0, Played: true }));
+    expect(ref.current!.get().items[0].UserData).toMatchObject({ PlaybackPositionTicks: 0, Played: true });
+    expect(mockFolder).toHaveBeenCalledTimes(1);
   });
 });

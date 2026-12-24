@@ -1,7 +1,8 @@
 /**
  * One websocket to the active server, open only while something wants it (a SyncPlay
- * group). Messages are {MessageType, Data, MessageId}; subscribers register per type.
- * Keepalive and reconnect are handled here; the caller only opens and closes.
+ * group, the Home screen's user-data sync). Each holder opens and closes under its own
+ * name; the socket stays up while any holder wants it. Messages are {MessageType, Data,
+ * MessageId}; subscribers register per type. Keepalive and reconnect are handled here.
  */
 import { logger } from "@/utils/logger";
 import { AppState, AppStateStatus, NativeEventSubscription } from "react-native";
@@ -15,10 +16,16 @@ export interface ServerSocketMessage {
   MessageId?: string;
 }
 
+/** The longest wait between retries outside a SyncPlay group. */
+const IDLE_RECONNECT_MAX_MS = 300_000;
+/** A socket that closed sooner than this keeps the retry delay growing. */
+const STABLE_MS = 30_000;
+
 type Listener = (data: unknown) => void;
 
 let socket: WebSocket | null = null;
 let wanted = false;
+const holders = new Set<string>();
 let attempt = 0;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null;
@@ -101,7 +108,7 @@ function dispatch(raw: string): void {
 function scheduleReconnect(): void {
   if (!wanted || reconnectTimer) return;
   const ladder = SYNC_PLAY.RECONNECT_BACKOFF_MS;
-  const delay = ladder[Math.min(attempt, ladder.length - 1)];
+  const delay = holders.has("syncplay") ? ladder[Math.min(attempt, ladder.length - 1)] : Math.min(ladder[0] * 2 ** attempt, IDLE_RECONNECT_MAX_MS);
   attempt += 1;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
@@ -111,6 +118,9 @@ function scheduleReconnect(): void {
 
 async function connect(): Promise<void> {
   if (!wanted || socket) return;
+  // A pending slow retry would hold back this attempt's own.
+  if (reconnectTimer) clearTimeout(reconnectTimer);
+  reconnectTimer = null;
   const config = await getConfig();
   if (!wanted || socket) return;
   if (!config.server || !config.apiKey) {
@@ -121,9 +131,11 @@ async function connect(): Promise<void> {
   const url = `${config.server.replace(/^http/, "ws")}/socket?ApiKey=${encodeURIComponent(config.apiKey)}&deviceId=${encodeURIComponent(config.deviceId)}`;
   const ws = new WebSocket(url);
   socket = ws;
+  let openedAt = Infinity;
   ws.onopen = () => {
     if (socket !== ws) return;
-    attempt = 0;
+    openedAt = Date.now();
+    if (holders.has("syncplay")) attempt = 0;
     logger.info("Server socket open", { service: "ServerSocket" });
     flushOpenWaiters();
     openListeners.forEach((cb) => cb());
@@ -139,6 +151,7 @@ async function connect(): Promise<void> {
   ws.onclose = () => {
     if (socket !== ws) return;
     socket = null;
+    if (Date.now() - openedAt >= STABLE_MS) attempt = 0;
     if (keepAliveTimer) clearInterval(keepAliveTimer);
     keepAliveTimer = null;
     // A socket that closed will not open: whoever waits on it stops waiting now.
@@ -177,16 +190,28 @@ function handleAppState(state: AppStateStatus): void {
   }
 }
 
-export function openServerSocket(): void {
+/** A new account or server: the open socket speaks for the old credentials, so it reconnects. */
+function handleAuthChange(): void {
+  teardownSocket();
+  if (!wanted || AppState.currentState === "background") return;
+  attempt = 0;
+  void connect();
+}
+
+export function openServerSocket(holder = "syncplay"): void {
+  holders.add(holder);
   wanted = true;
   if (!appStateSubscription) appStateSubscription = AppState.addEventListener("change", handleAppState);
-  if (!authSubscription) authSubscription = subscribeAuthChange(closeServerSocket);
+  if (!authSubscription) authSubscription = subscribeAuthChange(handleAuthChange);
   if (AppState.currentState === "background") return;
   attempt = 0;
   void connect();
 }
 
-export function closeServerSocket(): void {
+/** Releases this holder; the socket closes once no holder wants it. */
+export function closeServerSocket(holder = "syncplay"): void {
+  holders.delete(holder);
+  if (holders.size > 0) return;
   wanted = false;
   teardownSocket();
   appStateSubscription?.remove();
@@ -196,6 +221,7 @@ export function closeServerSocket(): void {
 }
 
 export function resetServerSocketForTests(): void {
+  holders.clear();
   closeServerSocket();
   listeners.clear();
   openListeners.clear();

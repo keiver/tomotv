@@ -40,6 +40,7 @@ import { useLoadingActions } from "@/contexts/LoadingContext";
 import { containerKey, dismissNextUpContainer } from "@/services/nextUp";
 import { FolderPlayKind, useFolderPlay } from "@/hooks/useFolderPlay";
 import { useSubtitlePanel } from "@/hooks/useSubtitlePanel";
+import { subscribeRemoteUserData } from "@/services/jellyfin/events";
 import { getCachedConfig } from "@/services/jellyfin/session";
 import { languageFor } from "@/services/subtitles/languages";
 import { deviceSubtitles } from "@/services/subtitles/store";
@@ -274,6 +275,19 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
       cancelled = true;
     };
   }, [params.videoId, guideProgram, attempt, subtitleRev]);
+
+  // Another device played this item. An unsent played toggle keeps the viewer's choice.
+  useEffect(
+    () =>
+      subscribeRemoteUserData((itemId, userData) => {
+        if (itemId !== params.videoId) return;
+        setDetails((current) => (current?.Id === itemId ? { ...current, UserData: { ...current.UserData, ...userData } } : current));
+        const pending = pendingPlayedRef.current;
+        if (!pending) setIsPlayed(!!userData.Played);
+        else if (pending.resumeTicks !== undefined) pending.resumeTicks = userData.PlaybackPositionTicks ?? 0;
+      }),
+    [params.videoId],
+  );
 
   // The played toggle's write, sent after any clear: a clear unmarks the item and zeroes its position.
   const commitPlayed = useCallback(async (cleared: boolean): Promise<void> => {

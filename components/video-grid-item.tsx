@@ -432,6 +432,8 @@ function arePropsEqual(prevProps: VideoGridItemProps, nextProps: VideoGridItemPr
     prevProps.video.Type === nextProps.video.Type &&
     // Played drives the watched segment; annotation passes flip it on same-Id items.
     prevProps.video.UserData?.Played === nextProps.video.UserData?.Played &&
+    // A press opens at this position.
+    prevProps.video.UserData?.PlaybackPositionTicks === nextProps.video.UserData?.PlaybackPositionTicks &&
     prevProps.video.UserData?.IsFavorite === nextProps.video.UserData?.IsFavorite &&
     prevProps.video.CurrentProgram?.Name === nextProps.video.CurrentProgram?.Name &&
     prevProps.index === nextProps.index &&

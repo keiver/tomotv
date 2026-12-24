@@ -1,5 +1,7 @@
 import { CACHE, FOLDER_PAGE_SIZE as PAGE_SIZE } from "@/constants/app";
 import { useAppStateRefresh } from "@/hooks/useAppStateRefresh";
+import { useUserDataUpdates } from "@/hooks/useUserDataUpdates";
+import { subscribePlayedChange } from "@/services/jellyfin/events";
 import { deleteFolderCache, FolderCacheEntry, getFolderCache, setFolderCache, subscribeReshuffle } from "@/services/folderContentsCache";
 import { getFavoriteIds, isFavoritesLoaded } from "@/services/favoritesCache";
 import { getPlayedOverrides, playedOverride } from "@/services/playedCache";
@@ -17,7 +19,6 @@ import {
   subscribeFavoriteChange,
   subscribeItemRemoved,
   subscribeItemRemoving,
-  subscribePlayedChange,
   subscribeRecordingsChange,
   subscribeResumeChange,
 } from "@/services/jellyfinApi";
@@ -152,7 +153,7 @@ export function useFolderContents(
   // Pagination bookkeeping in refs so loadMore never reads stale closure state.
   const nextStartIndex = useRef(seed ? seed.items.length : 0);
   const totalRef = useRef<number | undefined>(seed?.total);
-  // The list as the server sent it, before annotation: a read that matches it swaps nothing in.
+  // The list as last read, watched marks applied and hearts not: a read that matches it swaps nothing in.
   const rawItemsRef = useRef<JellyfinItem[]>(seed ? seed.items : []);
   // An empty successful listing is usable too; the initial empty state is not.
   const hasUsableListingRef = useRef(!!seed);
@@ -248,7 +249,7 @@ export function useFolderContents(
   const applyFirstPage = useCallback(
     (result: { items: JellyfinItem[]; total?: number; nextStartIndex: number; lastPageLength: number; pageSize: number }) => {
       setItems(orderTies(annotateFavorites(annotateWithPlayed(result.items))));
-      rawItemsRef.current = result.items;
+      rawItemsRef.current = annotateWithPlayed(result.items);
       hasUsableListingRef.current = true;
       seenIdsRef.current = new Set(result.items.map((item) => item.Id));
       totalRef.current = result.total;
@@ -309,7 +310,7 @@ export function useFolderContents(
             setFolderCache(cacheKey, { items: result.items, total: result.total, timestamp: Date.now() });
           }
           // Nothing changed on the server: a swap would only cost a render, often mid push-transition.
-          if (behindList && sameListing(result, rawItemsRef.current, totalRef.current)) return;
+          if (behindList && sameListing({ items: annotateWithPlayed(result.items), total: result.total }, rawItemsRef.current, totalRef.current)) return;
           applyFirstPage(result);
         })
         .catch((err) => {
@@ -381,7 +382,7 @@ export function useFolderContents(
         return;
       }
       fresh.forEach((item) => seenIdsRef.current.add(item.Id));
-      rawItemsRef.current = [...rawItemsRef.current, ...fresh];
+      rawItemsRef.current = [...rawItemsRef.current, ...annotateWithPlayed(fresh)];
       setItems((prev) => orderTies([...prev, ...annotateFavorites(annotateWithPlayed(fresh))]));
       nextStartIndex.current += shuffledView ? PAGE_SIZE : more.length;
       totalRef.current = total;
@@ -422,25 +423,11 @@ export function useFolderContents(
     });
   }, [activeFilters, annotateFavorites]);
 
-  // Same for played changes (markPlayed/markItemPlayed have already updated the override
-  // map, so annotate reflects it instantly, no refetch). In a played/unplayed-filtered
-  // view an item whose state no longer matches the filter is dropped in place.
+  // A played/unplayed-filtered view drops what no longer matches it.
   useEffect(() => {
     return subscribePlayedChange((itemId, played) => {
-      const unmarked = (item: JellyfinItem) => item.Id !== itemId && item.SeasonId !== itemId && item.SeriesId !== itemId;
-      const patchContainer = (item: JellyfinItem): JellyfinItem => {
-        // A recursive toggle has a known aggregate now; the next server read owns it again.
-        if (unmarked(item) || (item.Type !== "Series" && item.Type !== "Season")) return item;
-        return { ...item, UserData: { ...item.UserData, Played: played, PlayedPercentage: played ? 100 : 0 } };
-      };
-      // Compare subsequent reads against the patched state, so an aggregate returning to its
-      // pre-toggle value still replaces the optimistic fill during background revalidation.
-      rawItemsRef.current = rawItemsRef.current.map(patchContainer);
-      setItems((prev) => {
-        if (activeFilters?.played && !played) return prev.filter(unmarked);
-        if (activeFilters?.unplayed && played) return prev.filter(unmarked);
-        return annotateWithPlayed(prev.map(patchContainer));
-      });
+      if (!(played ? activeFilters?.unplayed : activeFilters?.played)) return;
+      setItems((prev) => prev.filter((item) => item.Id !== itemId && item.SeasonId !== itemId && item.SeriesId !== itemId));
     });
   }, [activeFilters]);
 
@@ -509,6 +496,14 @@ export function useFolderContents(
         .catch((err) => logger.warn("Resume read-back failed", err, { service: "useFolderContents", cacheKey, itemId }));
     });
   }, [annotateFavorites, cacheKey]);
+
+  // The compared list moves too, or a read bringing back the older state would look unchanged.
+  useUserDataUpdates(
+    useCallback((patch: (items: JellyfinItem[]) => JellyfinItem[]) => {
+      rawItemsRef.current = patch(rawItemsRef.current);
+      setItems(patch);
+    }, []),
+  );
 
   // Refetch on ANY auth change, both directions. On login this loads the new server's content; on
   // logout the fetch fails ("server not configured"), which replaces the stale logged-in content

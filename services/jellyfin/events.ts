@@ -7,6 +7,8 @@
  * session, userData and playback all import it, so a dependency here would cycle.
  */
 
+import type { JellyfinItem } from "@/types/jellyfin";
+
 // Auth-change pub/sub so UI (e.g. the tab bar) can react synchronously to login/logout.
 const authListeners = new Set<() => void>();
 
@@ -117,6 +119,20 @@ export function subscribeResumeChange(cb: ResumeListener): () => void {
 
 export function notifyResumeChange(itemId?: string, positionTicks?: number): void {
   resumeListeners.forEach((cb) => cb(itemId, positionTicks));
+}
+
+// Remote user-data pub/sub: the position and played state the server announced for an item.
+type RemoteUserData = NonNullable<JellyfinItem["UserData"]>;
+const remoteUserDataListeners = new Set<(itemId: string, userData: RemoteUserData) => void>();
+
+/** Subscribe to announced user data. Returns unsubscribe. */
+export function subscribeRemoteUserData(cb: (itemId: string, userData: RemoteUserData) => void): () => void {
+  remoteUserDataListeners.add(cb);
+  return () => remoteUserDataListeners.delete(cb);
+}
+
+export function notifyRemoteUserData(itemId: string, userData: RemoteUserData): void {
+  remoteUserDataListeners.forEach((cb) => cb(itemId, userData));
 }
 
 // Subtitles-changed pub/sub: fired after a pick landed, as a server sidecar or a device copy,

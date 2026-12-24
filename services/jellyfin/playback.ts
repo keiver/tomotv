@@ -5,12 +5,14 @@
  */
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { cachedRequest } from "@/services/requestCache";
+import { markPlayed } from "@/services/playedCache";
 import { withoutRefusedRecordings } from "@/services/refusedRecordings";
 import { CACHE } from "@/constants/app";
 import { logger } from "@/utils/logger";
 import { fetchWithTimeout } from "./http";
 import { API_TIMEOUTS, JELLYFIN_TIME } from "./constants";
-import { invalidateResumeAndItem } from "./cacheKeys";
+import { invalidatePlayedReads, invalidateResumeAndItem } from "./cacheKeys";
+import { notifyPlayedChange } from "./events";
 import { getAuthHeader, getCachedConfig, getConfig, throwRequestError } from "./session";
 
 /**
@@ -346,6 +348,7 @@ export async function clearResumePosition(itemId: string): Promise<void> {
     throwRequestError(response, `Failed to clear resume position: ${response.status}`);
   }
 
-  // Item removed from Continue Watching — drop the stale resume list and item detail.
-  invalidateResumeAndItem(config.userId, itemId, 0);
+  markPlayed(itemId, false);
+  notifyPlayedChange(itemId, false);
+  invalidatePlayedReads(config.userId, itemId, false);
 }
