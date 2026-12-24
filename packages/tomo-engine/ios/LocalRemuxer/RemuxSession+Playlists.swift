@@ -568,9 +568,11 @@ extension RemuxSession {
             // A partial run can reveal a higher peak, but cannot establish the VOD mean.
             let measured = samples["sdr"]?.peak(targetDuration: Double(sessionTargetDuration())) ?? 0
             let mean = samples["sdr"]?.average(for: count)
-            let average = mean.map { $0 + audioBandwidth } ?? bandwidth
+            let target = localSDR.settings.target
+            let estimate = target > 0 ? target + audioBandwidth : bandwidth
+            let average = mean.map { $0 + audioBandwidth } ?? estimate
             let own = max(average - audioBandwidth, measured) + max(audioBandwidth, peaks.audio)
-            let peak = mean == nil ? max(peaks.original, own) : own
+            let peak = mean == nil && (target == 0 || target == sourceVideo) ? max(peaks.original, own) : own
             let codecs = ([localSDR.configuration.codecs] + audioCodecs).joined(separator: ",")
             var line = "#EXT-X-STREAM-INF:BANDWIDTH=\(peak),AVERAGE-BANDWIDTH=\(average)"
             line += ",SCORE=1"

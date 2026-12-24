@@ -467,12 +467,12 @@ extension RemuxSession {
         request.sampleAspectRatio = av_guess_sample_aspect_ratio(input, stream, nil)
         var rejections: [String] = []
         let selected = request.selectingEncoder(main10: DeviceDecode.main10ForEncoder) { settings in
-            guard !isCancelled else { return nil }
-            func reject(_ reason: String) -> VideoCodecDeclaration.Configuration? {
+            guard !isCancelled else { return .rejected }
+            func reject(_ reason: String) -> VideoCodecDeclaration.SDRProbeResult {
                 let message = "\(settings.encoder) (\(reason))"
                 rejections.append(message)
                 NSLog("[LocalRemuxer] SDR: rejected %@", message)
-                return nil
+                return .rejected
             }
             guard let encoder = VideoTranscoder.makeSdr(stream: stream, settings: settings) else {
                 return reject("encoder setup failed")
@@ -480,16 +480,25 @@ extension RemuxSession {
             let probe = Rendition(prefix: "sdr-probe", inputStreams: [videoIn], transcoder: nil, videoTranscoder: encoder)
             defer { probe.freeMuxer() }
             var header = Data()
-            guard buildMuxer(for: probe, input: input, captureInit: { header = $0 }, onFailure: { _ = reject($0) }) else { return nil }
+            guard buildMuxer(for: probe, input: input, captureInit: { header = $0 }, onFailure: { _ = reject($0) }) else { return .rejected }
             guard let output = VideoCodecDeclaration.configuration(in: header) else { return reject("missing decoder configuration") }
             guard output.width == settings.width, output.height == settings.height else { return reject("resolution changed") }
             guard output.isBT709VideoRange else { return reject("expected limited-range BT.709") }
+            switch output.validateSdrLevel(for: settings.encoder) {
+            case .levelExceeded:
+                _ = reject("\(output.codecs) outside HLS limits at \(settings.target) b/s")
+                return .levelExceeded
+            case .rejected:
+                return reject("unexpected SDR profile or level \(output.codecs)")
+            case .accepted:
+                break
+            }
             let supported = FragmentBuffer(input: header).withInput { input -> Bool? in
                 guard input.pointee.nb_streams == 1, let video = input.pointee.streams[0] else { return false }
                 return video.pointee.codecpar.pointee.codec_id == settings.encoder.codec && canDecode(video)
             }
             guard supported == true else { return reject("\(output.codecs) decoder setup failed") }
-            return output
+            return .accepted(output)
         }
         guard !isCancelled else { return nil }
         stateLock.lock()
@@ -499,7 +508,7 @@ extension RemuxSession {
             NSLog("[LocalRemuxer] SDR: no playable encoder output at %dx%d, the master lists no SDR variant", wanted.width, wanted.height)
             return nil
         }
-        NSLog("[LocalRemuxer] SDR: %@ %dx%d at %ld b/s, selected in %ld ms", selected.configuration.codecs, wanted.width, wanted.height, wanted.target, EngineLog.elapsedMs(started))
+        NSLog("[LocalRemuxer] SDR: %@ %dx%d at %ld b/s, selected in %ld ms", selected.configuration.codecs, wanted.width, wanted.height, selected.settings.target, EngineLog.elapsedMs(started))
         return selected
     }
 }

@@ -27,14 +27,14 @@ final class HdrFlattenTests: XCTestCase {
                 XCTAssertEqual(settings.width, wanted.width)
                 XCTAssertEqual(settings.height, wanted.height)
                 XCTAssertEqual(settings.target, wanted.target)
-                guard settings.encoder == accepts else { return nil }
+                guard settings.encoder == accepts else { return .rejected }
                 let codecs: String
                 switch settings.encoder {
                 case .hevcMain10: codecs = "hvc1.2.4.L150.B0"
                 case .hevcMain: codecs = "hvc1.1.6.L150.B0"
                 case .h264: codecs = "avc1.640033"
                 }
-                return .init(codecs: codecs, width: settings.width, height: settings.height, isBT709VideoRange: true)
+                return .accepted(.init(codecs: codecs, width: settings.width, height: settings.height, isBT709VideoRange: true))
             }
             XCTAssertEqual(tried, attempts)
             XCTAssertEqual(chosen?.settings.encoder, accepts)

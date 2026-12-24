@@ -1,11 +1,48 @@
 import Foundation
 
 enum VideoCodecDeclaration {
+    enum SDRProbeResult: Equatable {
+        case accepted(Configuration)
+        case levelExceeded
+        case rejected
+    }
+
     struct Configuration: Equatable {
         let codecs: String
         let width: Int32
         let height: Int32
         let isBT709VideoRange: Bool
+
+        // Apple HLS §1.6b and platform amendments to §1.3b.
+        // Only a valid profile above the level ceiling can benefit from a retry.
+        func validateSdrLevel(for encoder: VideoTranscoder.SDREncoder) -> SDRProbeResult {
+            let fields = codecs.split(separator: ".", omittingEmptySubsequences: false)
+            let level: UInt8
+            let ceiling: UInt8
+            switch encoder {
+            case .hevcMain10, .hevcMain:
+                guard fields.count >= 4, fields[0] == "hvc1",
+                      fields[1] == (encoder == .hevcMain10 ? "2" : "1"),
+                      let tier = fields[3].first, tier == "L" || tier == "H",
+                      let value = UInt8(fields[3].dropFirst()), tier == "L" || value >= 120 else { return .rejected }
+                level = value
+                ceiling = 153
+            case .h264:
+                guard fields.count == 2, fields[0] == "avc1", fields[1].count == 6,
+                      let profile = UInt8(fields[1].prefix(2), radix: 16), [66, 77, 100].contains(profile),
+                      let value = UInt8(fields[1].suffix(2), radix: 16) else { return .rejected }
+                level = value
+                #if os(tvOS)
+                ceiling = 51
+                #elseif os(macOS) || targetEnvironment(macCatalyst)
+                ceiling = 50
+                #else
+                ceiling = 52
+                #endif
+            }
+            guard level > 0 else { return .rejected }
+            return level > ceiling ? .levelExceeded : .accepted(self)
+        }
     }
 
     static func fromInit(_ data: Data) -> String? {

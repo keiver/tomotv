@@ -145,7 +145,7 @@ final class VideoTranscoder {
         let width: Int32
         let height: Int32
         let frameRate: Double
-        let target: Int
+        private(set) var target: Int
         var sampleAspectRatio: AVRational?
         var encoder: SDREncoder = .hevcMain
 
@@ -156,13 +156,33 @@ final class VideoTranscoder {
             target = max(0, sourceVideoRate)
         }
 
-        func selectingEncoder(main10: Bool, probe: (Self) -> VideoCodecDeclaration.Configuration?) -> SDRSelection? {
+        func selectingEncoder(main10: Bool, probe: (Self) -> VideoCodecDeclaration.SDRProbeResult) -> SDRSelection? {
             let available: [SDREncoder] = main10 ? [.hevcMain10, .hevcMain, .h264] : [.hevcMain, .h264]
             for encoder in available {
                 var candidate = self
                 candidate.encoder = encoder
-                guard let output = probe(candidate) else { continue }
-                return SDRSelection(settings: candidate, configuration: output)
+                // AutoLevel is device-dependent. Only a level rejection warrants
+                // changing rate. Keep the best fully validated probe, including
+                // its exact settings for subsequent segment encoders.
+                var best: SDRSelection?
+                var lower = 0
+                var upper = target
+                // Bound startup cost to eight bisections (1/256 of source rate).
+                search: for _ in 0...8 {
+                    switch probe(candidate) {
+                    case .accepted(let output):
+                        best = SDRSelection(settings: candidate, configuration: output)
+                        if candidate.target == target { break search }
+                        lower = candidate.target
+                    case .levelExceeded:
+                        upper = candidate.target
+                    case .rejected:
+                        break search
+                    }
+                    guard upper - lower > 1 else { break }
+                    candidate.target = lower + (upper - lower) / 2
+                }
+                if let best { return best }
             }
             return nil
         }

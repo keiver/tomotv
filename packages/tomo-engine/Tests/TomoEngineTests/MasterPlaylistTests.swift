@@ -519,6 +519,18 @@ final class MasterPlaylistTests: XCTestCase {
         XCTAssertTrue(line.contains(",VIDEO-RANGE=SDR,CODECS=\"hvc1.2.4.L150.B0,mp4a.40.2\",RESOLUTION=3840x2160,"), line)
     }
 
+    func testLocalSdrNegotiatedRateOnlyChangesSdrEstimate() throws {
+        let audio = RemuxAudioTrack(index: 1, name: "Stereo", language: "eng", serverAudioUrl: "", bandwidth: 200_000)
+        var config = makeConfig(durationSeconds: 12, audioTracks: [audio], videoRange: "PQ")
+        config.primaryVideoBandwidth = 92_000_000
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.sdrSelection = makeSdrSelection(videoRate: 61_000_000)
+        let master = session.masterPlaylist()
+        XCTAssertTrue(try XCTUnwrap(variants(master, uri: "media.m3u8").first).contains("AVERAGE-BANDWIDTH=92200000,"))
+        XCTAssertTrue(try XCTUnwrap(variants(master, uri: "sdr.m3u8").first).contains(":BANDWIDTH=61200000,AVERAGE-BANDWIDTH=61200000,"), master)
+    }
+
     func testLocalHdrPreferenceAndSharedAudioMeasurements() throws {
         let audio = RemuxAudioTrack(index: 1, name: "Stereo", language: "eng", serverAudioUrl: "", bandwidth: 200_000)
         let session = try RemuxSession(config: makeConfig(durationSeconds: 12, audioTracks: [audio], videoRange: "PQ"))
