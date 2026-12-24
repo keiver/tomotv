@@ -38,6 +38,9 @@ export const APP_ABOUT_LINE = `${BRAND_NAME}, an Open Media Player`;
  */
 export const LIBRARY_ROOT_TITLE = "Home";
 
+/** Items a folder listing reads per page. */
+export const FOLDER_PAGE_SIZE = 60;
+
 // Cache settings
 export const CACHE = {
   /** Default TTL for cached data (5 minutes) */

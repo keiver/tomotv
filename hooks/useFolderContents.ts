@@ -1,4 +1,4 @@
-import { CACHE } from "@/constants/app";
+import { CACHE, FOLDER_PAGE_SIZE as PAGE_SIZE } from "@/constants/app";
 import { useAppStateRefresh } from "@/hooks/useAppStateRefresh";
 import { deleteFolderCache, FolderCacheEntry, getFolderCache, setFolderCache, subscribeReshuffle } from "@/services/folderContentsCache";
 import { getFavoriteIds, isFavoritesLoaded } from "@/services/favoritesCache";
@@ -30,7 +30,6 @@ import { orderSortNameTies } from "@/utils/seasonEpisode";
 import { useIsFocused } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-const PAGE_SIZE = 60;
 /** Pages a first load reads to reach `focusId` or an unwatched episode (600 items); past it the folder opens at the top. */
 const MAX_FOCUS_PAGES = 10;
 

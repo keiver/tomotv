@@ -11,7 +11,20 @@ import { LibraryHeader, type HeaderAction } from "@/components/library-header";
 import { sideInsets } from "@/components/settings/styles";
 import { GuideChannelCard } from "@/components/live-tv/guide-channel-card";
 import { VideoGridItem } from "@/components/video-grid-item";
-import { GRID, gridEdgePadding, itemSlotRatio, itemSlotShape, liveRowHeight, slotCardPadding, slotRatio, slotRowHeights, STAND_HEIGHT, STAND_ROW_ROOM, tvGridColumns } from "@/constants/app";
+import {
+  FOLDER_PAGE_SIZE,
+  GRID,
+  gridEdgePadding,
+  itemSlotRatio,
+  itemSlotShape,
+  liveRowHeight,
+  slotCardPadding,
+  slotRatio,
+  slotRowHeights,
+  STAND_HEIGHT,
+  STAND_ROW_ROOM,
+  tvGridColumns,
+} from "@/constants/app";
 import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useLiveFrameViewport } from "@/hooks/useLiveFrameViewport";
@@ -304,10 +317,10 @@ export function LibraryGrid({
   // space is rows from here on.
   const zoom = useCardZoom();
   const rowHeights = useMemo(() => slotRowHeights(windowWidth, windowHeight, insets.left, insets.right, IS_TV, "grid", zoom), [windowWidth, windowHeight, insets.left, insets.right, zoom]);
-  // TV folders mixing posters with wide cards sit on fixed columns: a wide card spans two, its art cropped to fill.
+  // TV folders mixing posters with wide cards on their first page sit on fixed columns: a wide card spans two, its art cropped to fill.
   const mixedShapes = useMemo(() => {
     if (!IS_TV || liveChannels) return false;
-    const shapes = new Set(items.map((item) => (item.Type === "Episode" ? "landscape" : itemSlotShape(item.PrimaryImageAspectRatio))));
+    const shapes = new Set(items.slice(0, FOLDER_PAGE_SIZE).map((item) => (item.Type === "Episode" ? "landscape" : itemSlotShape(item.PrimaryImageAspectRatio))));
     return shapes.has("portrait") && shapes.size > 1;
   }, [items, liveChannels]);
   const [heldColumnGrid, setHeldColumnGrid] = useState<boolean | null>(null);
