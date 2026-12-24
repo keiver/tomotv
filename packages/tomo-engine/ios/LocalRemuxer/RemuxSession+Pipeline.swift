@@ -841,6 +841,23 @@ extension RemuxSession {
         for decoder in decoders { decoder.flush(demuxedUpTo: readHead) }
     }
 
+    /// Preflight waits for a retained segment before AVPlayer can request one.
+    /// Call once under stateLock after the source origin and segment grid are known.
+    func scheduleResumeLocked() -> Bool {
+        guard !config.isLive, config.startOffsetSeconds > 0, !firstMediaRequestSeen,
+              pendingSeekSegment == nil, activationSeekSegment == nil else { return false }
+        let target = min(segmentCount - 1, lastRequestedSegmentLocked())
+        guard target > seekAheadWindow else { return false }
+        pendingSeekSegment = target
+        return true
+    }
+
+    /// Count a prewarm's idle budget from the resume point, even after a seek.
+    func idleBudgetReachedLocked() -> Bool {
+        config.idleReadAheadSegments > 0 && !firstMediaRequestSeen
+            && producingSegment - lastRequestedSegmentLocked() >= config.idleReadAheadSegments
+    }
+
     /// Wall time of the segment just closed against its media duration, with the
     /// cushion ahead of the playhead. The generation's first segment reports no
     /// time: it carries the input seek.
@@ -3470,8 +3487,7 @@ extension RemuxSession {
                 let takingOver = sourceTakeoverSegment != nil
                 let held = sessionAnchorUs != nil && !takingOver && (riding ? follow == .hold : openingHoldLocked())
                 let tierHold = held && seekTo == nil && !stop && !starvedWaiter
-                // A session no player has asked yet (a prewarm) cuts only its idle segments.
-                let idleHeld = config.idleReadAheadSegments > 0 && !firstMediaRequestSeen && producingSegment >= config.idleReadAheadSegments
+                let idleHeld = idleBudgetReachedLocked()
                 // Live never throttles: the source arrives at its own pace and reads must keep up.
                 let throttled = !config.isLive
                     && ((producingSegment > lastRequestedSegmentLocked() + aheadWindow && seekTo == nil && !stop && !starvedWaiter) || tierHold
@@ -3943,7 +3959,9 @@ extension RemuxSession {
                 // The segment writer holds cues in source time, owes output time.
                 stateLock.lock()
                 sessionAnchorSeconds = Double(anchor) / Double(SWIFT_AV_TIME_BASE)
+                let seekBeforeCut = firstGeneration && scheduleResumeLocked()
                 stateLock.unlock()
+                if seekBeforeCut { continue }
                 let openingLead = Double(openingLeadUs) / Double(SWIFT_AV_TIME_BASE)
                 let gridSlack = onKeyframeGrid ? keyframeGridTolerance : 0
 

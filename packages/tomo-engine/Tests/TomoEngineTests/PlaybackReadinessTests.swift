@@ -2,6 +2,42 @@ import XCTest
 @testable import TomoEngine
 
 final class PlaybackReadinessTests: XCTestCase {
+    func testDeepResumeQueuesTheIndexedSegmentBeforeAnyMediaRequest() throws {
+        var config = makeConfig(durationSeconds: 8936, readAheadSegments: 20, startOffsetSeconds: 8154.1676455)
+        config.idleReadAheadSegments = 2
+        let s = try RemuxSession(config: config)
+        defer { s.stop() }
+        s.keyframeStarts = (0..<1357).map { Double($0) * 6 } + [8148.8, 8158.76, 8160.84]
+        XCTAssertTrue(s.scheduleResumeLocked())
+        XCTAssertEqual(s.pendingSeekSegment, 1357)
+        XCTAssertFalse(s.firstMediaRequestSeen)
+        s.producingSegment = 1357
+        XCTAssertFalse(s.idleBudgetReachedLocked())
+        s.producingSegment = 1359
+        XCTAssertTrue(s.idleBudgetReachedLocked())
+    }
+
+    func testResumePreservesPlayerRequestsAndPendingSeeks() throws {
+        let s = try RemuxSession(config: makeConfig(durationSeconds: 600, startOffsetSeconds: 480))
+        defer { s.stop() }
+        s.pendingSeekSegment = 12
+        XCTAssertFalse(s.scheduleResumeLocked())
+        XCTAssertEqual(s.pendingSeekSegment, 12)
+        s.pendingSeekSegment = nil
+        s.firstMediaRequestSeen = true
+        XCTAssertFalse(s.scheduleResumeLocked())
+        XCTAssertNil(s.pendingSeekSegment)
+    }
+
+    func testOpeningAtZeroOrWithinSequentialReadWindowDoesNotSeek() throws {
+        for offset in [0.0, 7.0] {
+            let s = try RemuxSession(config: makeConfig(durationSeconds: 600, startOffsetSeconds: offset))
+            defer { s.stop() }
+            XCTAssertFalse(s.scheduleResumeLocked())
+            XCTAssertNil(s.pendingSeekSegment)
+        }
+    }
+
     func testVodWritesTheDefaultBeforeVideoWithoutChangingTheMasterOrResumeGrid() throws {
         let other = RemuxAudioTrack(index: 1, name: "English", language: "eng", serverAudioUrl: "")
         var selected = RemuxAudioTrack(index: 2, name: "Spanish", language: "spa", serverAudioUrl: "")
