@@ -1,6 +1,7 @@
 /** The Play button of a part-watched film also offers Start Over by name, since its press-and-hold has no VoiceOver gesture. */
 import { VideoInfoPanel } from "@/components/video-info-panel";
 import { ProgressButton } from "@/components/progress-button";
+import { notifyRemoteUserData } from "@/services/jellyfin/events";
 import { fetchItemDetails } from "@/services/jellyfinApi";
 import type { JellyfinItem } from "@/types/jellyfin";
 import React from "react";
@@ -9,6 +10,7 @@ import TestRenderer, { act } from "react-test-renderer";
 
 const film = { Id: "m-1", Name: "A Film", Type: "Movie", ImageTags: {}, MediaStreams: [] } as unknown as JellyfinItem;
 const started = { ...film, UserData: { PlaybackPositionTicks: 600_000_000 } } as unknown as JellyfinItem;
+const mockOpenItem = jest.fn();
 const mockRouter = { back: jest.fn(), push: jest.fn(), replace: jest.fn() };
 
 jest.mock("expo-router", () => ({ useRouter: () => mockRouter, useNavigationContainerRef: () => ({ isReady: () => false }) }));
@@ -26,7 +28,7 @@ jest.mock("@/services/localRemux", () => ({
 }));
 jest.mock("@/hooks/useFolderPlay", () => ({ useFolderPlay: () => jest.fn() }));
 jest.mock("@/hooks/useShowInFolder", () => ({ useShowInFolder: () => jest.fn() }));
-jest.mock("@/hooks/useOpenShelfItem", () => ({ useOpenShelfItem: () => jest.fn() }));
+jest.mock("@/hooks/useOpenShelfItem", () => ({ useOpenShelfItem: () => mockOpenItem }));
 jest.mock("@/hooks/useLiveTvManagement", () => ({ useLiveTvManagement: () => false }));
 jest.mock("@/hooks/useSubtitlePanel", () => ({ useSubtitlePanel: () => ({ available: true, open: jest.fn(), offsetMs: 0 }) }));
 jest.mock("@/hooks/useLiveFrame", () => ({ useLiveFrame: () => undefined, useLiveClip: () => undefined, useLiveFrameSeenAt: () => 0 }));
@@ -99,4 +101,16 @@ describe("Video info panel: Start Over by name", () => {
     expect(props.accessibilityActions).toBeUndefined();
     await unmount();
   });
+});
+
+it("an open panel plays from the position another device reached", async () => {
+  (fetchItemDetails as jest.Mock).mockResolvedValue(started);
+  let tree!: TestRenderer.ReactTestRenderer;
+  await act(async () => {
+    tree = TestRenderer.create(<VideoInfoPanel videoId={started.Id} active />);
+  });
+  act(() => notifyRemoteUserData(started.Id, { PlaybackPositionTicks: 900_000_000, Played: false }));
+  await act(async () => tree.root.findByType(ProgressButton).props.onPress());
+  expect(mockOpenItem.mock.lastCall[0]).toMatchObject({ Id: "m-1", UserData: { PlaybackPositionTicks: 900_000_000 } });
+  await act(async () => tree.unmount());
 });

@@ -18,7 +18,7 @@ import { t } from "@/services/i18n";
 function LibrariesRootScreen() {
   const router = useRouter();
   const { items, isLoading, error, refresh } = useFolderContents(null);
-  // Progress made on another device reaches the Continue Watching row while Home stays open.
+  // Progress made on another device reaches the cards on screen while Home stays open.
   useEffect(() => startUserDataSync(), []);
 
   const handleItemPress = useCallback(

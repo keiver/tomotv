@@ -1,5 +1,6 @@
 /** A shelf as a home row: it reports whether it holds cards, stays undrawn while hidden, puts the launch focus on its first card when told to, and names the programme on a channel when told to. */
 import { ItemShelf } from "@/components/item-shelf";
+import { notifyRemoteUserData } from "@/services/jellyfin/events";
 import type { JellyfinItem } from "@/types/jellyfin";
 import { createNearRows } from "@/utils/nearRows";
 import React from "react";
@@ -158,4 +159,14 @@ describe("a shelf far from the screen", () => {
     expect(fetch).toHaveBeenCalledTimes(2);
     act(() => tree.unmount());
   });
+});
+
+it("moves a card to the progress another device saved, without loading again", async () => {
+  const fetch = jest.fn(two);
+  const tree = await show({ fetch });
+  mockCards = [];
+  await act(async () => notifyRemoteUserData("b", { PlaybackPositionTicks: 700, Played: false }));
+  expect(mockCards.at(-1)).toMatchObject({ video: { Id: "b", UserData: { PlaybackPositionTicks: 700, Played: false } } });
+  expect(fetch).toHaveBeenCalledTimes(1);
+  act(() => tree.unmount());
 });

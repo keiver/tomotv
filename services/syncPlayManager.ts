@@ -379,9 +379,9 @@ async function rejoinAfterReconnect(groupId: string): Promise<void> {
 }
 
 /**
- * The socket closes itself on every auth change, including the one a recovered connection
- * fires with the same credentials. Same server and account: reopen it, and the open listener
- * rejoins. Anything else (sign-out, another account or server): the group is over.
+ * The socket reconnects itself on every auth change, including the one a recovered connection
+ * fires with the same credentials. Same server and account: keep it wanted, and the open
+ * listener rejoins. Anything else (sign-out, another account or server): the group is over.
  */
 async function handleAuthChange(): Promise<void> {
   if (snapshot.group === null) return;

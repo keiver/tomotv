@@ -162,6 +162,51 @@ describe("server socket", () => {
     expect(sockets.length).toBe(1);
   });
 
+  it("asks a server that keeps dropping the socket ever more rarely, down to every five minutes", async () => {
+    socketModule.openServerSocket("userdata");
+    await Promise.resolve();
+    for (let second = 0; second < 7200; second++) {
+      const last = sockets[sockets.length - 1];
+      if (last.readyState !== FakeSocket.CLOSED) {
+        last.open();
+        last.close();
+      }
+      jest.advanceTimersByTime(1000);
+      await Promise.resolve();
+    }
+    expect(sockets.length).toBeLessThan(40);
+  });
+
+  it("gives a SyncPlay group its quick retries while a slow one is pending", async () => {
+    socketModule.openServerSocket("userdata");
+    await Promise.resolve();
+    for (let i = 0; i < 9; i++) {
+      sockets[sockets.length - 1].close();
+      jest.advanceTimersByTime(300_000);
+      await Promise.resolve();
+    }
+    sockets[sockets.length - 1].close();
+    socketModule.openServerSocket("syncplay");
+    await Promise.resolve();
+    const joined = sockets.length;
+    sockets[joined - 1].close();
+    jest.advanceTimersByTime(1000);
+    await Promise.resolve();
+    expect(sockets.length).toBe(joined + 1);
+  });
+
+  it("retries a SyncPlay socket after a second each time it had opened", async () => {
+    socketModule.openServerSocket("syncplay");
+    await Promise.resolve();
+    for (let opened = 1; opened <= 4; opened++) {
+      expect(sockets.length).toBe(opened);
+      sockets[opened - 1].open();
+      sockets[opened - 1].close();
+      jest.advanceTimersByTime(1000);
+      await Promise.resolve();
+    }
+  });
+
   it("reconnects with the new credentials on an auth change", async () => {
     socketModule.openServerSocket("userdata");
     await Promise.resolve();

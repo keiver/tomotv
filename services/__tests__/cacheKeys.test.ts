@@ -1,7 +1,7 @@
 /** invalidateItemRemoved evicts every cached family that can list a deleted item, and only that user's; invalidateFolderListing evicts one folder's pages. */
 
 jest.mock("@/services/folderContentsCache", () => ({ patchFolderCacheItem: jest.fn() }));
-jest.mock("@/services/jellyfin/events", () => ({ notifyItemRemoved: jest.fn(), notifyResumeChange: jest.fn(), notifyRecordingsChange: jest.fn() }));
+jest.mock("@/services/jellyfin/events", () => ({ notifyItemRemoved: jest.fn(), notifyResumeChange: jest.fn(), notifyRecordingsChange: jest.fn(), notifyRemoteUserData: jest.fn() }));
 
 import { filtersCacheKey, invalidateFolderListing, invalidateItemRemoved } from "@/services/jellyfin/cacheKeys";
 import { cachedRequest, clearRequestCache } from "@/services/requestCache";
