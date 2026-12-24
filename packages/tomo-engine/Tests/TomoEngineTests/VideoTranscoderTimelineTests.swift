@@ -270,11 +270,50 @@ final class VideoTranscoderTimelineTests: XCTestCase {
                     XCTAssertEqual(CVPixelBufferGetWidth(dst), 2048)
                     XCTAssertEqual(CVPixelBufferGetHeight(dst), 864)
                     XCTAssertEqual(CVPixelBufferGetPixelFormatType(dst), format)
-                    try render(src, dst, space)
+                    return try render(src, dst, space)
                 }
             }
             XCTAssertEqual(report, "Metal pq -> bt709")
         }
+    }
+
+    func testMetalOverlapsTwoFramesAndDrainsInOrder() throws {
+        guard let render = VideoTranscoder.metalRenderer() else { throw XCTSkip("Metal unavailable") }
+        var submitted = 0, completed = 0
+        let report = try sdrFrames("smpte2084") {
+            { src, dst, space in
+                let index = submitted
+                submitted += 1
+                let wait = try render(src, dst, space)
+                return {
+                    XCTAssertEqual(completed, index)
+                    XCTAssertEqual(submitted, min(index + 2, 24))
+                    try wait()
+                    completed += 1
+                }
+            }
+        }
+        XCTAssertEqual(completed, 24)
+        XCTAssertEqual(report, "Metal pq -> bt709")
+    }
+
+    func testMetalCompletionFailurePreservesBothOutstandingFrames() throws {
+        guard let render = VideoTranscoder.metalRenderer() else { throw XCTSkip("Metal unavailable") }
+        var submitted = 0, completed = 0
+        let report = try sdrFrames("arib-std-b67") {
+            { src, dst, space in
+                submitted += 1
+                let wait = try render(src, dst, space)
+                return {
+                    try wait()
+                    completed += 1
+                    if completed == 9 { throw CocoaError(.featureUnsupported) }
+                }
+            }
+        }
+        XCTAssertEqual(submitted, 10)
+        XCTAssertEqual(completed, 10)
+        XCTAssertTrue(report.contains("status 0"), report)
     }
 
     func testSdrWithoutMetalKeepsEitherDepth() throws {
@@ -293,7 +332,7 @@ final class VideoTranscoderTimelineTests: XCTestCase {
                     calls += 1
                     XCTAssertEqual(space.name, expected)
                     if calls == 9 { throw CocoaError(.featureUnsupported) }
-                    try render(src, dst, space)
+                    return try render(src, dst, space)
                 }
             }
             XCTAssertEqual(calls, 9)

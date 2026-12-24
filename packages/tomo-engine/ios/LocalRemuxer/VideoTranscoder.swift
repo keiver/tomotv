@@ -76,15 +76,24 @@ final class VideoTranscoder {
     /// Output frame of the filter, reused across frames.
     private var filtered: UnsafeMutablePointer<AVFrame>?
 
-    /// Set when the next frame sent to the encoder must be an IDR.
+    /// Set when the next frame submitted for conversion must be an IDR.
     private var keyframeRequested = false
-    /// Where the next segment starts, and the time of the last frame sent to the encoder.
+    /// Where the next segment starts, and the time of the last frame submitted for conversion.
     private var segmentStartSeconds: Double?
     private var lastSentSeconds: Double?
     /// A frame closer than this to the last one encoded is dropped; 0 keeps every frame.
     private var minFrameTicks: Int64 = 0
     private var lastEncodedPts: Int64?
-    typealias SDRRender = (CVPixelBuffer, CVPixelBuffer, CGColorSpace) throws -> Void
+    typealias SDRCompletion = () throws -> Void
+    typealias SDRRender = (CVPixelBuffer, CVPixelBuffer, CGColorSpace) throws -> SDRCompletion
+    private struct Render {
+        let source: CVPixelBuffer
+        let destination: CVPixelBuffer
+        let transferName: String
+        let wait: SDRCompletion
+    }
+    // Only the previous frame survives between calls. Submit the next before waiting.
+    private var pending: (frame: UnsafeMutablePointer<AVFrame>, render: Render)?
     private var renderSDR: SDRRender?
     private var streamTransfer = AVCOL_TRC_UNSPECIFIED
     private static let pq = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
@@ -219,7 +228,13 @@ final class VideoTranscoder {
                 let target = CIRenderDestination(pixelBuffer: dst)
                 target.colorSpace = output
                 let task = try context.startTask(toRender: scaled, to: target)
-                _ = try task.waitUntilCompleted()
+                return {
+                    try autoreleasepool {
+                        try withExtendedLifetime((source, dst, target)) {
+                            _ = try task.waitUntilCompleted()
+                        }
+                    }
+                }
             }
         }
     }
@@ -488,6 +503,11 @@ final class VideoTranscoder {
     }
 
     deinit {
+        if let pending {
+            try? pending.render.wait()
+            var frame: UnsafeMutablePointer<AVFrame>? = pending.frame
+            av_frame_free(&frame)
+        }
         avcodec_free_context(&decoder)
         avcodec_free_context(&encoder)
         av_frame_free(&frame)
@@ -506,7 +526,7 @@ final class VideoTranscoder {
         avcodec_parameters_free(&encoderParameters)
     }
 
-    /// The next frame sent to the encoder becomes an IDR.
+    /// The next frame submitted for conversion becomes an IDR.
     func forceKeyframeNext() {
         keyframeRequested = true
     }
@@ -556,7 +576,8 @@ final class VideoTranscoder {
                 _ = av_buffersrc_add_frame(filterSrc, nil)
                 drainFilter(emit: emit)
             }
-            drainEncoder(sending: nil, emit: emit)
+            finishPending(emit: emit)
+            if !failed { drainEncoder(sending: nil, emit: emit) }
         }
     }
 
@@ -567,7 +588,8 @@ final class VideoTranscoder {
             if let last = lastEncodedPts, pts < last + minFrameTicks { return }
             lastEncodedPts = pts
         }
-        guard let input = converted(from: source) else {
+        var render: Render?
+        guard let input = converted(from: source, render: &render) else {
             failed = true
             return
         }
@@ -580,7 +602,42 @@ final class VideoTranscoder {
         lastSentSeconds = seconds
         input.pointee.pict_type = keyframeRequested || opensSegment ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE
         keyframeRequested = false
+        finishPending(emit: emit)
+        if let render {
+            // Transfer ownership of the pool frame so destinationBuffer cannot reuse it.
+            converted = nil
+            pending = (input, render)
+        } else if !failed {
+            drainEncoder(sending: input, emit: emit)
+        }
+    }
+
+    private func finishPending(emit: (UnsafeMutablePointer<AVPacket>) -> Void) {
+        guard let (input, render) = pending else { return }
+        pending = nil
+        var owned: UnsafeMutablePointer<AVFrame>? = input
+        defer { av_frame_free(&owned) }
+        do {
+            try render.wait()
+            if toneMapReport == nil {
+                let report = "Metal \(render.transferName) -> bt709"
+                toneMapReport = report
+                NSLog("[VideoTranscoder] %@", report)
+            }
+        } catch {
+            disableMetal(error)
+            guard transferPixels(from: render.source, to: render.destination) else {
+                failed = true
+                return
+            }
+        }
         drainEncoder(sending: input, emit: emit)
+    }
+
+    private func disableMetal(_ error: Error) {
+        renderSDR = nil
+        toneMapReport = nil
+        NSLog("[VideoTranscoder] Metal render failed, using pixel transfer: %@", String(describing: error))
     }
 
     /// Encode every frame bwdif has ready. In send_frame mode the filter owes
@@ -653,7 +710,7 @@ final class VideoTranscoder {
 
     /// `decoded` itself when it is already what the encoder opened with,
     /// otherwise a converted copy produced by VideoToolbox.
-    private func converted(from decoded: UnsafeMutablePointer<AVFrame>) -> UnsafeMutablePointer<AVFrame>? {
+    private func converted(from decoded: UnsafeMutablePointer<AVFrame>, render: inout Render?) -> UnsafeMutablePointer<AVFrame>? {
         guard let encoder else { return nil }
         if !sdr, decoded.pointee.format == encoder.pointee.pix_fmt.rawValue
             && decoded.pointee.width == encoder.pointee.width
@@ -683,28 +740,26 @@ final class VideoTranscoder {
             let trc = decoded.pointee.color_trc == AVCOL_TRC_UNSPECIFIED ? streamTransfer : decoded.pointee.color_trc
             if let space = Self.hdrSpace(trc), let input = trc == AVCOL_TRC_SMPTE2084 ? Self.pq : Self.hlg {
                 do {
-                    try renderSDR(source, dst, input)
-                    if toneMapReport == nil {
-                        let report = "Metal \(space.name) -> bt709"
-                        toneMapReport = report
-                        NSLog("[VideoTranscoder] %@", report)
-                    }
+                    let wait = try renderSDR(source, dst, input)
+                    render = Render(source: source, destination: dst, transferName: space.name, wait: wait)
                     return converted
                 } catch {
-                    // Keep the same frame, timestamp and encoder, including any pending output.
-                    self.renderSDR = nil
-                    toneMapReport = nil
-                    NSLog("[VideoTranscoder] Metal render failed, using pixel transfer: %@", String(describing: error))
+                    disableMetal(error)
                 }
             }
         }
 
+        guard transferPixels(from: source, to: dst) else { return nil }
+        return encoder.pointee.hw_frames_ctx == nil ? copyOut(dst) : converted
+    }
+
+    private func transferPixels(from source: CVPixelBuffer, to dst: CVPixelBuffer) -> Bool {
         if transfer == nil {
             var session: VTPixelTransferSession?
             let status = VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &session)
             guard status == noErr, let session else {
                 NSLog("[VideoTranscoder] VTPixelTransferSessionCreate failed (%d)", status)
-                return nil
+                return false
             }
             if sdr {
                 VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_DestinationColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
@@ -713,7 +768,7 @@ final class VideoTranscoder {
             }
             transfer = session
         }
-        guard let session = transfer else { return nil }
+        guard let session = transfer else { return false }
 
         let status = VTPixelTransferSessionTransferImage(session, from: source, to: dst)
         if sdr, toneMapReport == nil {
@@ -726,9 +781,9 @@ final class VideoTranscoder {
         }
         guard status == noErr else {
             NSLog("[VideoTranscoder] pixel transfer failed (%d)", status)
-            return nil
+            return false
         }
-        return encoder.pointee.hw_frames_ctx == nil ? copyOut(dst) : converted
+        return true
     }
 
     /// A VideoToolbox-decoded frame carries its CVPixelBuffer in data[3].

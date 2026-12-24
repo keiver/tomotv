@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-24 UTC · Manual testing in progress.** T10 and T127 passed on SDR. The replacement T97 title was visible. T98 started in the full app in 31.67 seconds. Next, check T09 audio, subtitles and seeking. T106 still needs SDR picture and sync checks and HDR passthrough validation.
+**2026-12-24 UTC · Manual testing in progress.** T10 and T127 passed on SDR. The replacement T97 played to completion. T98 played in 4K SDR and was paused at 8.385 seconds. T09 passed audio and subtitle switching and seeking. T106 plays in 4K SDR with slow startup and a post-seek stall. The [standalone benchmark](../scripts/tvos-sdr-bench/README.md) reached 1.66× real time with two 4K Main 10 frames in flight on A10X. The engine now pipelines two Core Image renders.
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -23,7 +23,9 @@ Branch `hdr-sdr-fallback` contains baseline `5577f224` on top of fxousselin's [P
 
    Apple TV F2B2, 01:58 UTC. The screenshot confirms the replacement title at 3.409 s, where the trace ends paused. Metal mapped PQ to BT.709 at the original 256×144. AVPlayer fetched only SDR video. The title appears soft at full screen. This run covers SDR fallback from a silent Profile 8.1 source. It cannot establish Dolby Vision output or color accuracy.
 
-4. **T98 · Dolby Vision 7 · SDR startup confirmed in the full app** — The initial run failed on Apple TV F2B2, 02:38 UTC. The engine read all 125.3 MB in 12.70 s and finished the single 11.021 s segment before player attachment. For 205 s the item stayed at status unknown with zero buffer and no reported error. The server logged requests for the master, I-frame and primary playlists only. No SDR conversion started.
+   **Apple TV 999D, 2026-12-24 21:31 UTC, workspace at `536a57c0`.** The tester confirmed the replacement played correctly. The single 256×144 segment started at zero despite a saved position of 3.409 seconds. Metal converted PQ to BT.709. Playback began 4.20 seconds after queue creation began, reached the end at 10.808 seconds and advanced to T98.
+
+4. **T98 · Dolby Vision 7 · 4K SDR playback confirmed in the full app** — The initial run failed on Apple TV F2B2, 02:38 UTC. The engine read all 125.3 MB in 12.70 s and finished the single 11.021 s segment before player attachment. For 205 s the item stayed at status unknown with zero buffer and no reported error. The server logged requests for the master, I-frame and primary playlists only. No SDR conversion started.
 
    The SDR encoder probe returned `hvc1.2.4.L183.B0` at 3840×2160 and 89,535,914 b/s target. The original selection accepted HEVC Level 6.1 despite the [Apple HLS §1.6b](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html) Level 5.1 ceiling. The master used the probed declaration. The trace contains no rejection reason or playlist response status.
 
@@ -50,8 +52,32 @@ Branch `hdr-sdr-fallback` contains baseline `5577f224` on top of fxousselin's [P
 
    **Checkpoint, 2026-12-24 UTC.** Engine `9ceb7897` distinguishes accepted output, excessive level and other rejections. Only an excessive level triggers a bitrate search. The next encoder starts at the source target. All 90 focused Mac tests passed with no skips, including the macOS AVC boundary, encoder fallback after all retries and the T98 integration test. T98 selected 3840×2160 HEVC Main 10 Level 5.1 at 39,871,461 b/s in 1,014 ms. The standalone probe in `79e75b33` requires explicit opt-in for the historical comparison. The probe and engine passed tvOS type-checking. Device playback has not been repeated since this cleanup.
 
-5. **T09 · SDR** — Switch audio and subtitles, then seek. Verify selections and sync hold.
-6. **T106 · 4K HDR10** — Completed without stalls on the shared queue build. Check visual quality and sync at the end.
+   **Apple TV 999D, 2026-12-24 21:31 UTC, workspace at `536a57c0`.** The tester confirmed playback and the 4K badge. Playback began 25.46 seconds after the player host started T98. Encoder selection took 814 ms and yielded 3840×2160 HEVC Main 10 Level 5.1 at 39,871,461 b/s. Metal converted PQ to BT.709. The SDR segment took 14.23 seconds to publish. Both SDR video and the FLAC 5.1 rendition from DTS returned HTTP 200. Playback paused at 8.385 of 11.021 seconds with 2.627 seconds buffered. End of playback and audible sync remain unverified on this run.
+
+5. **T09 · SDR pass** — Apple TV 999D, 2026-12-24 21:34–21:36 UTC. The tester confirmed a manual pass. The engine copied H.264 and both AAC tracks. Playback resumed after switching from stereo to mono commentary and back (63 ms and 99 ms waits). AVPlayer sought back to 2.641 s with commentary, then forward to 35.250 s and back to 5.999 s with stereo and Japanese subtitles. The app saved Japanese and then English as the subtitle preference.
+6. **T106 · 4K HDR10 · initial SDR failure** — Apple TV 999D, 2026-12-24 21:43 UTC. The tester confirmed good colors and a 4K badge. Playback started 90.96 seconds after session start. The first nine SDR segments delivered about 54 seconds of media in 81 seconds. The tester reported no playback after the first seek and a stall followed by recovery after the second. The trace ends at a memory warning with 967 MB of process headroom and contains no seek timings. Xcode showed a 1.27 GB peak. Playback continued. The earlier uninterrupted run used 1080p SDR.
+
+   **A10X benchmark, 2026-12-24 UTC.** Keep 4K and compare HEVC Main and Main 10, bounded render concurrency, buffered output writes and an experimental Metal shader in isolation. Production selection and test media are unchanged. The Swift harness passed tvOS type-checking. The Mac Metal runtime compiled the shader and created its compute pipeline. FFprobe decoded all 144 frames of the temporary 3840×2160 PQ sample. End-of-playback sync remains open.
+
+   **Main Bedroom, AppleTV6,2, Apple A10X GPU, 2026-12-24 22:29 UTC.** Both orders of the 17 optimized trials passed with 144 frames per trial, 3840×2160 PQ input at 23.976 fps and a 39,871,461 b/s HEVC target. The table gives mean speed excluding setup and the maximum sampled process footprint across the two runs.
+
+   | Path                                     | 10-bit speed | 10-bit MiB | 8-bit speed | 8-bit MiB |
+   | ---------------------------------------- | -----------: | ---------: | ----------: | --------: |
+   | Production control                       |        0.95× |        307 |       0.98× |       271 |
+   | Core Image, one frame                    |        0.98× |        307 |       0.98× |       271 |
+   | Core Image, two frames                   |        1.64× |        355 |       1.66× |       307 |
+   | Core Image, three frames                 |        1.67× |        403 |       1.69× |       331 |
+   | Three frames with buffered output writes |        1.64× |        403 |       1.65× |       331 |
+   | Experimental shader, three frames        |        1.73× |        403 |       1.75× |       332 |
+
+   Main 10 CPU wait for render completion fell from 2.68 s to 0.12 s with two frames in flight. Decode-only measured 1.85×. The shader uses a different curve and has no visual validation. On the first 1,440 frames of T106, two-frame Main 10 completed 60.106 s in 36.252 s at 355 MiB sampled peak. The first longer 8-bit trial produced no result in 100 s and was terminated for a retry. The retry completed in 35.752 s at 1.68× and 307 MiB. The first interruption remains unexplained. Logs and short-run CSV are in `/private/tmp/tomo-sdr-run.g1LEbf`. These local trials exclude AVPlayer, HLS, competing source writes and network delivery.
+
+   **Two-frame Core Image pipeline, 2026-12-24 UTC.** VideoTranscoder submits the next render before waiting for the previous one. It preserves frame order and keyframe decisions, drains the final render before encoder flush and waits for outstanding work on teardown. Submission and completion failures use pixel transfer on the affected frame. Encoder selection, resolution, depth and color mapping are unchanged.
+
+   The tvOS type-check passed. All 49 focused Mac tests passed, including ordered completion and fallback with two frames outstanding. The initial T106 invocation used the test's default 11.021 s duration and failed writing the oversized source segment. With `TOMO_HDR_SECONDS=600.084`, the source grid had 100 segments. The first SDR segment published in 2.961 s on Mac. FFprobe decoded 144 frames in 6.007 s of media at 3840×2160 HEVC Main 10 Level 5.1 BT.709.
+
+   **Full app retest, Apple TV 046C, 23:33 UTC.** Session start to PLAYING fell to 28.03 s. The stream URL took 6.47 s, player readiness another 20.07 s and playback another 1.49 s. AVPlayer had 18.03 s buffered at readiness. Playback ran to 230.789 s before the viewer paused. The seek to 364.385 s took 19.73 s from the first segment request to playback. AVPlayer resumed with 14.30 s buffered, stalled at 414.660 s for 6.50 s and recovered with 12.11 s buffered. The trace ends during playback at 436.072 s. Xcode showed 34% CPU and 1.06 GB memory before the seek. No memory warning appeared in the trace.
+
 7. **HDR passthrough** — Both grid targets showed an opening PQ-to-SDR attempt on T106. The last long T106 run failed on the revised master. No completed result for the remaining files on that build. T10, T127 and T97 passed the delivery check on the previous build.
 8. **Regression check** — All 105 cases ran on Main Bedroom. 103 passed after reruns. T118 and T126 are expected AV1 exceptions for this setup and are outside the SDR acceptance criteria.
 
