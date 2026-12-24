@@ -68,6 +68,19 @@ final class WaitingRequestSeekTests: XCTestCase {
         session.stateLock.unlock()
     }
 
+    func testOpenAudioFragmentWaitsButAnEarlierMissingFragmentSeeks() throws {
+        let session = try session(tracks: ["", "a0"], producing: 3)
+        defer { session.stop() }
+        session.stateLock.lock()
+        defer { session.stateLock.unlock() }
+        session.renditions[0].completed = [1, 2]
+        session.renditions[1].audioSegment = 2
+        XCTAssertFalse(session.seekForStrandedLocked(2, prefix: "a0", producing: 3))
+        XCTAssertNil(session.activationSeekSegment)
+        XCTAssertTrue(session.seekForStrandedLocked(1, prefix: "a0", producing: 3))
+        XCTAssertEqual(session.activationSeekSegment, 1)
+    }
+
     func testAJumpWhileTheTracksEarlierRequestWaitsRestartsOnce() throws {
         let session = try session(producing: 8)
         defer { session.stop() }

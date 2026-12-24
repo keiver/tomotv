@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-23 · SDR encoder selection uses the generated init segment. T106 HDR passthrough remains open on Main Bedroom.**
+**2026-12-23 · Split VOD audio now follows each track’s output timestamps. T106 HDR passthrough remains open on Main Bedroom.**
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -65,6 +65,7 @@ Temporary local artifacts were under `/private/tmp/tomo126ab/` including `Bench.
 
 | Check                     | Last confirmed result or remaining work                                                                                                                                                                                                                                                                                                                                                      |
 | ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Split VOD audio           | 2026-12-23 on Mac. All 62 focused Swift tests passed. Next, verify audio timing on the original file and check seeks and track changes on Apple TV.                                                                                                                                                                                                                                          |
 | SDR encoder selection     | 2026-12-23 on Mac. 16 focused Swift tests passed, including H.264 fallback, SDR playback fragments and init consistency. The local SDR fixture check and engine plan Jest test passed. T106 HDR passthrough remains open on Apple TV.                                                                                                                                                        |
 | Baseline automated checks | 56 focused Swift tests passed across HdrFlattenTests, SdrVariantTests and MasterPlaylistTests. 517 focused Jest tests passed. TypeScript and `git diff --check` passed. Full baseline Swift run finished with 987 passes, 46 skips and zero failures across engine and live sources.                                                                                                         |
 | Integrated engine         | 99 distinct Swift tests passed. The 98-test run covered HDR eligibility, scrub previews, master playlists, local SDR and transcoder timelines. The subsequent five-test timeline run added wide-frame scaling (2048×864 to 1920×810). The no-Metal and frame-nine failure cases retained all 24 timestamps.                                                                                  |
@@ -399,6 +400,18 @@ Fixtures requiring local SDR now check the engine plan for a selected HEVC or H.
 43 focused Swift tests and five playback fixture checks passed on Mac. Targeted lint and diff checks passed. Physical Apple TV validation remains pending.
 
 The codec and transfer check is now named `matchesSupportedHdrInput`. Its behavior is unchanged. All 43 focused Swift tests passed again after the rename.
+
+### 2026-12-23 · Split VOD audio · working tree on `9e2b1d5b`
+
+Video cuts used to flush all audio muxers regardless of the audio packets’ timestamps. Each split track now cuts on its first output packet at or after the next grid boundary. This includes copied audio, encoder output and silence. A request for an open audio fragment waits for it instead of seeking back when video has already advanced.
+
+Keep video passthrough and the existing grid. An open GOP can have pictures that present before the indexed keyframe. Accept that limitation when the index lacks their timing. No separate scan or added source reads. This change does not resolve HDR variant switching.
+
+The first Mac run passed 60 tests. The next run passed 61 with no skips, including copied and transcoded fragment starts, activation, open versus missing fragments, silence and playback to the end. Each split audio track can queue one fragment on the serial writer while video lands. Physical TV playback and a fresh check of the original audio playlist remain pending.
+
+### 2026-12-23 · Early-ending split audio · working tree on `9e2b1d5b`
+
+When the existing track-end check detects an early end and the copied track emits no silence, the engine closes its remaining fragment and records subsequent empty spans at each cut. With 8 seconds of copied AC-3 and 34 seconds of video, the regression confirmed publication and the following empty span while production was paused before EOF. All 62 focused Mac tests passed with no skips.
 
 ## Range selection proposal
 

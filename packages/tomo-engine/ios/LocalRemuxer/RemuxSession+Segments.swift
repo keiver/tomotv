@@ -339,7 +339,11 @@ extension RemuxSession {
         let ahead = n > producing + seekAheadWindow
         guard behind || ahead else { return false }
         // A segment cut and still landing on disk is made, not missing: the wait sees it complete.
-        if behind, renditions.first(where: { $0.prefix == prefix })?.writing.contains(n) == true { return false }
+        if behind, let track = renditions.first(where: { $0.prefix == prefix }) {
+            if track.writing.contains(n) { return false }
+            // Video can advance before this audio muxer sees its next boundary.
+            if let cursor = track.audioSegment, cursor <= n { return false }
+        }
         if ahead, activationGeneration, n <= activationSpanEnd + seekAheadWindow { return false }
         // A jump empties AVPlayer's buffer; refilling it is a start, not a drain.
         playerBufferFilled = false

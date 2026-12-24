@@ -133,6 +133,23 @@ final class TrackActivationTests: XCTestCase {
         while Date() < end, !done() { usleep(50_000) }
     }
 
+    func testSplitAudioStartsAtTheFirstOutputPacketOnOrAfterEachBoundary() throws {
+        let session = try threeAudioSession(seconds: 21, name: "split-audio-grid")
+        defer { session.stop() }
+        XCTAssertNotNil(session.segmentURL(0))
+        XCTAssertGreaterThan(session.segmentCount, 2)
+        for prefix in ["a0", "a1", "a2"] {
+            let header = try Data(contentsOf: XCTUnwrap(session.initSegmentURL(prefix: prefix)))
+            for n in 1..<session.segmentCount {
+                let fragment = try Data(contentsOf: XCTUnwrap(session.segmentURL(n, prefix: prefix)))
+                let timing = try XCTUnwrap(IFrameOracle.timing(initSegment: header, fragment: fragment))
+                let start = session.segmentStartSeconds(n)
+                XCTAssertGreaterThanOrEqual(timing.tfdt, start, "\(prefix) segment \(n)")
+                XCTAssertLessThan(timing.tfdt, start + timing.duration + 0.001, "\(prefix) segment \(n)")
+            }
+        }
+    }
+
     func testOnlyThePlayingAndCopiedAudioTracksAreFedAtStart() throws {
         let session = try threeAudioSession()
         defer { session.stop() }
