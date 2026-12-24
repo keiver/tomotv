@@ -1565,13 +1565,13 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | | |
 | --- | --- |
 | File | `T97 REMUX DolbyVision P81.mkv` |
-| Size | 78,891 bytes |
-| SHA-256 | `8f1df1bf34973e1fa146800de0d9c8e6fad60dd2f229c88541b7534f720ff38f` |
+| Size | 73,434 bytes |
+| SHA-256 | `477a594b9821962be1a54d976a1fd8cd0a0254661ba6b1b508e7542d85ca74f1` |
 | Container | matroska,webm (Matroska / WebM) |
 | Duration | 10.803 s |
-| Overall bitrate | 58 kb/s |
+| Overall bitrate | 54 kb/s |
 | Streams | 1 |
-| Container tags | encoder=libebml v1.4.5 + libmatroska v1.7.1; creation_time=2025-02-13T02:18:53.000000Z |
+| Container tags | ENCODER=Lavf63.1.101 |
 | Origin | unverified |
 | Expected lane | On-device remux, validate none |
 | Harness expects | `{"localSdr":true}` |
@@ -1579,7 +1579,7 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |
-| 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 153 | 256x144, yuv420p10le, 23.976 fps, progressive, range tv, matrix bt2020nc, transfer smpte2084, primaries bt2020, Dolby Vision profile 8, level 1, BL compatibility id 1, RPU 1, EL 0, BL 1, H.26[45] User Data Unregistered SEI message, mastering display R(0.7080,0.2920) G(0.1700,0.7970) B(0.1310,0.0460) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, MaxCLL 1000, MaxFALL 400, Dolby Vision RPU Data, Dolby Vision Metadata, 51 kb/s (container statistics tag) |  |  | default |
+| 0 | video | hevc (H.265 / HEVC (High Efficiency Video Coding)), Main 10, level 153 | 256x144, yuv420p10le, 23.976 fps, progressive, range tv, matrix bt2020nc, transfer smpte2084, primaries bt2020, MaxCLL 1000, MaxFALL 400, mastering display R(0.7080,0.2920) G(0.1700,0.7970) B(0.1310,0.0460) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, Dolby Vision profile 8, level 1, BL compatibility id 1, RPU 1, EL 0, BL 1, H.26[45] User Data Unregistered SEI message, mastering display R(0.7080,0.2920) G(0.1700,0.7970) B(0.1310,0.0460) WP(0.3127,0.3290), 0.0001 to 1000 cd/m2, MaxCLL 1000, MaxFALL 400, Dolby Vision RPU Data, Dolby Vision Metadata, encoder Lavc63.1.101 libx265 |  |  | default |
 
 ### T98
 

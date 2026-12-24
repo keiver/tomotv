@@ -1,6 +1,6 @@
 # HDR-to-SDR playback on Apple TV
 
-**2026-12-23 · Split VOD audio now follows each track’s output timestamps. T106 HDR passthrough remains open on Main Bedroom.**
+**2026-12-24 UTC · Manual testing in progress.** T10 and T127 passed on SDR. The replacement T97 title was visible. T98 started in the full app in 31.67 seconds. Next, check T09 audio, subtitles and seeking. T106 still needs SDR picture and sync checks and HDR passthrough validation.
 
 The goal is to play HDR movies on SDR displays without losing native HDR playback on compatible displays. Keep AVPlayer in charge of playback and variant selection.
 
@@ -12,10 +12,44 @@ Branch `hdr-sdr-fallback` contains baseline `5577f224` on top of fxousselin's [P
 
 ## Manual checks and regression status
 
-1. **T10 · HDR10 PQ** — Start from zero. Confirm picture, natural color and at least 25 seconds of progress. Seek forward and back, checking previews and audio sync.
-2. **T127 · HEVC HLG** — Confirm local SDR selection, distinct gray steps and color bars. Seek forward and back. Check the moving frame counter and tone.
-3. **T97 · Dolby Vision 8.1** — Play to the end. Check color. This clip is silent.
-4. **T98 · Dolby Vision 7** — Play to the end. Check color and DTS audio.
+1. **T10 · HDR10 PQ · SDR pass** — Apple TV 9D9C, 2026-12-24 01:01 UTC. The tester confirmed natural colors and working seeks. Metal mapped PQ to BT.709 at 1920×804. AVPlayer requested only SDR video segments and received copied AAC. Playback resumed at 37.279 s, 71.127 s and 0 s. The backward seek to 37.279 s took 8.75 s from the first segment request to playback. No player failure in the trace.
+
+   This was a resume run. Playback started at 58.208 s for a 68 s request, the beginning of segment 7. The VOD playlist uses `PRECISE=NO`. The trace ends 6.425 s after returning to zero. Exact audio sync and HLS fragment timing remain unverified.
+
+2. **T127 · HEVC HLG · SDR pass** — Apple TV 9D9C, 2026-12-24 01:32 UTC. Metal mapped HLG to BT.709 at 1920×1080. All ten SDR segments and ten copied AAC segments returned HTTP 200. Playback began 3.96 s after session start and resumed after buffered seeks to 30.147 s and 6.794 s. Frame 761 shows all five gray steps and eight bars in the expected order. This verifies the chart visually, without measuring color accuracy.
+3. **T97 · Dolby Vision 8.1 · SDR playback completed** — Apple TV 9D9C, 2026-12-24 01:38–01:40 UTC. All three runs received the single SDR segment and reached the end at 10.8 s. The tester saw black throughout. FFmpeg decoded all 259 source frames as uniform 10-bit limited-range black (Y 64, Cb and Cr 512). This silent clip cannot verify visible picture or color on either output.
+
+   Replaced the local black clip with a silent title card showing T97, Dolby Vision 8.1, No audio and a moving progress bar. FFprobe confirmed matching presentation timestamps and decoded Dolby Vision metadata on all 259 frames. The new clip checks visible playback and motion only. The original is backed up at `~/Movies/T97-original-8f1df1bf.mkv.bak`.
+
+   Apple TV F2B2, 01:58 UTC. The screenshot confirms the replacement title at 3.409 s, where the trace ends paused. Metal mapped PQ to BT.709 at the original 256×144. AVPlayer fetched only SDR video. The title appears soft at full screen. This run covers SDR fallback from a silent Profile 8.1 source. It cannot establish Dolby Vision output or color accuracy.
+
+4. **T98 · Dolby Vision 7 · SDR startup confirmed in the full app** — The initial run failed on Apple TV F2B2, 02:38 UTC. The engine read all 125.3 MB in 12.70 s and finished the single 11.021 s segment before player attachment. For 205 s the item stayed at status unknown with zero buffer and no reported error. The server logged requests for the master, I-frame and primary playlists only. No SDR conversion started.
+
+   The SDR encoder probe returned `hvc1.2.4.L183.B0` at 3840×2160 and 89,535,914 b/s target. The original selection accepted HEVC Level 6.1 despite the [Apple HLS §1.6b](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html) Level 5.1 ceiling. The master used the probed declaration. The trace contains no rejection reason or playlist response status.
+
+   At 02:57 UTC the [standalone level probe](../scripts/tvos-hls-level/README.md) on Main Bedroom (AppleTV6,2) used T98 stored on the TV, one engine session, a frozen master and four fresh AVPlayers. Only the SDR codec level in the master varied. Both variants retained BANDWIDTH and AVERAGE-BANDWIDTH of 91,966,556 b/s.
+
+   | Trial | SDR declaration | Result                                                                    |
+   | ----- | --------------- | ------------------------------------------------------------------------- |
+   | A1    | L183            | Only master, I-frame and primary playlists. Item unknown at 0 s for 30 s. |
+   | B1    | L153            | Requested SDR and audio. Picture ready by 16 s, advanced to 2.54 s.       |
+   | B2    | L153            | Reused cached SDR. Picture ready by 1 s, advanced to 2.87 s.              |
+   | A2    | L183            | Same as A1 with SDR already cached.                                       |
+
+   All HTTP requests completed with 200. No AVPlayer errors were logged. The advertised level alone reproduced the startup failure before decoding. The L153 control deliberately left the actual L183 bitstream unchanged. A production fix must keep the declaration accurate. No engine or player changes. The standalone app was removed.
+
+   **2026-12-24 UTC · Working tree after `ea97a5ea`** — Removed the fixed bitrate retry and its playlist changes. The earlier Mac playback segment check used that removed retry. All candidates now retain the source video target. The local SDR probe rejects HEVC and AVC declarations outside Apple HLS limits. If all candidates fail, the master omits local SDR. All 11 focused Mac tests passed. T98 rejected both HEVC L183 candidates and used the existing H.264 High 5.1 fallback at 3840×2160 with the original 89,535,914 b/s target. The served init matched the playlist and the engine generated the segment. That H.264 fallback was only tested on Mac.
+
+   **2026-12-24 UTC · Local SDR encoder selection** — Supersedes the previous fallback result. Check the profile and level from each generated initialization segment against [Apple HLS §§1.3b and 1.6b and the platform amendments](https://developer.apple.com/streaming/hls-authoring-specification-for-apple-devices.html). Start at the source video rate. Only an excessive level triggers up to eight bisections per encoder. Retain the highest validated target sampled before considering the next encoder. This approximates the boundary when level increases monotonically with rate. It adds startup work and can lower the SDR bitrate. Use that target plus audio for the initial SDR estimate and use measured rates as they become available. A parameter-set editing experiment was discarded. The engine leaves both the encoder headers and original video untouched.
+
+   The Mac run passed 43 focused Swift tests including synthetic rate boundaries, shared audio and the first T106 segment. A separate T98 integration run passed. FFmpeg decoded both captured fragments without errors and reported 3840×2160 Main 10 Level 5.1 BT.709. T106 coverage here is limited to the opening segment.
+
+   The standalone probe on Main Bedroom served the production master unchanged. VideoToolbox returned L183 at 89,535,914 b/s. Tomo rejected that configuration and selected L153 at 39,871,461 b/s after 895 ms of selection work. The original remained H153 with Dolby Vision supplemental codecs. AVPlayer requested SDR, received the 11 s segment in 13.66 s, showed picture by the 14 s poll and advanced to 11.027 s without player errors. Removed the temporary app. This local run excludes Wi-Fi delivery, the full app, visual quality assessment and HDR passthrough.
+
+   **Full app, Apple TV, 2026-12-24 UTC.** T98 reached playback in 31.67 seconds with the revised engine. This confirms startup. Visual quality, audio and playback through the end still need manual confirmation in the full app.
+
+   **Checkpoint, 2026-12-24 UTC.** Engine `9ceb7897` distinguishes accepted output, excessive level and other rejections. Only an excessive level triggers a bitrate search. The next encoder starts at the source target. All 90 focused Mac tests passed with no skips, including the macOS AVC boundary, encoder fallback after all retries and the T98 integration test. T98 selected 3840×2160 HEVC Main 10 Level 5.1 at 39,871,461 b/s in 1,014 ms. The standalone probe in `79e75b33` requires explicit opt-in for the historical comparison. The probe and engine passed tvOS type-checking. Device playback has not been repeated since this cleanup.
+
 5. **T09 · SDR** — Switch audio and subtitles, then seek. Verify selections and sync hold.
 6. **T106 · 4K HDR10** — Completed without stalls on the shared queue build. Check visual quality and sync at the end.
 7. **HDR passthrough** — Both grid targets showed an opening PQ-to-SDR attempt on T106. The last long T106 run failed on the revised master. No completed result for the remaining files on that build. T10, T127 and T97 passed the delivery check on the previous build.
