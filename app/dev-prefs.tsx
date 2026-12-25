@@ -1,3 +1,4 @@
+import { engineModule } from "@keiver/tomo-engine";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import React, { useEffect } from "react";
 import { View } from "react-native";
@@ -30,11 +31,20 @@ export default function DevPrefsScreen() {
     else logger.warn("Prefs override ignored, not a transcoding level", { service: "DevPrefs", requested: serverTranscoding });
     logger.info("Prefs override applied", { service: "DevPrefs", requested: serverTranscoding, applied: level ?? null, previous });
     if (probe && /^https?:\/\//.test(probe)) {
-      void fetch(probe, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ itemId: "dev-prefs", previous: { serverTranscoding: previous } }),
-      }).catch(() => {});
+      // Preserve an unknown capability on probe failure so the suite cannot silently skip coverage.
+      void (async () => {
+        const support = await engineModule()?.videoDecodeSupport?.();
+        return support?.av1;
+      })()
+        .catch(() => undefined)
+        .then((av1) =>
+          fetch(probe, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ itemId: "dev-prefs", av1, applied: level, previous: { serverTranscoding: previous } }),
+          }),
+        )
+        .catch(() => {});
     }
     router.dismissTo("/");
   }, [serverTranscoding, probe, router]);

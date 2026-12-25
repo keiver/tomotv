@@ -1117,7 +1117,10 @@
       "validate": "none",
       "playSeconds": 14,
       "progressMin": 8,
-      "skip": "The SIMULATOR has no AV1 decoder and re-encodes below real time: no segment in 80s (measured 2026-12-13). Run with --only T118 on a device that decodes AV1."
+      "requiresHardwareAV1": true,
+      "expect": {
+        "videoAction": "copy"
+      }
     },
     {
       "id": "T119",
@@ -1135,7 +1138,19 @@
     { "id": "T123", "title": "T123 REMUX AV1 12bit 444 conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8, "expect": { "videoAction": "encode" } },
     { "id": "T124", "title": "T124 REMUX AV1 8bit RGB conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8, "expect": { "videoAction": "encode" } },
     { "id": "T125", "title": "T125 REMUX AV1 monochrome conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8 },
-    { "id": "T126", "title": "T126 REMUX AV1 8K HDR10 real", "mode": "transcode", "validate": "none", "playSeconds": 14, "progressMin": 8 },
+    {
+      "id": "T126",
+      "title": "T126 REMUX AV1 8K HDR10 real",
+      "mode": "localRemux",
+      "validate": "none",
+      "playSeconds": 14,
+      "progressMin": 8,
+      "serverTranscoding": "never",
+      "requiresHardwareAV1": true,
+      "expect": {
+        "videoAction": "copy"
+      }
+    },
     {
       "id": "L01",
       "title": "Tomo HEVC 1080p",

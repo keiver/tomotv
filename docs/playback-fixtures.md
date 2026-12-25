@@ -1,6 +1,6 @@
 # Playback fixtures
 
-Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-19. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
+Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-25. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
 
 ### T01
 
@@ -1979,7 +1979,8 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Container tags | COMPATIBLE_BRANDS=isomav01iso2mp41; MAJOR_BRAND=isom; MINOR_VERSION=512; ENCODER=Lavf62.12.103 |
 | Origin | unverified |
 | Expected lane | On-device remux, validate none |
-| Skipped | The SIMULATOR has no AV1 decoder and re-encodes below real time: no segment in 80s (measured 2026-12-13). Run with --only T118 on a device that decodes AV1. |
+| Harness expects | `{"videoAction":"copy"}` |
+| Requires | Hardware AV1 decoding |
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -2136,7 +2137,9 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Streams | 1 |
 | Container tags | COMPATIBLE_BRANDS=isomav01iso2mp41; MAJOR_BRAND=isom; MINOR_VERSION=512; ENCODER=Lavf62.12.103 |
 | Origin | unverified |
-| Expected lane | Server transcode, validate none |
+| Expected lane | On-device remux, validate none |
+| Harness expects | `{"videoAction":"copy"}` |
+| Requires | Hardware AV1 decoding |
 
 | # | Type | Codec | Detail | Language | Title | Flags |
 | --- | --- | --- | --- | --- | --- | --- |

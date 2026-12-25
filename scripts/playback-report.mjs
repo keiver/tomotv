@@ -130,6 +130,7 @@ function buildFixtures(manifest, rows) {
       ["Expected lane", `${LANE[it.mode]}, validate ${it.validate}`],
     ];
     if (it.expect) facts.push(["Harness expects", JSON.stringify(it.expect), true]);
+    if (it.requiresHardwareAV1) facts.push(["Requires", "Hardware AV1 decoding"]);
     if (it.skip) facts.push(["Skipped", it.skip.replace(/\s+/g, " ")]);
     return { ...f, facts, streams: streamRows(r.probe.raw, r.probe.firstFrame), sidecars: r.sidecars, probe: r.probe };
   });
@@ -229,6 +230,8 @@ function why(problem) {
 
 function laneCell(item, run) {
   if (!run) return "not run";
+  const skip = run.skipped?.find((x) => x.id === item.id);
+  if (skip) return `skipped (${skip.reason})`;
   const r = run.results.find((x) => x.id === item.id);
   if (!r) return item.skip ? "skipped" : "not run";
   if (r.actual !== item.mode) return `**wrong lane: ${r.actual}**`;

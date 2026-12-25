@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { localSdrPlanProblem, localSdrProblem, providerRefused, textSidecarBeside } from "../playback-regression.mjs";
+import { av1PlaybackProblem, hardwareAV1Skip, localSdrPlanProblem, localSdrProblem, providerRefused, textSidecarBeside } from "../playback-regression.mjs";
 
 test("device playback requires a selected SDR encoder and permits successful fallback", () => {
   const source = { width: 3840, height: 2160 };
@@ -57,4 +57,38 @@ test("the full Apple TV run includes each manual playback fixture and rejects un
   const missing = list("--only", "T10,UNKNOWN");
   assert.notEqual(missing.status, 0);
   assert.match(missing.stderr, /UNKNOWN/);
+});
+
+test("only T118 and T126 require AV1 hardware and forbid fallback", () => {
+  const { items } = JSON.parse(fs.readFileSync(new URL("../../test/playback/manifest.json", import.meta.url), "utf8"));
+  assert.deepEqual(
+    items.filter((item) => hardwareAV1Skip(item, false)).map((item) => item.id),
+    ["T118", "T126"],
+  );
+  for (const item of items.filter((item) => item.requiresHardwareAV1)) {
+    assert.equal(hardwareAV1Skip(item, true), null);
+    assert.throws(() => hardwareAV1Skip(item, undefined), /missing hardware/);
+    assert.equal(item.serverTranscoding, "never");
+    assert.equal(item.mode, "localRemux");
+    assert.equal(item.expect.videoAction, "copy");
+    assert.ok(item.progressMin >= 8);
+    assert.ok(!item.allowRetry);
+  }
+});
+
+test("AV1 hardware playback requires a copied AV1 source, display readiness and playback", () => {
+  const plan = (codec, action) => ({ event: "enginePlan", video: { source: { codec }, action } });
+  const copy = plan("av1", "copy");
+  const ready = { event: "displayReady" };
+  const playing = { event: "playing" };
+  assert.equal(av1PlaybackProblem([copy, ready, playing]), null);
+  for (const events of [
+    [ready, playing],
+    [copy, ready],
+    [copy, playing],
+    [plan("hevc", "copy"), ready, playing],
+    [copy, plan("av1", "encode"), ready, playing],
+  ]) {
+    assert.ok(av1PlaybackProblem(events));
+  }
 });

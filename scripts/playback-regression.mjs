@@ -1149,6 +1149,20 @@ export function providerRefused(events) {
   return events.some((e) => e.event === "errorCode" && String(e.code).startsWith("PB-LIVE-LIMIT"));
 }
 
+export function hardwareAV1Skip(item, av1) {
+  if (!item.requiresHardwareAV1) return null;
+  if (typeof av1 !== "boolean") throw new Error(`${item.id}: missing hardware AV1 capability from dev-prefs`);
+  return av1 ? null : "No hardware AV1 decoder";
+}
+
+export function av1PlaybackProblem(events) {
+  const plans = events.filter((e) => e.event === "enginePlan");
+  if (!plans.length || plans.some((e) => e.video?.source?.codec !== "av1" || e.video?.action !== "copy")) return "expected copied AV1 video";
+  if (!events.some((e) => e.event === "displayReady")) return "AV1 video never reached displayReady";
+  if (!events.some((e) => e.event === "playing")) return "AV1 video never reached playing";
+  return null;
+}
+
 async function runItem(env, target, item, resolved, updateBaselines, probe) {
   const { id: itemId, path: sourcePath } = resolved;
   const result = { id: item.id, expected: item.mode, actual: "-", position: 0, validation: "-", problems: [] };
@@ -1236,6 +1250,10 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
     const lastMode = events.filter((e) => e.event === "stream").at(-1) ?? events.filter((e) => e.event === "mode").at(-1);
     if (lastMode?.mode !== item.finalMode) result.problems.push(`final mode ${lastMode?.mode}, expected ${item.finalMode}`);
     result.actual = `${modeEvent.mode}->${lastMode?.mode}`;
+  }
+  if (item.requiresHardwareAV1) {
+    const problem = av1PlaybackProblem(events);
+    if (problem) result.problems.push(problem);
   }
   if (item.expect?.localSdr) {
     const problem = localSdrPlanProblem(events.filter((e) => e.event === "enginePlan").at(-1));
@@ -1552,7 +1570,8 @@ async function main() {
   process.once("exit", () => stopJellyfin(rigName));
   const listener = await startProbeListener();
   const results = [];
-  let priorTranscoding = null;
+  const skipped = [];
+  let restorePreferences;
 
   try {
     await waitUntilUp(rig.urlBase);
@@ -1620,14 +1639,33 @@ async function main() {
 
     // The run assumes the default Server transcoding level; a device carries its
     // owner's. dev-prefs sets it and answers the previous value, restored below.
-    priorTranscoding = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+    const initial = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+    const priorTranscoding = initial?.previous?.serverTranscoding;
+    if (priorTranscoding) {
+      restorePreferences = async () => {
+        const reply = await applyServerTranscoding(rigEnv, target, probe, priorTranscoding);
+        if (reply?.applied !== priorTranscoding) console.warn(`Could not confirm restoration of ${priorTranscoding}`);
+      };
+    }
     if (priorTranscoding && priorTranscoding !== "linkOrFile") console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
 
-    for (const item of items) {
+    // Check before starting any playback so an outdated app cannot invalidate a long run.
+    const runnable = items.filter((item) => {
+      const reason = hardwareAV1Skip(item, initial?.av1);
+      if (reason) {
+        skipped.push({ id: item.id, reason });
+        console.log(`SKIP ${item.id}: ${reason}`);
+      }
+      return !reason;
+    });
+    for (const item of runnable) {
       console.log(`\n▶ ${item.id} ${item.title} (expect ${item.mode}, play ${item.playSeconds}s)`);
       const itemWork = fs.mkdtempSync(path.join(work, `${item.id}-`));
       // An item that pins its own Server transcoding level runs under it; the run's level returns after.
-      if (item.serverTranscoding) await applyServerTranscoding(rigEnv, target, probe, item.serverTranscoding);
+      if (item.serverTranscoding) {
+        const reply = await applyServerTranscoding(rigEnv, target, probe, item.serverTranscoding);
+        if (item.requiresHardwareAV1 && reply?.applied !== "never") throw new Error(`${item.id}: server transcoding off was not confirmed`);
+      }
       let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
       // Read before the level is restored: applyServerTranscoding resets the listener.
       let received = listener.events(ids.get(item.title).id);
@@ -1638,7 +1676,10 @@ async function main() {
         r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
         received = listener.events(ids.get(item.title).id);
       }
-      if (item.serverTranscoding) await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+      if (item.serverTranscoding) {
+        const restored = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+        if (item.requiresHardwareAV1 && restored?.applied !== "linkOrFile") throw new Error(`${item.id}: could not confirm server preference restoration`);
+      }
       if (received.length) {
         r.probePath = path.join(itemWork, PROBE_FILENAME);
         fs.writeFileSync(r.probePath, received.map((e) => JSON.stringify(e)).join("\n") + "\n");
@@ -1650,11 +1691,9 @@ async function main() {
       }
     }
 
-    if (priorTranscoding && priorTranscoding !== "linkOrFile") {
-      await applyServerTranscoding(rigEnv, target, probe, priorTranscoding).catch(() => {});
-      console.log(`Server transcoding restored: ${priorTranscoding}`);
-    }
+    if (priorTranscoding === "linkOrFile") restorePreferences = undefined;
   } finally {
+    await restorePreferences?.().catch((error) => console.warn(error.message));
     // Put the app back on your server, then tear the rig and channels down whatever happened.
     if (env.JELLYFIN_USER && env.JELLYFIN_PASSWORD) await signInApp(env, target).catch(() => {});
     else console.warn(`app is left signed into the torn-down rig; reconnect it to your server in the app (set JELLYFIN_USER/PASSWORD to restore it automatically)`);
@@ -1672,9 +1711,10 @@ async function main() {
   console.log(`\n${results.length - failed.length}/${results.length} passed${updateBaselines ? " (baselines updated)" : ""}`);
 
   // Machine-readable run record, for a CI job to publish or a bisect to diff.
+  if (skipped.length) console.log(`${skipped.length} skipped`);
   const jsonPath = opt("--json");
   if (jsonPath) {
-    fs.writeFileSync(jsonPath, JSON.stringify({ total: results.length, passed: results.length - failed.length, target: describeTarget(target), server: rig.urlBase, results }, null, 2));
+    fs.writeFileSync(jsonPath, JSON.stringify({ total: results.length, passed: results.length - failed.length, target: describeTarget(target), server: rig.urlBase, results, skipped }, null, 2));
     console.log(`Wrote ${jsonPath}`);
   }
 
@@ -1691,7 +1731,7 @@ async function main() {
 
 /**
  * Sets Settings > Streaming > Server transcoding through the dev-prefs deep link and
- * answers the level the app had; null on a build without dev routes.
+ * returns the previous preference and device capabilities.
  */
 async function applyServerTranscoding(env, target, probe, level) {
   probe.listener.reset();
@@ -1701,7 +1741,7 @@ async function applyServerTranscoding(env, target, probe, level) {
     const reply = probe.listener.events("dev-prefs")[0];
     if (reply) {
       probe.listener.reset();
-      return reply.previous?.serverTranscoding ?? null;
+      return reply;
     }
     await probe.listener.next(500);
   }
