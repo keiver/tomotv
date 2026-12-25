@@ -108,6 +108,14 @@ describe("forwardBufferFor", () => {
     expect(forwardBufferFor(109_572_662)).toBe(15);
   });
 
+  it("rounds the initial file estimate down and preserves variant rounding", () => {
+    expect(forwardBufferFor(90_900_000, "source")).toBe(17);
+    expect(forwardBufferFor(42_636_261)).toBe(38);
+    expect(forwardBufferFor(400_000_000, "source")).toBe(12);
+    expect(forwardBufferFor(8_000_000, "source")).toBeNull();
+    expect(forwardBufferFor(0, "source")).toBeNull();
+  });
+
   it("never goes under the startup depth", () => {
     expect(forwardBufferFor(400_000_000)).toBe(12);
   });

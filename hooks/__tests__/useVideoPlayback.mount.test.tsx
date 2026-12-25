@@ -3801,9 +3801,13 @@ describe("useVideoPlayback (mounted)", () => {
     async function playToStable(ref: React.RefObject<HookRef | null>) {
       await load(ref);
       expect(ref.current!.get().paused).toBe(false);
+      await reachStablePlayback(ref, 10);
+    }
+
+    async function reachStablePlayback(ref: React.RefObject<HookRef | null>, currentTime = 12) {
       await act(async () => {
         callbacks(ref).onPlaybackStateChanged(nativePlay as never);
-        callbacks(ref).onProgress({ currentTime: 10, playableDuration: 30, seekableDuration: 120 } as never);
+        callbacks(ref).onProgress({ currentTime, playableDuration: 30, seekableDuration: 120 } as never);
         jest.advanceTimersByTime(501);
       });
     }
@@ -3883,6 +3887,51 @@ describe("useVideoPlayback (mounted)", () => {
         mockCanRemux.mockResolvedValue(true);
       });
 
+      it.each([true, false])("uses the previous buffer only for a retained PiP player (retained=%s)", async (retained) => {
+        mockStartLocalRemux.mockResolvedValueOnce("http://127.0.0.1:9999/s/first/master.m3u8");
+        const { ref } = await mount({ videoId: "video-1" });
+        mockVideoRef(ref);
+        await playToStable(ref);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 40_000_000 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBe(40);
+        await failAndReload(ref);
+        if (!retained) mockVideoRef(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+        await reachStablePlayback(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(retained ? 40 : null);
+      });
+
+      it("keeps the local VOD source budget through startup and resets a reported variant on retry", async () => {
+        mockDetails.mockResolvedValue(videoItem({ MediaSources: [{ Id: "source-1", Container: "mkv", Bitrate: 90_900_000 }] }));
+        mockStartLocalRemux.mockResolvedValueOnce("http://127.0.0.1:9999/s/first/master.m3u8");
+        const { ref } = await mount({ videoId: "video-1" });
+        await settleStream(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(17);
+        const first = callbacks(ref);
+        await act(async () => first.onBandwidthUpdate({ bitrate: -1 }));
+        await playToStable(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(17);
+        await act(async () => first.onBandwidthUpdate({ bitrate: 42_636_261 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBe(38);
+        await failAndReload(ref);
+        expect(ref.current!.get().state).toMatchObject({ mode: "transcode" });
+        await act(async () => first.onBandwidthUpdate({ bitrate: 90_900_000 }));
+        await reachStablePlayback(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 40_000_000 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBe(40);
+      });
+
+      it("opens a resumed copy with its source estimate and accepts an early low-rate variant at stability", async () => {
+        mockDetails.mockResolvedValue(videoItem({ MediaSources: [{ Id: "source-1", Container: "mkv", Bitrate: 90_900_000 }] }));
+        const { ref } = await mount({ videoId: "video-1", startPositionTicks: 420_000_000 });
+        await settleStream(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(17);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 8_000_000 }));
+        await playToStable(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+      });
+
       it("comes back paused when the viewer paused a minute before", async () => {
         const { ref } = await mount({ videoId: "video-1" });
         await playToStable(ref);
@@ -3947,6 +3996,19 @@ describe("useVideoPlayback (mounted)", () => {
         expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
         await load(ref);
       }
+
+      it("retains an unchanged bitrate on live reopen until a new report restores automatic buffering", async () => {
+        const { ref } = await mount({ videoId: "video-1" });
+        mockVideoRef(ref);
+        await playToStable(ref);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 40_000_000 }));
+        await drop(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+        await reachStablePlayback(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(40);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 8_000_000 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+      });
 
       it("reopens playing when the drop's own pause edge follows the error", async () => {
         const { ref } = await mount({ videoId: "video-1" });
