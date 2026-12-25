@@ -169,7 +169,7 @@ final class SdrVariantTests: XCTestCase {
             try Data([1]).write(to: directory.appendingPathComponent("sdr-seg\(n).m4s"))
         }
         XCTAssertNotNil(pipeline.file(0, abandoned: { false }))
-        XCTAssertNil(pipeline.beginPackets(3))
+        XCTAssertNil(pipeline.beginPackets(0))
         let switched = try XCTUnwrap(pipeline.beginPackets(2))
         XCTAssertNil(pipeline.beginPackets(2))
         pipeline.suspendReadAhead(at: 1)
@@ -177,7 +177,16 @@ final class SdrVariantTests: XCTestCase {
         XCTAssertNil(pipeline.beginPackets(1))
         XCTAssertNotNil(pipeline.file(0, abandoned: { false }))
         XCTAssertNil(pipeline.beginPackets(2), "The queued input must still be reusable")
+        switched.close(committed: true)
+        let second = try XCTUnwrap(pipeline.beginPackets(3))
+        second.close(committed: true)
+        XCTAssertNil(pipeline.beginPackets(4))
+        let boundary = try XCTUnwrap(pipeline.beginPackets(4, trailingAudio: true))
+        XCTAssertTrue(boundary.budget === switched.budget)
+        XCTAssertNil(pipeline.beginPackets(5, trailingAudio: true))
         XCTAssertNotNil(pipeline.file(8, abandoned: { false }))
+        XCTAssertTrue(boundary.isCancelled)
+        XCTAssertTrue(second.isCancelled)
         XCTAssertNil(switched.consume { _ in XCTFail() })
         let stopped = try XCTUnwrap(pipeline.beginPackets(10))
         pipeline.stop()
@@ -202,6 +211,96 @@ final class SdrVariantTests: XCTestCase {
         wait(for: [started], timeout: 2)
         input.close(committed: false)
         wait(for: [cancelled], timeout: 2)
+    }
+
+    func testLateSdrSourceCannotDiscardNewSeekPackets() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 600))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        let pipe = VideoRenditionPipeline(directory: session.dir, prefix: "sdr", header: Data(),
+                                          source: { _ in nil }, factory: { _ in nil })
+        session.sdrPipeline = pipe
+        session.directSDR = [60]
+        session.producingSegment = 30
+        try Data([1]).write(to: session.dir.appendingPathComponent("sdr-seg60.m4s"))
+        let done = expectation(description: "late completion")
+        DispatchQueue.global().async {
+            _ = session.sdrFile(30, request: SegmentRequest())
+            done.fulfill()
+        }
+        XCTAssertTrue(session.waitUntil(deadline: 3) {
+            session.stateLock.lock()
+            defer { session.stateLock.unlock() }
+            return session.activeWaiters[30] != nil
+        })
+        XCTAssertNotNil(session.sdrFile(60, request: SegmentRequest()))
+        let input = try XCTUnwrap(pipe.beginPackets(62))
+        session.stateLock.lock()
+        session.directSDR.insert(30)
+        session.stateLock.unlock()
+        wait(for: [done], timeout: 3)
+        XCTAssertEqual(session.sdrDemand, 60)
+        XCTAssertFalse(input.isCancelled)
+    }
+
+    func testSpeculativeBoundaryReleasesWorkerAndWakesOnCommit() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 24))
+        defer { session.stop() }
+        let pipeline = VideoRenditionPipeline(directory: session.dir, prefix: "sdr", header: Data(),
+                                              source: { _ in nil }, idleSeconds: 0.1, factory: { _ in nil })
+        defer { pipeline.stop() }
+        let cached = session.dir.appendingPathComponent("sdr-seg0.m4s")
+        try Data([1]).write(to: cached)
+        XCTAssertNotNil(pipeline.file(0, abandoned: { false }))
+        let boundary = try XCTUnwrap(pipeline.beginPackets(1))
+        XCTAssertTrue(session.waitUntil(deadline: 2) { !pipeline.workerRunning })
+        XCTAssertNil(boundary.stoppedReason)
+        // A cached result lets the worker retire the committed input without opening hardware.
+        try Data([1]).write(to: session.dir.appendingPathComponent("sdr-seg1.m4s"))
+        boundary.close(committed: true)
+        pipeline.committedInput()
+        XCTAssertTrue(session.waitUntil(deadline: 2) { boundary.isCancelled })
+    }
+
+    func testAudioCompletionDuringAdmissionDoesNotRestartDirectVideo() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 600))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        let audio = RemuxSession.Rendition(prefix: "a0", inputStreams: [], transcoder: nil)
+        session.stateLock.lock()
+        defer { session.stateLock.unlock() }
+        session.renditions = [video, audio]
+        session.producingSegment = 80
+        session.directSDR.insert(79)
+        audio.audioSegment = 80
+        audio.completed.insert(79)
+        XCTAssertFalse(session.initialSeekHeldLocked(79, prefix: "a0", allowDirect: false))
+        XCTAssertFalse(session.initialSeekHeldLocked(79, prefix: "", allowDirect: true))
+        XCTAssertNil(session.pendingSeekSegment)
+        XCTAssertNil(session.activationSeekSegment)
+        audio.completed.remove(79)
+        XCTAssertFalse(session.initialSeekHeldLocked(79, prefix: "a0", allowDirect: false))
+        XCTAssertEqual(session.pendingSeekSegment, 79)
+    }
+
+    func testDirectSdrCacheFollowsTheSourceWindowWithoutClaimingHdr() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 24))
+        defer { session.stop() }
+        let video = RemuxSession.Rendition(prefix: "", inputStreams: [], transcoder: nil)
+        session.renditions = [video]
+        session.directSDR = [1, 2]
+        session.sdrPipeline = VideoRenditionPipeline(directory: session.dir, prefix: "sdr", header: Data(),
+                                                     source: { _ in nil }, factory: { _ in nil })
+        let files = [1, 2].map { session.dir.appendingPathComponent("sdr-seg\($0).m4s") }
+        for file in files { try Data([1]).write(to: file) }
+        XCTAssertEqual(session.sdrFile(1, request: SegmentRequest()), files[0])
+        XCTAssertTrue(video.completed.isEmpty)
+        XCTAssertNil(session.activationSeekSegment)
+        session.pruneSegments(outside: 2...3)
+        XCTAssertEqual(session.directSDR, [2])
+        XCTAssertFalse(FileManager.default.fileExists(atPath: files[0].path))
+        XCTAssertEqual(session.sdrFile(2, request: SegmentRequest()), files[1])
     }
 
     func testVODPreflightWaitsForPublication() throws {
@@ -446,19 +545,28 @@ final class SdrVariantTests: XCTestCase {
                 XCTAssertTrue(session.waitUntil(deadline: 5) {
                     FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg1.m4s").path)
                 })
-                // The cut already consumed the first packet of 2. It must use
-                // the file. Only 3 can start on a complete GOP after demand for 1.
-                XCTAssertNotNil(pipeline.file(1, abandoned: { false }))
+                // Audio advances past the first packet of 3 while the
+                // latest video request is still 0.
+                XCTAssertNotNil(session.segmentURL(2, prefix: "a0"))
+                XCTAssertFalse(try load("sdr-seg1.m4s").isEmpty)
                 XCTAssertNotNil(session.segmentURL(1))
                 XCTAssertTrue(session.waitUntil(deadline: 5) {
                     FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("seg2.m4s").path)
                 })
-                XCTAssertNotNil(pipeline.file(2, abandoned: { false }))
+                XCTAssertNotNil(session.segmentURL(3, prefix: "a0"))
+                XCTAssertFalse(try load("sdr-seg2.m4s").isEmpty)
                 XCTAssertNotNil(session.segmentURL(2))
                 XCTAssertTrue(session.waitUntil(deadline: 5) {
                     FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg3.m4s").path)
                 })
                 XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg4.m4s").path))
+                for n in 3..<count {
+                    XCTAssertFalse(try load("sdr-seg\(n).m4s").isEmpty)
+                    XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("seg\(n).m4s").path))
+                    XCTAssertNotNil(session.segmentURL(n, prefix: "a0"))
+                }
+                // A real HDR switch must rebuild a skipped segment at its original time.
+                XCTAssertFalse(try load("seg3.m4s").isEmpty)
             }
             for index in order {
                 let fragment = try load("sdr-seg\(index).m4s")

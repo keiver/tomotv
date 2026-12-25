@@ -33,6 +33,7 @@ extension RemuxSession {
         let openingVideo = !config.isLive && prefix.isEmpty && !servedOpeningVideo
         let paired = !openingVideo || missingOpeningAudioLocked(n) == nil
         let alternative = prefix.isEmpty ? sdrPipeline : nil
+        if prefix.isEmpty && inRange { sdrDemand = nil }
         let keepAlive = sdrSelection != nil && (prefix.isEmpty || prefix.hasPrefix("a"))
         let dead = failed || cancelled
         let landing = rendition.flatMap { landingSegmentLocked(n, $0) }
@@ -134,11 +135,21 @@ extension RemuxSession {
         resolvedSegment(n, prefix: prefix, request: request)?.url
     }
 
-    // A track shorter than the playlist can resolve to an earlier fragment.
-    private func resolvedSegment(_ n: Int, prefix: String, request: SegmentRequest?) -> (index: Int, url: URL)? {
+    // A shorter track can resolve to an earlier fragment. Only the SDR
+    // caller accepts a cut without a URL, backed by the packet pipeline.
+    private func resolvedSegment(_ n: Int, prefix: String, request: SegmentRequest?, allowDirect: Bool = false) -> (index: Int, url: URL?)? {
         guard n >= 0 else { return nil }
         stateLock.lock()
         newestRequest[prefix] = n
+        if prefix.isEmpty, !config.isLive, n < segmentCount {
+            if allowDirect { sdrDemand = n }
+            // A switch can target a skipped fragment, including the last
+            // one while the reader is parked at EOF.
+            if !allowDirect, directSDR.contains(n), renditions.first?.completed.contains(n) != true {
+                sdrDemand = nil
+                activationSeekSegment = min(activationSeekSegment ?? n, n)
+            }
+        }
         stateLock.unlock()
         defer {
             if prefix.isEmpty, request?.isAbandoned == true {
@@ -171,14 +182,15 @@ extension RemuxSession {
             playerBufferFilled = false
         }
         let inRange = config.isLive ? n >= firstRetainedSegment : n < segmentCount
+        let direct = allowDirect && directSDR.contains(n)
         let done = rendition.completed.contains(n)
-        let producing = producingSegment
         let sessionFailed = failed || cancelled
         // Past the real end of the stream, or a span this track had nothing in: nothing will ever
         // produce this, so answer at once instead of waiting out the segment timeout.
         let neverMade = !done && neverProducedLocked(n, rendition: rendition)
         stateLock.unlock()
         if sessionFailed || !inRange { return nil }
+        if direct { return (n, nil) }
         if neverMade { return standInURL(for: n, prefix: prefix, request: request) }
 
         let url = dir.appendingPathComponent(rendition.segmentName(n))
@@ -195,14 +207,7 @@ extension RemuxSession {
         // pulled at link speed (measured: 13.8s for a rebuild at 63s on a 30 Mb/s link).
         // A live source cannot seek; its playlist only lists produced segments.
         stateLock.lock()
-        var seekHeld = false
-        if !config.isLive {
-            if maySeekLocked(n, prefix: prefix) {
-                seekForStrandedLocked(n, prefix: prefix, producing: producing)
-            } else {
-                seekHeld = true
-            }
-        }
+        var seekHeld = initialSeekHeldLocked(n, prefix: prefix, allowDirect: allowDirect)
 
         // Register as an active waiter for the duration of the wait: the
         // producer never throttles while an uncompleted segment inside its
@@ -237,7 +242,7 @@ extension RemuxSession {
         while true {
             stateLock.lock()
             let current = renditions.first { $0.prefix == prefix }
-            let completed = current?.completed.contains(n) == true
+            let completed = current?.completed.contains(n) == true || (allowDirect && directSDR.contains(n))
             let dead = failed || cancelled || (prefix.isEmpty && sourceUnusable)
             let ended = !completed && current.map { neverProducedLocked(n, rendition: $0) } == true
             let producingNow = producingSegment
@@ -267,11 +272,13 @@ extension RemuxSession {
         let completed = current?.completed.contains(n) == true
         let alive = !failed && !cancelled
         let ok = alive && completed
+        let handedOff = alive && allowDirect && directSDR.contains(n)
         let ranOut = alive && !completed && current.map { neverProducedLocked(n, rendition: $0) } == true
         let producingAtEnd = producingSegment
         let playheadAtEnd = lastRequestedSegment
         stateLock.unlock()
         // The read ran out, or the cut came up empty for this track, while the request waited.
+        if handedOff { return (n, nil) }
         if ranOut, request?.isAbandoned != true { return standInURL(for: n, prefix: prefix, request: request) }
         if !ok {
             NSLog("[LocalRemuxer] Segment request %d%@ unserved (producing %d, playhead %d)",
@@ -296,7 +303,7 @@ extension RemuxSession {
     /// A stand-in on disk is handed over as it is, leaving the playhead where the player is, and is
     /// kept from the prune for the next empty request. One still landing, or pruned before it was
     /// first needed, goes through the normal path, which waits for it or makes it again.
-    private func standInURL(for n: Int, prefix: String, request: SegmentRequest?) -> (index: Int, url: URL)? {
+    private func standInURL(for n: Int, prefix: String, request: SegmentRequest?) -> (index: Int, url: URL?)? {
         stateLock.lock()
         let rendition = renditions.first { $0.prefix == prefix }
         let ceiling = reachedEnd ? min(n - 1, lastProducedSegment) : n - 1
@@ -312,6 +319,16 @@ extension RemuxSession {
         let file = dir.appendingPathComponent(rendition.segmentName(standIn))
         if held, FileManager.default.fileExists(atPath: file.path) { return (standIn, file) }
         return resolvedSegment(standIn, prefix: prefix, request: request)
+    }
+
+    // Admission releases stateLock. A writer or direct cut can satisfy the
+    // request before waiter registration, even if the reader has moved on.
+    func initialSeekHeldLocked(_ n: Int, prefix: String, allowDirect: Bool) -> Bool {
+        guard !config.isLive, !(allowDirect && directSDR.contains(n)),
+              renditions.first(where: { $0.prefix == prefix })?.completed.contains(n) != true else { return false }
+        guard maySeekLocked(n, prefix: prefix) else { return true }
+        seekForStrandedLocked(n, prefix: prefix, producing: producingSegment)
+        return false
     }
 
     /// Whether a request for segment `n` of a track may restart the pipeline at it: it stands, and no
@@ -400,17 +417,24 @@ extension RemuxSession {
 
 extension RemuxSession {
     /// Only an actual request may move the primary window. The converter reads
-    /// local, atomically published files and shares the original audio tracks.
+    /// either a committed packet stream or a primary fragment, sharing audio.
     func sdrFile(_ requested: Int?, request: SegmentRequest) -> URL? {
+        var expectedGeneration: Int?
         var videoIndex: Int?
+        var direct = false
         guard !request.isAbandoned else { return nil }
         if let index = requested {
             let start = DispatchTime.now()
-            guard let source = resolvedSegment(index, prefix: "", request: request) else {
+            stateLock.lock()
+            let pipeline = index >= 0 && index < segmentCount ? sdrPipeline : nil
+            stateLock.unlock()
+            expectedGeneration = pipeline?.select(index)
+            guard let source = resolvedSegment(index, prefix: "", request: request, allowDirect: true) else {
                 EngineLog.rendition(dir, "sdr-seg\(index) source unavailable waitMs=\(EngineLog.elapsedMs(start))")
                 return nil
             }
             videoIndex = source.index
+            direct = source.url == nil
             let audioStart = DispatchTime.now()
             let paired = pairOpeningAudio(index, request: request)
             let sourceMs = Int((audioStart.uptimeNanoseconds - start.uptimeNanoseconds) / 1_000_000)
@@ -421,7 +445,19 @@ extension RemuxSession {
         let existing = sdrPipeline
         stateLock.unlock()
         let abandoned = { request.isAbandoned || self.isCancelled || self.hasFailed }
-        if let existing { return existing.file(videoIndex, abandoned: abandoned) }
+        if let existing {
+            let file = existing.file(videoIndex, expectedGeneration: expectedGeneration, abandoned: abandoned)
+            // A discarded input (seek, unsafe GOP or exhausted packet budget)
+            // can be recovered by the ordinary primary seek and file decoder.
+            guard file == nil, direct, let videoIndex, !abandoned() else { return file }
+            stateLock.lock()
+            let stillRequested = sdrDemand == videoIndex && newestRequest[""] == videoIndex
+            stateLock.unlock()
+            guard stillRequested else { return nil }
+            EngineLog.rendition(dir, "sdr-seg\(videoIndex) recovering from primary")
+            guard segmentURL(videoIndex, request: request) != nil else { return nil }
+            return existing.file(videoIndex, expectedGeneration: expectedGeneration, abandoned: abandoned)
+        }
         guard let map = initSegmentURL(), let header = try? Data(contentsOf: map) else { return nil }
         stateLock.lock()
         guard !failed, !cancelled else {
@@ -437,6 +473,12 @@ extension RemuxSession {
                 self.stateLock.unlock()
                 guard available, let primary else { return nil }
                 return self.dir.appendingPathComponent(primary.segmentName(n))
+            }, retained: { [weak self] n in
+                guard let self else { return false }
+                self.stateLock.lock()
+                defer { self.stateLock.unlock() }
+                return !self.cancelled && !self.failed &&
+                    (self.directSDR.contains(n) || self.renditions.first?.completed.contains(n) == true)
             }, recordSize: { [weak self] index, bytes in
                 guard let self else { return }
                 let duration = self.segmentDurationSeconds(index)

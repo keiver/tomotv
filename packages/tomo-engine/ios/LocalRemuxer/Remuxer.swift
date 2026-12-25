@@ -229,6 +229,10 @@ final class RemuxSession {
     }
 
     var sdrPipeline: VideoRenditionPipeline?
+    // Only video requests select the producer. Audio has an independent cursor.
+    var sdrDemand: Int?
+    // Completed source cuts handed directly to SDR, never HDR cache hits.
+    var directSDR = Set<Int>()
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
     /// index the playlist declares when the container runs slightly shorter

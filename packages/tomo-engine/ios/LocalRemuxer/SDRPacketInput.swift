@@ -36,8 +36,8 @@ final class SDRPacketBudget {
     }
 }
 
-/// A contiguous prefix of an independent HEVC fragment. Only the primary
-/// writer can commit the fragment, including any suffix left on disk.
+/// A contiguous prefix of an independent HEVC fragment. The reader commits
+/// the input at the next boundary or cancels it on a restart.
 final class SDRPacketInput {
     struct Spill {
         let reason: String

@@ -16,43 +16,89 @@ final class VideoRenditionPipeline {
     private let factory: Factory
     private let source: (Int) -> URL?
     private let recordSize: (Int, Int) -> Void
-    // Two input fragments past demand bound the work even if the decoder
-    // holds the last frames of one fragment until it sees the next.
-    private let ahead = 2
-    private let idleSeconds: TimeInterval = 15
+    // Audio can advance the reader beyond the HTTP video cursor. Bound
+    // retained inputs independently of the distance from that cursor.
+    static let lookahead = 2
+    private let ahead = VideoRenditionPipeline.lookahead
+    private let idleSeconds: TimeInterval
     private var running = false
     private var stopped = false
     private var generation = 0
     private var pending = Set<Int>()
     private var position: Int?
+    private var submitted: Int?
     private var readAhead = false
     private var needsHeader = false
     private let packetBudget = SDRPacketBudget()
     private var inputs = [SDRPacketInput]()
     private var consuming: SDRPacketInput?
+    private var readerWaiting = false
+    #if SWIFT_PACKAGE
+    var workerRunning: Bool {
+        condition.lock()
+        defer { condition.unlock() }
+        return running
+    }
+    var beforePacketConversion: ((Int) -> Void)?
+    #endif
+    private let writer = DispatchQueue(label: "tv.tomo.sdr.write", qos: .userInitiated)
+    private var writing: Int?
+    private let retained: (Int) -> Bool
 
     init(directory: URL, prefix: String, header: Data, source: @escaping (Int) -> URL?,
-         recordSize: @escaping (Int, Int) -> Void = { _, _ in }, factory: @escaping Factory) {
+         idleSeconds: TimeInterval = 15, retained: ((Int) -> Bool)? = nil, recordSize: @escaping (Int, Int) -> Void = { _, _ in }, factory: @escaping Factory) {
+        self.idleSeconds = idleSeconds
         self.recordSize = recordSize
         self.directory = directory
         self.prefix = prefix
         self.header = header
         self.source = source
+        self.retained = retained ?? { source($0) != nil }
         self.factory = factory
     }
 
-    /// Called only on the first packet of a new copy segment. A late request
-    /// uses the completed file, never a suffix of a GOP.
-    func beginPackets(_ index: Int) -> SDRPacketInput? {
+    // The demuxer may need the beginning of the next GOP to finish
+    // delayed audio. Charge that prefix to the same shared packet budget.
+    func beginPackets(_ index: Int, trailingAudio: Bool = false, mayWait: () -> Bool = { false }) -> SDRPacketInput? {
         condition.lock()
         defer { condition.unlock() }
-        guard !stopped, readAhead, let position, index > position, index <= position + ahead,
-              inputs.count < ahead, !inputs.contains(where: { $0.index == index }) else { return nil }
+        guard readAhead, let position, index > position, inputs.allSatisfy({ $0.index < index }) else { return nil }
+        let limit = trailingAudio ? ahead + 1 : ahead
+        guard waitForSlotLocked(limit: limit, mayWait: mayWait),
+              index > (self.position ?? index), inputs.allSatisfy({ $0.index < index }) else { return nil }
         let input = SDRPacketInput(index: index, budget: packetBudget)
         inputs.append(input)
         startLocked()
         condition.broadcast()
         return input
+    }
+
+    // A held reader may leave only the first packet queued past idle expiry.
+    func committedInput() {
+        condition.lock()
+        defer { condition.unlock() }
+        guard !stopped, !inputs.isEmpty else { return }
+        startLocked()
+        condition.broadcast()
+    }
+
+    func finishAudioBoundary(mayWait: () -> Bool) {
+        condition.lock()
+        defer { condition.unlock() }
+        _ = waitForSlotLocked(limit: ahead + 1, mayWait: mayWait)
+    }
+
+    private func waitForSlotLocked(limit: Int, mayWait: () -> Bool) -> Bool {
+        let ticket = generation
+        defer { readerWaiting = false }
+        while !stopped, readAhead, ticket == generation, inputs.count >= limit, mayWait() {
+            if !readerWaiting {
+                readerWaiting = true
+                condition.broadcast()
+            }
+            condition.wait(until: Date().addingTimeInterval(0.1))
+        }
+        return !stopped && ticket == generation && readAhead && inputs.count < limit
     }
 
     private func discardInputsLocked() {
@@ -68,27 +114,43 @@ final class VideoRenditionPipeline {
         condition.unlock()
     }
 
+    // Select the new generation before the reader crosses its first boundary.
+    // The source and paired audio can take several seconds to become available.
+    func select(_ index: Int) -> Int {
+        condition.lock()
+        defer { condition.unlock() }
+        if !stopped { selectLocked(index) }
+        condition.broadcast()
+        return generation
+    }
+
+    private func selectLocked(_ index: Int) {
+        readAhead = true
+        if let position, abs(position - index) > ahead || pending.contains(where: { abs($0 - index) > ahead }) {
+            EngineLog.rendition(directory, "seek from=\(position) to=\(index) discardGeneration=\(generation)")
+            discardInputsLocked()
+            generation += 1
+            pending.removeAll()
+            submitted = nil
+            self.position = nil
+        }
+        position = max(index, position ?? index)
+    }
+
     /// Cancellation releases just this waiter. A distant request supersedes an old
     /// window, including any partially encoded frame still held by VideoToolbox.
-    func file(_ index: Int?, abandoned: () -> Bool) -> URL? {
+    func file(_ index: Int?, expectedGeneration: Int? = nil, abandoned: () -> Bool) -> URL? {
         let started = DispatchTime.now()
         let url = directory.appendingPathComponent(index.map { "\(prefix)-seg\($0).m4s" } ?? "\(prefix)-init.mp4")
         condition.lock()
         defer { condition.unlock() }
-        guard !stopped, !abandoned() else { return nil }
-        let ready = FileManager.default.fileExists(atPath: url.path)
+        guard !stopped, !abandoned(), expectedGeneration == nil || expectedGeneration == generation else { return nil }
+        let ready = (index == nil || index != writing) && FileManager.default.fileExists(atPath: url.path)
         let shared = index.map(pending.contains) ?? needsHeader
         let name = url.lastPathComponent
         if let index {
-            readAhead = true
-            if let position, abs(position - index) > ahead || pending.contains(where: { abs($0 - index) > ahead }) {
-                EngineLog.rendition(directory, "seek from=\(position) to=\(index) discardGeneration=\(generation)")
-                discardInputsLocked()
-                generation += 1
-                pending.removeAll()
-                self.position = nil
-            }
-            position = max(index, position ?? index)
+            selectLocked(index)
+            if ready { submitted = index }
             inputs.removeAll { input in
                 guard input.index < index, !pending.contains(input.index) else { return false }
                 input.close(committed: false)
@@ -96,7 +158,8 @@ final class VideoRenditionPipeline {
             }
             if !ready {
                 // Service earlier file requests before speculative work.
-                if let consuming, consuming.index > index, !pending.contains(consuming.index) {
+                if writing != index, let consuming, consuming.index > index,
+                   consuming.stoppedReason == nil, !pending.contains(consuming.index) {
                     consuming.close(committed: false)
                 }
                 pending.insert(index)
@@ -156,6 +219,40 @@ final class VideoRenditionPipeline {
         return Run(rendition: rendition, directory: directory)
     }
 
+    // One outstanding immutable fragment. A waiter remains pending until the
+    // atomic rename and accounting finish, even if the codec advances meanwhile.
+    private func enqueue(_ index: Int, body: Data, started: DispatchTime, ticket: Int) {
+        condition.lock()
+        defer { condition.unlock() }
+        while writing != nil && !stopped && ticket == generation { condition.wait() }
+        guard !stopped, ticket == generation else { return }
+        submitted = index
+        writing = index
+        writer.async { [self] in
+            let url = directory.appendingPathComponent("\(prefix)-seg\(index).m4s")
+            let start = DispatchTime.now()
+            let bytes = body.count + RemuxSession.stypBox.count
+            var success = false
+            do {
+                try RemuxSession.writeSegment(body, lead: RemuxSession.stypBox, to: url)
+                success = retained(index)
+            } catch {
+                EngineLog.rendition(directory, "\(url.lastPathComponent) write failed: \(error)")
+            }
+            condition.lock()
+            if !success || stopped || generation != ticket {
+                try? FileManager.default.removeItem(at: url)
+            } else {
+                recordSize(index, bytes)
+                EngineLog.rendition(directory, "\(url.lastPathComponent) published wallMs=\(EngineLog.elapsedMs(started)) writeMs=\(EngineLog.elapsedMs(start)) bytes=\(bytes)")
+            }
+            if ticket == generation { pending.remove(index) }
+            writing = nil
+            condition.broadcast()
+            condition.unlock()
+        }
+    }
+
     private func work() {
         var run: Run?
         var ticket = 0
@@ -169,24 +266,28 @@ final class VideoRenditionPipeline {
                 run = nil
                 ticket = generation
             }
-            let demand = pending.min()
+            let demand = pending.filter { $0 != writing }.min()
             // Resolve a discontinuity before selecting the input. Otherwise
             // the previous file run hides the queued prefix for the new demand.
             var next = run?.next
             if let demand, let cursor = next, demand < (run?.output ?? cursor) || demand > cursor {
                 next = nil
             }
-            // Never wait on N+2 while N+1 still needs the worker. Drain any
-            // previous file decoder before starting an independent packet run.
-            let wanted = demand ?? (readAhead ? position.map { $0 + 1 } : nil)
-            let input = next == nil ? inputs.first(where: { $0.index == wanted }) : nil
+            // Follow submitted output in order. A full queue can include
+            // only the first packet of the last GOP. Skip a gap only when
+            // both GOPs have closed and the reader needs a slot to proceed.
+            let speculative = readerWaiting ? inputs.first?.index : submitted.map { $0 + 1 }
+            let wanted = demand ?? (readAhead ? speculative : nil)
+            // Never pin a speculative converter waiting for the reader to resume.
+            let input = next == nil ? inputs.first(where: {
+                $0.index == wanted && (demand != nil || $0.stoppedReason != nil)
+            }) : nil
             let packetsNext = inputs.contains { $0.index == next }
-            let canAdvance = readAhead && (next.map { $0 <= (position ?? -1) + ahead } ?? false)
+            let canAdvance = readAhead && (packetsNext || (next.map { $0 <= (position ?? -1) + ahead } ?? false))
             if input == nil && demand == nil && !needsHeader && !canAdvance {
                 // Release idle hardware while retaining the session's on-disk window.
-                if run == nil && inputs.isEmpty { return }
+                if run == nil && inputs.isEmpty && writing == nil { return }
                 if !condition.wait(until: Date().addingTimeInterval(idleSeconds)), pending.isEmpty && !needsHeader {
-                    discardInputsLocked()
                     return
                 }
                 continue
@@ -205,27 +306,22 @@ final class VideoRenditionPipeline {
                 }
                 guard current(ticket) else { throw Failure.cancelled }
                 if let producer = run, let n = producer.next ?? demand ?? input?.index {
-                    let publish: (Int, Int) -> Void = { index, bytes in
-                        // A seek may prune the input while the codec drains.
-                        // Never leave an orphan outside the session's disk window.
-                        if self.source(index) == nil {
-                            let file = self.directory.appendingPathComponent(producer.rendition.segmentName(index))
-                            try? FileManager.default.removeItem(at: file)
-                        } else if bytes > 0 {
-                            self.recordSize(index, bytes)
-                        }
-                        self.condition.lock()
-                        if ticket == self.generation { self.pending.remove(index) }
-                        self.condition.broadcast()
-                        self.condition.unlock()
+                    let publish: Publication = { [self, ticket] index, body, started in
+                        enqueue(index, body: body, started: started, ticket: ticket)
                     }
                     let cached = directory.appendingPathComponent(producer.rendition.segmentName(n))
                     if FileManager.default.fileExists(atPath: cached.path) {
                         if producer.next != nil { try producer.finish(publish: publish) }
-                        publish(n, 0)
+                        condition.lock()
+                        if ticket == generation && writing != n { pending.remove(n) }
+                        condition.broadcast()
+                        condition.unlock()
                         run = nil
                     } else if let input {
                         EngineLog.rendition(directory, "\(prefix)-seg\(n) packet conversion started")
+                        #if SWIFT_PACKAGE
+                        beforePacketConversion?(input.index)
+                        #endif
                         try producer.feed(input, header: header, source: source, publish: publish)
                         run = nil
                     } else if packetsNext, producer.next == n {
@@ -272,6 +368,7 @@ final class VideoRenditionPipeline {
                 consuming = nil
                 inputs.removeAll { $0 === input }
                 input.close(committed: false)
+                condition.broadcast()
             }
         }
     }
@@ -310,6 +407,8 @@ final class VideoRenditionPipeline {
 
     /// The decoder may emit the tail of N while consuming N+1. Split on the
     /// encoded clock, at the first picture of each source fragment.
+    private typealias Publication = (Int, Data, DispatchTime) -> Void
+
     private final class Run {
         let rendition: Rendition
         let directory: URL
@@ -328,7 +427,7 @@ final class VideoRenditionPipeline {
 
         private var encodedCount = 0
 
-        func feed(_ input: SDRPacketInput, header: Data, source: (Int) -> URL?, publish: (Int, Int) -> Void) throws {
+        func feed(_ input: SDRPacketInput, header: Data, source: (Int) -> URL?, publish: Publication) throws {
             output = input.index
             started[input.index] = .now()
             guard let result = try input.consume({ try process($0, publish: publish) }) else { throw Failure.cancelled }
@@ -348,7 +447,7 @@ final class VideoRenditionPipeline {
             try cut(publish: publish)
         }
 
-        func feed(_ n: Int, header: Data, url: URL, active: () -> Bool, publish: (Int, Int) -> Void) throws {
+        func feed(_ n: Int, header: Data, url: URL, active: () -> Bool, publish: Publication) throws {
             started[n] = .now()
             try VideoRenditionPipeline.readPackets(header: header, url: url, active: active) { packet, first, timeBase in
                 if first {
@@ -364,13 +463,13 @@ final class VideoRenditionPipeline {
             next = n + 1
         }
 
-        func finish(publish: (Int, Int) -> Void) throws {
+        func finish(publish: Publication) throws {
             try process(nil, publish: publish)
             guard boundary == nil else { throw Failure.empty }
             try cut(publish: publish)
         }
 
-        private func process(_ packet: UnsafeMutablePointer<AVPacket>?, publish: (Int, Int) -> Void) throws {
+        private func process(_ packet: UnsafeMutablePointer<AVPacket>?, publish: Publication) throws {
             guard let encoder = rendition.videoTranscoder, let ctx = rendition.ctx,
                   let stream = ctx.pointee.streams[0] else { throw Failure.open }
             var failure: Error?
@@ -393,20 +492,14 @@ final class VideoRenditionPipeline {
             if encoder.failed { throw Failure.encode }
         }
 
-        private func cut(publish: (Int, Int) -> Void) throws {
+        private func cut(publish: Publication) throws {
             guard let n = output, hasFrames, let ctx = rendition.ctx, let io = rendition.avio,
                   av_write_frame(ctx, nil) >= 0 else { throw Failure.mux }
             avio_flush(io)
             var body = rendition.takePending()
             guard RemuxSession.firstFragmentOffset(in: body) != nil else { throw Failure.empty }
             rendition.restoreTimeline(&body)
-            let url = directory.appendingPathComponent(rendition.segmentName(n))
-            let writing = DispatchTime.now()
-            try RemuxSession.writeSegment(body, lead: RemuxSession.stypBox, to: url)
-            if let start = started.removeValue(forKey: n) {
-                EngineLog.rendition(directory, "\(url.lastPathComponent) published wallMs=\(EngineLog.elapsedMs(start)) writeMs=\(EngineLog.elapsedMs(writing)) bytes=\(body.count + RemuxSession.stypBox.count)")
-            }
-            publish(n, body.count + RemuxSession.stypBox.count)
+            publish(n, body, started.removeValue(forKey: n) ?? .now())
             output = n + 1
             hasFrames = false
         }

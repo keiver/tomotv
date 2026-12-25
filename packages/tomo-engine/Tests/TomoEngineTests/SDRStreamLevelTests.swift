@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import XCTest
 @testable import TomoEngine
@@ -78,6 +79,103 @@ final class SDRStreamLevelTests: XCTestCase {
         }
     }
 
+    private func longHDRSession() throws -> RemuxSession {
+        let env = ProcessInfo.processInfo.environment
+        guard let path = env["TOMO_HDR_FILE"], let duration = Double(env["TOMO_HDR_SECONDS"] ?? ""), duration > 120 else {
+            throw XCTSkip("Provide a long HDR MKV with split audio")
+        }
+        let track = RemuxAudioTrack(index: 1, name: "English", language: "eng", serverAudioUrl: "", codecs: "fLaC,mp4a.40.2", isDefault: true)
+        let session = try RemuxSession(config: makeConfig(durationSeconds: duration, inputUrl: path, audioTracks: [track],
+            videoRange: "PQ", codecs: "hvc1.2.4.H153.90,fLaC", width: 3840, height: 2160, frameRate: 24000.0 / 1001, readAheadSegments: 2))
+        return session
+    }
+
+    func testAVPlayerContinuesAcrossDirectAudioBoundaries() throws {
+        let session = try longHDRSession()
+        session.start()
+        defer { session.stop() }
+        XCTAssertNotNil(session.segmentURL(0))
+        // HDR-capable hosts otherwise select passthrough. Keep the shared
+        // audio group and the original SDR playlist and segment routes.
+        let master = session.masterPlaylist().components(separatedBy: "\n").filter {
+            $0 != "media.m3u8" && !($0.hasPrefix("#EXT-X-STREAM-INF:") && !$0.contains("VIDEO-RANGE=SDR"))
+        }.joined(separator: "\n")
+        XCTAssertTrue(master.contains("\nsdr.m3u8"))
+        let server = LocalHTTPServer { path in
+            if path == "/master.m3u8" { return .data(Data(master.utf8), contentType: "application/vnd.apple.mpegurl") }
+            return session.route(String(path.dropFirst()))
+        }
+        let port = try server.start()
+        defer { server.stop() }
+        let item = AVPlayerItem(url: try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/master.m3u8")))
+        let observer = NotificationCenter.default.addObserver(forName: AVPlayerItem.playbackStalledNotification,
+                                                               object: item, queue: .main) { _ in
+            XCTFail("AVPlayer stalled during SDR playback")
+        }
+        defer { NotificationCenter.default.removeObserver(observer) }
+        let player = AVPlayer(playerItem: item)
+        defer { player.pause() }
+        XCTAssertTrue(spinMainRunLoop(seconds: 45) { item.status != .unknown })
+        guard item.status == .readyToPlay else { return XCTFail("Playback failed: \(String(describing: item.error))") }
+        player.play()
+        XCTAssertTrue(spinMainRunLoop(seconds: 50) { player.currentTime().seconds > 30 },
+                      "Stopped at \(player.currentTime().seconds) with \(String(describing: item.error))")
+        XCTAssertTrue(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("sdr-seg4.m4s").path))
+        XCTAssertEqual(item.accessLog()?.events.reduce(0) { $0 + max(0, $1.numberOfStalls) }, 0)
+    }
+
+    func testAudioCompletesWhileBothDirectInputsAreOccupied() throws {
+        let session = try longHDRSession()
+        session.start()
+        defer { session.stop() }
+        XCTAssertNotNil(session.segmentURL(0))
+        _ = session.masterPlaylist()
+        func fetch(_ name: String) -> URL? {
+            switch session.route(name) {
+            case .segment(_, _, _, let provider): return provider(SegmentRequest())
+            case .file(let url, _): return url
+            default: return nil
+            }
+        }
+        XCTAssertNotNil(fetch("sdr-init.mp4"))
+        let pipeline = try XCTUnwrap(session.sdrPipeline)
+        let start = session.segmentCount / 2
+        let entered = DispatchSemaphore(value: 0)
+        let release = DispatchSemaphore(value: 0)
+        defer { release.signal() }
+        pipeline.beforePacketConversion = { index in
+            if index == start + 1 {
+                entered.signal()
+                _ = release.wait(timeout: .now() + 15)
+            }
+        }
+        XCTAssertNotNil(fetch("sdr-seg\(start).m4s"))
+        XCTAssertEqual(entered.wait(timeout: .now() + 5), .success)
+        let server = LocalHTTPServer { path in session.route(String(path.dropFirst())) }
+        let port = try server.start()
+        defer { server.stop() }
+        let video = expectation(description: "pending video")
+        let audio = DispatchSemaphore(value: 0)
+        let root = try XCTUnwrap(URL(string: "http://127.0.0.1:\(port)/"))
+        func request(_ name: String, done: @escaping () -> Void) {
+            URLSession.shared.dataTask(with: root.appendingPathComponent(name)) { data, response, error in
+                XCTAssertNil(error)
+                XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+                XCTAssertNotNil(data?.range(of: Data("moof".utf8)))
+                done()
+            }.resume()
+        }
+        request("sdr-seg\(start + 1).m4s") { video.fulfill() }
+        request("a0-seg\(start + 2).m4s") { audio.signal() }
+        XCTAssertEqual(audio.wait(timeout: .now() + 4), .success, "Audio waited for a video slot")
+        release.signal()
+        wait(for: [video], timeout: 15)
+        for index in (start + 2)...(start + 3) {
+            XCTAssertNotNil(fetch("sdr-seg\(index).m4s"))
+            XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("seg\(index).m4s").path))
+        }
+    }
+
     func testHighRateLocalSdr() throws {
         let env = ProcessInfo.processInfo.environment
         guard let path = env["TOMO_HDR_FILE"] else { throw XCTSkip("Provide a high-rate 4K Main 10 HDR MKV in TOMO_HDR_FILE") }
@@ -112,6 +210,28 @@ final class SDRStreamLevelTests: XCTestCase {
         XCTAssertEqual(VideoCodecDeclaration.configuration(in: header), chosen.configuration)
         let fragment = try load("sdr-seg0.m4s")
         XCTAssertFalse(fragment.isEmpty)
+        if session.segmentCount > 20 {
+            for start in [0, session.segmentCount / 2] {
+                if start != 0 { XCTAssertFalse(try load("sdr-seg\(start).m4s").isEmpty) }
+                session.stateLock.lock()
+                let firstEligible = start == 0 ? session.producingSegment + 1 : start + 1
+                session.stateLock.unlock()
+                XCTAssertLessThanOrEqual(firstEligible, start + 4)
+                XCTAssertNotNil(session.segmentURL(start + 1, prefix: "a0"))
+                for index in (start + 1)...(start + 8) {
+                    // Audio crosses the next GOP boundary before video demand advances.
+                    XCTAssertNotNil(session.segmentURL(index + 1, prefix: "a0"))
+                    XCTAssertFalse(try load("sdr-seg\(index).m4s").isEmpty)
+                    if index >= firstEligible {
+                        session.stateLock.lock()
+                        let direct = session.directSDR.contains(index)
+                        session.stateLock.unlock()
+                        XCTAssertTrue(direct, "Expected direct SDR at \(index)")
+                        XCTAssertFalse(FileManager.default.fileExists(atPath: session.dir.appendingPathComponent("seg\(index).m4s").path))
+                    }
+                }
+            }
+        }
         if let file = env["TOMO_SDR_CAPTURE"] {
             try (header + fragment).write(to: URL(fileURLWithPath: file), options: .withoutOverwriting)
         }

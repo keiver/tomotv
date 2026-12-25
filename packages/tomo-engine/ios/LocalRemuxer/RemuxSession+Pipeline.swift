@@ -2552,6 +2552,8 @@ extension RemuxSession {
             $0.pointee.codecpar.pointee.codec_id == AV_CODEC_ID_HEVC && RandomAccessPacket.lengthSize($0.pointee.codecpar) != nil
         } == true
         var offeredSDR = false
+        var directVideo = false
+        var primaryGap = false
         var packetInput: SDRPacketInput?
         defer { packetInput?.close(committed: false) }
         // Every generation, including the first, opens on a video keyframe.
@@ -2736,17 +2738,12 @@ extension RemuxSession {
             }
             if let first = finished.first {
                 let duration = segmentDurationSeconds(n)
-                let packets = finished.contains(where: { $0.rendition.prefix.isEmpty }) ? packetInput : nil
-                if packets != nil {
-                    packetInput = nil // The primary writer now owns the commit.
-                }
                 let slot = splitVOD && !first.rendition.prefix.isEmpty ? first.rendition.audioWriteSlot : segmentWriteSlots
                 slot.wait()
                 segmentWriter.async { [self, finished] in
                     defer { slot.signal() }
                     for item in finished {
-                        writeFinishedSegment(item.data, for: item.rendition, index: n, bytes: item.bytes, duration: duration,
-                                             packets: item.rendition.prefix.isEmpty ? packets : nil)
+                        writeFinishedSegment(item.data, for: item.rendition, index: n, bytes: item.bytes, duration: duration)
                     }
                 }
             }
@@ -2787,14 +2784,38 @@ extension RemuxSession {
             return !held
         }
 
+        var audioBoundary: VideoRenditionPipeline?
+        func hasTrailingAudio() -> Bool {
+            audioTracks.contains { ($0.audioSegment ?? currentSegment) < currentSegment }
+        }
+
+        func mayWaitForSDR() -> Bool {
+            stateLock.lock()
+            defer { stateLock.unlock() }
+            return !cancelled && !failed && !sourceReleased && pendingSeekSegment == nil
+                && activationSeekSegment == nil && sdrDemand != nil
+        }
+
         func finishSegment(_ n: Int) {
             offeredSDR = false
-            // A partial or failed cut cannot authorize a speculative encode.
-            defer {
-                packetInput?.close(committed: false)
+            audioBoundary = nil
+            if directVideo {
+                stateLock.lock()
+                directSDR.insert(n)
+                let pipeline = sdrPipeline
+                if sdrDemand == nil, trackWaiters[""]?[n] != nil, activationSeekSegment == nil {
+                    activationSeekSegment = n
+                }
+                stateLock.unlock()
+                packetInput?.close(committed: true)
+                pipeline?.committedInput()
                 packetInput = nil
+                directVideo = false
+                primaryGap = true
+                EngineLog.rendition(dir, "sdr-seg\(n) direct source cut")
+            } else {
+                flushRenditions(timingTracks, at: n)
             }
-            flushRenditions(timingTracks, at: n)
 
             stateLock.lock()
             // The prune keeps the window around the resume point before the player asks; the cushion
@@ -3364,6 +3385,9 @@ extension RemuxSession {
             packetInput?.close(committed: false)
             packetInput = nil
             offeredSDR = false
+            audioBoundary = nil
+            directVideo = false
+            primaryGap = false
             // Packets read ahead before the seek are from the old position.
             dropQueuedPackets()
             guard rebuildRenditions() else { return false }
@@ -3406,6 +3430,12 @@ extension RemuxSession {
         awaitGrid()
 
         readLoop: while true {
+            // Audio is flushed by its own next timestamp, which can follow
+            // several video packets. Only then can the shared reader park.
+            if let boundary = audioBoundary, !hasTrailingAudio() {
+                audioBoundary = nil
+                boundary.finishAudioBoundary(mayWait: mayWaitForSDR)
+            }
             // Session control between packets: cancellation, seeks, throttle.
             var heldThisPass = false
             var closedForHold = false
@@ -3488,10 +3518,15 @@ extension RemuxSession {
                 let held = sessionAnchorUs != nil && !takingOver && (riding ? follow == .hold : openingHoldLocked())
                 let tierHold = held && seekTo == nil && !stop && !starvedWaiter
                 let idleHeld = idleBudgetReachedLocked()
-                // Live never throttles: the source arrives at its own pace and reads must keep up.
-                let throttled = !config.isLive
-                    && ((producingSegment > lastRequestedSegmentLocked() + aheadWindow && seekTo == nil && !stop && !starvedWaiter) || tierHold
-                        || (idleHeld && seekTo == nil && !stop && !starvedWaiter))
+                // The boundary packet for the next segment has already been
+                // routed by the time control returns here. Leave it in the
+                // packet window. A waiting audio track can still advance.
+                let sdrFull = canFeedSDR && onKeyframeGrid && sdrDemand.map {
+                    producingSegment >= $0 + VideoRenditionPipeline.lookahead
+                } == true
+                let aheadFull = producingSegment > lastRequestedSegmentLocked() + aheadWindow
+                let throttled = !config.isLive && (sdrFull || aheadFull || idleHeld || tierHold)
+                    && seekTo == nil && !stop && !starvedWaiter
                 // A text window asked while held answers without cues: nothing reads toward it.
                 producerHeld = riding && tierHold
                 stateLock.unlock()
@@ -4271,6 +4306,32 @@ extension RemuxSession {
                 continue
             }
 
+            // Choose once per complete GOP. A later switch regenerates the
+            // missing primary from its keyframe through the ordinary seek path.
+            if isVideo, canFeedSDR, !offeredSDR {
+                offeredSDR = true
+                if isKey, onKeyframeGrid, currentSegment != partialOpenSegment,
+                   currentSegment > generationRequestSegment {
+                    stateLock.lock()
+                    let pipeline = sdrDemand == nil ? nil : sdrPipeline
+                    stateLock.unlock()
+                    let trailing = hasTrailingAudio()
+                    packetInput = pipeline?.beginPackets(currentSegment, trailingAudio: trailing, mayWait: mayWaitForSDR)
+                    if trailing, packetInput != nil { audioBoundary = pipeline }
+                    directVideo = packetInput != nil
+                }
+                if primaryGap && !directVideo {
+                    // movenc would otherwise extend the preceding fragment's
+                    // decode timeline across the omitted GOPs.
+                    rendition.freeMuxer()
+                    guard buildMuxer(for: rendition, input: input, captureInit: { _ in }),
+                          let rebuilt = rendition.ctx, let stream = rebuilt.pointee.streams[Int(outIndex)] else { break }
+                    ctx = rebuilt
+                    outStream = stream
+                    primaryGap = false
+                }
+            }
+
             // An MP4 track holds one AAC setup: a live frame whose header names another is left out.
             if config.isLive, rendition.adtsStreams.contains(outIndex), let held = adtsHeaderSetups[pkt.pointee.stream_index],
                let setup = Self.adtsHeaderSetup(pkt), setup != held { continue }
@@ -4291,22 +4352,13 @@ extension RemuxSession {
             rendition.noteMuxZero(pkt, timeBase: outStream.pointee.time_base)
             rendition.noteBaseDts(streamIndex: outIndex, dts: pkt.pointee.dts)
 
-            // After Dolby Vision rewriting and timestamp repair, the packet is
-            // on the MP4 clock. Never join halfway through a fragment.
-            if isVideo, canFeedSDR, onKeyframeGrid, currentSegment != partialOpenSegment {
-                if !offeredSDR {
-                    offeredSDR = true
-                    if isKey {
-                        stateLock.lock()
-                        let pipeline = sdrPipeline
-                        stateLock.unlock()
-                        packetInput = pipeline?.beginPackets(currentSegment)
-                    }
-                }
+            // Direct inputs use the same repaired MP4 clock as the copy.
+            if isVideo, directVideo {
                 if let input = packetInput, !input.append(pkt) {
                     EngineLog.rendition(dir, "sdr-seg\(currentSegment) packet input stopped reason=\(input.stoppedReason ?? "unknown")")
                     packetInput = nil
                 }
+                continue
             }
             let audioEnd = isVideo ? nil : Double(pkt.pointee.pts + max(0, pkt.pointee.duration)) * av_q2d(outStream.pointee.time_base)
             if lowLatency {
@@ -4338,10 +4390,7 @@ extension RemuxSession {
 
     /// Writes a finished segment and completes it, on the writer queue. A segment the prune doomed
     /// meanwhile, or a stopped session's, leaves no file.
-    func writeFinishedSegment(_ data: Data, for rendition: Rendition, index n: Int, bytes: Int, duration: Double,
-                              packets: SDRPacketInput? = nil) {
-        var committed = false
-        defer { packets?.close(committed: committed) }
+    func writeFinishedSegment(_ data: Data, for rendition: Rendition, index n: Int, bytes: Int, duration: Double) {
         let file = dir.appendingPathComponent(rendition.segmentName(n))
         stateLock.lock()
         let skip = cancelled || failed
@@ -4369,7 +4418,7 @@ extension RemuxSession {
         }
         if !doomed {
             current.completed.insert(n)
-            committed = !cancelled && !failed
+            if current.prefix.isEmpty { directSDR.remove(n) }
             if config.isLive { renditionBitrates[current.prefix] = SegmentBitrates() }
             renditionBitrates[current.prefix, default: SegmentBitrates()].record(index: n, bytes: bytes, duration: duration)
         }
@@ -4417,6 +4466,8 @@ extension RemuxSession {
     /// every rendition.
     func pruneSegments(outside keep: ClosedRange<Int>) {
         stateLock.lock()
+        let expired = directSDR.filter { !keep.contains($0) }
+        directSDR.subtract(expired)
         var doomed: [(Rendition, [Int])] = []
         for rendition in renditions {
             let prunable = rendition.completed.filter { !keep.contains($0) && !rendition.standIns.contains($0) }
@@ -4428,6 +4479,9 @@ extension RemuxSession {
         }
         stateLock.unlock()
 
+        for n in expired {
+            try? FileManager.default.removeItem(at: dir.appendingPathComponent("sdr-seg\(n).m4s"))
+        }
         for (rendition, indices) in doomed {
             for n in indices {
                 try? FileManager.default.removeItem(at: dir.appendingPathComponent(rendition.segmentName(n)))
