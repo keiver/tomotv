@@ -1,7 +1,7 @@
 import Foundation
 
 enum VideoCodecDeclaration {
-    enum SDRProbeResult: Equatable {
+    enum ProbeResult: Equatable {
         case accepted(Configuration)
         case levelExceeded
         case rejected
@@ -15,7 +15,7 @@ enum VideoCodecDeclaration {
 
         // Apple HLS §1.6b and platform amendments to §1.3b.
         // Only a valid profile above the level ceiling can benefit from a retry.
-        func validateSdrLevel(for encoder: VideoTranscoder.SDREncoder) -> SDRProbeResult {
+        func validateLevel(for encoder: VideoTranscoder.EncoderProfile) -> ProbeResult {
             let fields = codecs.split(separator: ".", omittingEmptySubsequences: false)
             let level: UInt8
             let ceiling: UInt8

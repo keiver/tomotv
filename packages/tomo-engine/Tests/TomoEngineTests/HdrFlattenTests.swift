@@ -18,7 +18,7 @@ final class HdrFlattenTests: XCTestCase {
     }
 
     func testSdrEncoderPreferenceAndFallback() {
-        typealias Encoder = VideoTranscoder.SDREncoder
+        typealias Encoder = VideoTranscoder.EncoderProfile
         let wanted = VideoTranscoder.SDRSettings(width: 3840, height: 2160, frameRate: 24, sourceVideoRate: 31_000_000)
         func check(main10: Bool, accepts: Encoder?, attempts: [Encoder]) {
             var tried = [Encoder]()

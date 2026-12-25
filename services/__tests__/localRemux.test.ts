@@ -1369,6 +1369,11 @@ describe("startLocalRemux", () => {
     // recorded plan stays stable enough to pin as a baseline.
     expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video: plan.video, audio: plan.audio });
 
+    const primaryCodecs = "hvc1.2.4.L153.B0";
+    const video = { streamIndex: 0, action: "encode", source: { codec: "prores" }, output: { codec: "hevc", bitRate: 40000000 } };
+    handler!({ ...plan, video, primaryCodecs });
+    expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video, audio: plan.audio, primaryCodecs });
+
     const localSdr = { codecs: "hvc1.2.4.L120.B0", width: 1920, height: 1080 };
     handler!({ ...plan, localSdr });
     expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video: plan.video, audio: plan.audio, localSdr });

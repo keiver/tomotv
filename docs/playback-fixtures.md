@@ -492,7 +492,7 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | Container tags | major_brand=qt  ; minor_version=512; compatible_brands=qt  ; encoder=Lavf61.7.103 |
 | Origin | generated, scripts/make-test-media.mjs, lavfi sine + testsrc2 only |
 | Expected lane | On-device remux, validate none |
-| Harness expects | `{"video":"h264"}` |
+| Harness expects | `{"videoAction":"encode","primaryEncode":true}` |
 | Skipped | 10-bit plan opens hevc_videotoolbox and the tvOS SIMULATOR has no HEVC encode; same class as T10. Verified playing on device 2026-08-17. Run with --only T32 on a device build. |
 
 | # | Type | Codec | Detail | Language | Title | Flags |

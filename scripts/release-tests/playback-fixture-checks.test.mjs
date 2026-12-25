@@ -4,7 +4,43 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { av1PlaybackProblem, hardwareAV1Skip, localSdrPlanProblem, localSdrProblem, providerRefused, textSidecarBeside } from "../playback-regression.mjs";
+import { av1PlaybackProblem, hardwareAV1Skip, localSdrPlanProblem, localSdrProblem, primaryEncodeProblem, providerRefused, textSidecarBeside } from "../playback-regression.mjs";
+
+test("primary ProRes playback requires compatible encoder output on device", () => {
+  const source = { width: 1280, height: 720, bitRate: 43815844 };
+  const output = { ...source, codec: "hevc", bitRate: 40000000 };
+  const video = { source, output };
+  assert.ok(primaryEncodeProblem({ video }));
+  assert.ok(primaryEncodeProblem({ video, primaryCodecs: "hvc1.2.4.L156.B0" }));
+  assert.equal(primaryEncodeProblem({ video, primaryCodecs: "hvc1.2.4.L153.B0" }), null);
+  assert.ok(primaryEncodeProblem({ video, primaryCodecs: "avc1.640033" }));
+  for (const primaryCodecs of ["hvc1.2.4.L93.B0", "hvc1.2.4.H120", "hvc1.2.4.H153.B0"]) {
+    assert.equal(primaryEncodeProblem({ video, primaryCodecs }), null, primaryCodecs);
+  }
+  for (const primaryCodecs of ["hvc1.2.4.H93.B0", "hvc1.2.4.H119", "hvc1.2.4.H156", "hvc1.2.4.L0", "hvc1.1.6.L153.B0", "hvc1.2.4.L153.bad"]) {
+    assert.ok(primaryEncodeProblem({ video, primaryCodecs }), primaryCodecs);
+  }
+});
+
+test("primary AVC level follows the build platform and rejects unknown targets", () => {
+  const source = { width: 1280, height: 720, bitRate: 43815844 };
+  const video = { source, output: { ...source, codec: "h264" } };
+  const check = (platform, primaryCodecs) => primaryEncodeProblem({ video, primaryCodecs }, platform);
+  for (const [platform, limit, above] of [
+    ["Mac Catalyst", "32", "33"],
+    ["tvOS", "33", "34"],
+    ["iOS", "34", "35"],
+    ["iPadOS", "34", "35"],
+    ["iPad on Mac", "34", "35"],
+  ]) {
+    for (const profile of ["42", "4D", "64"]) {
+      assert.equal(check(platform, `avc1.${profile}00${limit}`), null, platform);
+      assert.ok(check(platform, `avc1.${profile}00${above}`), platform);
+    }
+  }
+  for (const platform of [undefined, "unknown"]) assert.match(check(platform, "avc1.640032"), /platform/);
+  for (const codec of ["avc1.6E0032", "avc1.640000", "avc1.64", "hvc1.2.4.L153.B0"]) assert.ok(check("tvOS", codec), codec);
+});
 
 test("device playback requires a selected SDR encoder and permits successful fallback", () => {
   const source = { width: 3840, height: 2160 };

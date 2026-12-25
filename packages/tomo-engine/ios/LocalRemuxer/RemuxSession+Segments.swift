@@ -8,6 +8,7 @@
 //
 
 import Foundation
+import Libavcodec
 import Libavformat
 
 extension RemuxSession {
@@ -499,6 +500,57 @@ extension RemuxSession {
         return pipeline?.file(videoIndex, abandoned: abandoned)
     }
 
+    private func probeVideo(_ encoder: VideoTranscoder, input: UnsafeMutablePointer<AVFormatContext>, videoIn: Int32,
+                            profile: VideoTranscoder.EncoderProfile, target: Int, width: Int32, height: Int32, requireBT709: Bool,
+                            canDecode: (UnsafeMutablePointer<AVStream>) -> Bool,
+                            reject: @escaping (String) -> VideoCodecDeclaration.ProbeResult) -> VideoCodecDeclaration.ProbeResult {
+        let probe = Rendition(prefix: "video-probe", inputStreams: [videoIn], transcoder: nil, videoTranscoder: encoder)
+        defer { probe.freeMuxer() }
+        var header = Data()
+        guard buildMuxer(for: probe, input: input, captureInit: { header = $0 }, onFailure: { _ = reject($0) }) else { return .rejected }
+        guard let output = VideoCodecDeclaration.configuration(in: header) else { return reject("missing decoder configuration") }
+        guard output.width == width, output.height == height else { return reject("resolution changed") }
+        guard !requireBT709 || output.isBT709VideoRange else { return reject("expected limited-range BT.709") }
+        switch output.validateLevel(for: profile) {
+        case .levelExceeded:
+            _ = reject("\(output.codecs) outside HLS limits at \(target) b/s")
+            return .levelExceeded
+        case .rejected:
+            return reject("unexpected profile or level \(output.codecs)")
+        case .accepted:
+            break
+        }
+        let supported = FragmentBuffer(input: header).withInput { input -> Bool? in
+            guard input.pointee.nb_streams == 1, let video = input.pointee.streams[0] else { return false }
+            return video.pointee.codecpar.pointee.codec_id == profile.codec && canDecode(video)
+        }
+        guard supported == true else { return reject("\(output.codecs) decoder setup failed") }
+        return .accepted(output)
+    }
+
+    func resolvedPrimary(input: UnsafeMutablePointer<AVFormatContext>, videoIn: Int32, videoRate: Int)
+        -> (encoder: VideoTranscoder, selection: VideoTranscoder.RateSelection)? {
+        guard let stream = input.pointee.streams[Int(videoIn)] else { return nil }
+        let source = stream.pointee.codecpar.pointee
+        var first: VideoTranscoder?
+        let selection = VideoTranscoder.selectRate(videoRate) { rate in
+            guard !isCancelled, let encoder = VideoTranscoder(inputStream: stream, videoRate: rate),
+                  let params = encoder.encoderParameters else { return .rejected }
+            let profile: VideoTranscoder.EncoderProfile = params.pointee.codec_id == AV_CODEC_ID_HEVC ? .hevcMain10 : .h264
+            let result = probeVideo(encoder, input: input, videoIn: videoIn, profile: profile, target: rate,
+                                    width: source.width, height: source.height, requireBT709: false, canDecode: DeviceDecode.canDecode) { reason in
+                NSLog("[LocalRemuxer] primary: rejected %@", reason)
+                return .rejected
+            }
+            // Reuse the open encoder on the common path. Release each trial before opening another session.
+            if rate == videoRate, case .accepted = result { first = encoder }
+            return result
+        }
+        guard !isCancelled, let selection,
+              let encoder = first ?? VideoTranscoder(inputStream: stream, videoRate: selection.target) else { return nil }
+        return (encoder, selection)
+    }
+
     /// Resolve the codec before publishing the master. Every later run uses the same encoder.
     func resolvedSdr(_ wanted: VideoTranscoder.SDRSettings, input: UnsafeMutablePointer<AVFormatContext>, videoIn: Int32,
                      canDecode: (UnsafeMutablePointer<AVStream>) -> Bool = DeviceDecode.canDecode) -> VideoTranscoder.SDRSelection? {
@@ -510,7 +562,7 @@ extension RemuxSession {
         var rejections: [String] = []
         let selected = request.selectingEncoder(main10: DeviceDecode.main10ForEncoder) { settings in
             guard !isCancelled else { return .rejected }
-            func reject(_ reason: String) -> VideoCodecDeclaration.SDRProbeResult {
+            func reject(_ reason: String) -> VideoCodecDeclaration.ProbeResult {
                 let message = "\(settings.encoder) (\(reason))"
                 rejections.append(message)
                 NSLog("[LocalRemuxer] SDR: rejected %@", message)
@@ -519,28 +571,8 @@ extension RemuxSession {
             guard let encoder = VideoTranscoder.makeSdr(stream: stream, settings: settings) else {
                 return reject("encoder setup failed")
             }
-            let probe = Rendition(prefix: "sdr-probe", inputStreams: [videoIn], transcoder: nil, videoTranscoder: encoder)
-            defer { probe.freeMuxer() }
-            var header = Data()
-            guard buildMuxer(for: probe, input: input, captureInit: { header = $0 }, onFailure: { _ = reject($0) }) else { return .rejected }
-            guard let output = VideoCodecDeclaration.configuration(in: header) else { return reject("missing decoder configuration") }
-            guard output.width == settings.width, output.height == settings.height else { return reject("resolution changed") }
-            guard output.isBT709VideoRange else { return reject("expected limited-range BT.709") }
-            switch output.validateSdrLevel(for: settings.encoder) {
-            case .levelExceeded:
-                _ = reject("\(output.codecs) outside HLS limits at \(settings.target) b/s")
-                return .levelExceeded
-            case .rejected:
-                return reject("unexpected SDR profile or level \(output.codecs)")
-            case .accepted:
-                break
-            }
-            let supported = FragmentBuffer(input: header).withInput { input -> Bool? in
-                guard input.pointee.nb_streams == 1, let video = input.pointee.streams[0] else { return false }
-                return video.pointee.codecpar.pointee.codec_id == settings.encoder.codec && canDecode(video)
-            }
-            guard supported == true else { return reject("\(output.codecs) decoder setup failed") }
-            return .accepted(output)
+            return probeVideo(encoder, input: input, videoIn: videoIn, profile: settings.encoder, target: settings.target,
+                              width: settings.width, height: settings.height, requireBT709: true, canDecode: canDecode, reject: reject)
         }
         guard !isCancelled else { return nil }
         stateLock.lock()

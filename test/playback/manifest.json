@@ -270,9 +270,10 @@
       "playSeconds": 14,
       "progressMin": 8,
       "expect": {
-        "video": "h264"
+        "videoAction": "encode",
+        "primaryEncode": true
       },
-      "comment": "ProRes decodes to yuv422p10le, which h264_videotoolbox does not take. Refused outright before libswscale was vendored, so this was a server transcode of camera footage. Expects h264 because the source is 10-bit only in chroma sampling terms; the depth gate reads the container's declared format.",
+      "comment": "ProRes 422 HQ requires local conversion. Check the negotiated primary codec and level, source dimensions and first picture.",
       "skip": "10-bit plan opens hevc_videotoolbox and the tvOS SIMULATOR has no HEVC encode; same class as T10. Verified playing on device 2026-08-17. Run with --only T32 on a device build."
     },
     {

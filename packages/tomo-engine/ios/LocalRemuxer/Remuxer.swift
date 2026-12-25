@@ -218,6 +218,7 @@ final class RemuxSession {
     var mediaPlaylistReported = false
     var firstVideoRequestReported = false
     /// Bound to the master for the session. Movie conversion starts on video demand.
+    var primarySelection: VideoTranscoder.RateSelection?
     var sdrSelection: VideoTranscoder.SDRSelection?
     var sdrRejections: [String] = []
     var detectedFrameRate = 0.0

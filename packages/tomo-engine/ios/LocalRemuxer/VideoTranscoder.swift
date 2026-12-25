@@ -131,7 +131,7 @@ final class VideoTranscoder {
         }
     }
 
-    enum SDREncoder {
+    enum EncoderProfile {
         case hevcMain10, hevcMain, h264
 
         var codec: AVCodecID { self == .h264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC }
@@ -150,13 +150,42 @@ final class VideoTranscoder {
         let configuration: VideoCodecDeclaration.Configuration
     }
 
+    struct RateSelection {
+        let target: Int
+        let configuration: VideoCodecDeclaration.Configuration
+    }
+
+    // VideoToolbox picks the level. Only a level overflow warrants reducing the
+    // target. Keep the best verified result across at most eight bisections.
+    static func selectRate(_ target: Int, probe: (Int) -> VideoCodecDeclaration.ProbeResult) -> RateSelection? {
+        var best: RateSelection?
+        var lower = 0
+        var upper = target
+        var rate = target
+        for _ in 0...8 {
+            switch probe(rate) {
+            case .accepted(let output):
+                best = RateSelection(target: rate, configuration: output)
+                if rate == target { return best }
+                lower = rate
+            case .levelExceeded:
+                upper = rate
+            case .rejected:
+                return best
+            }
+            guard upper - lower > 1 else { break }
+            rate = lower + (upper - lower) / 2
+        }
+        return best
+    }
+
     struct SDRSettings {
         let width: Int32
         let height: Int32
         let frameRate: Double
         private(set) var target: Int
         var sampleAspectRatio: AVRational?
-        var encoder: SDREncoder = .hevcMain
+        var encoder: EncoderProfile = .hevcMain
 
         init(width: Int32, height: Int32, frameRate: Double, sourceVideoRate: Int) {
             self.width = width
@@ -165,33 +194,18 @@ final class VideoTranscoder {
             target = max(0, sourceVideoRate)
         }
 
-        func selectingEncoder(main10: Bool, probe: (Self) -> VideoCodecDeclaration.SDRProbeResult) -> SDRSelection? {
-            let available: [SDREncoder] = main10 ? [.hevcMain10, .hevcMain, .h264] : [.hevcMain, .h264]
+        func selectingEncoder(main10: Bool, probe: (Self) -> VideoCodecDeclaration.ProbeResult) -> SDRSelection? {
+            let available: [EncoderProfile] = main10 ? [.hevcMain10, .hevcMain, .h264] : [.hevcMain, .h264]
             for encoder in available {
                 var candidate = self
                 candidate.encoder = encoder
-                // AutoLevel is device-dependent. Only a level rejection warrants
-                // changing rate. Keep the best fully validated probe, including
-                // its exact settings for subsequent segment encoders.
-                var best: SDRSelection?
-                var lower = 0
-                var upper = target
-                // Bound startup cost to eight bisections (1/256 of source rate).
-                search: for _ in 0...8 {
-                    switch probe(candidate) {
-                    case .accepted(let output):
-                        best = SDRSelection(settings: candidate, configuration: output)
-                        if candidate.target == target { break search }
-                        lower = candidate.target
-                    case .levelExceeded:
-                        upper = candidate.target
-                    case .rejected:
-                        break search
-                    }
-                    guard upper - lower > 1 else { break }
-                    candidate.target = lower + (upper - lower) / 2
+                if let selected = VideoTranscoder.selectRate(target, probe: { rate in
+                    candidate.target = rate
+                    return probe(candidate)
+                }) {
+                    candidate.target = selected.target
+                    return SDRSelection(settings: candidate, configuration: selected.configuration)
                 }
-                if let best { return best }
             }
             return nil
         }

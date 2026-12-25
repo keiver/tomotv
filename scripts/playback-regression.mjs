@@ -675,6 +675,40 @@ export function inSourceOrder(record) {
   return { ...record, streams, enginePlan: plan };
 }
 
+// Match VideoCodecDeclaration.validateLevel for the binary running the probe.
+const avcLevelLimits = new Map([
+  ["Mac Catalyst", 50],
+  ["tvOS", 51],
+  ["iOS", 52],
+  ["iPadOS", 52],
+  ["iPad on Mac", 52],
+]);
+
+export function primaryEncodeProblem(plan, platform) {
+  const { primaryCodecs, video } = plan ?? {};
+  const output = video?.output;
+  if (typeof primaryCodecs !== "string" || !primaryCodecs || !output) return "missing primary encoder declaration";
+  if (!(output.width > 0 && output.height > 0) || output.width !== video.source?.width || output.height !== video.source?.height) return "primary encode changed dimensions";
+  if (!(output.bitRate > 0 && output.bitRate <= video.source?.bitRate)) return "invalid primary encoder bitrate";
+  if (output.codec === "hevc") {
+    const hevc = /^hvc1\.2\.[\da-fA-F]{1,8}\.([LH])(\d{1,3})(?:\.[\da-fA-F]{1,2}){0,6}$/.exec(primaryCodecs);
+    if (hevc) {
+      const level = Number(hevc[2]);
+      if (level >= (hevc[1] === "H" ? 120 : 1) && level <= 153) return null;
+    }
+  } else if (output.codec === "h264") {
+    const limit = avcLevelLimits.get(platform);
+    if (!limit) return `missing or unknown dev-prefs platform for H.264: ${platform}`;
+    const avc = /^avc1\.(?:42|4[dD]|64)[\da-fA-F]{2}([\da-fA-F]{2})$/.exec(primaryCodecs);
+    if (avc) {
+      const level = parseInt(avc[1], 16);
+      if (level > 0 && level <= limit) return null;
+      return `unexpected primary encoder declaration ${primaryCodecs} for ${platform} (H.264 limit ${limit / 10})`;
+    }
+  }
+  return `unexpected primary encoder declaration ${primaryCodecs} for ${output.codec}`;
+}
+
 export function localSdrPlanProblem(plan) {
   if (!plan) return "missing engine plan for local SDR";
   const { localSdr, sdrRejections, video } = plan;
@@ -1163,7 +1197,7 @@ export function av1PlaybackProblem(events) {
   return null;
 }
 
-async function runItem(env, target, item, resolved, updateBaselines, probe) {
+async function runItem(env, target, item, resolved, updateBaselines, probe, platform) {
   const { id: itemId, path: sourcePath } = resolved;
   const result = { id: item.id, expected: item.mode, actual: "-", position: 0, validation: "-", problems: [] };
   await terminateApp(env, target);
@@ -1255,8 +1289,9 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
     const problem = av1PlaybackProblem(events);
     if (problem) result.problems.push(problem);
   }
-  if (item.expect?.localSdr) {
-    const problem = localSdrPlanProblem(events.filter((e) => e.event === "enginePlan").at(-1));
+  if (item.expect?.localSdr || item.expect?.primaryEncode) {
+    const plan = events.filter((e) => e.event === "enginePlan").at(-1);
+    const problem = item.expect.localSdr ? localSdrPlanProblem(plan) : primaryEncodeProblem(plan, platform);
     if (problem) result.problems.push(problem);
     if (!events.some((e) => e.event === "displayReady")) result.problems.push("video never reached displayReady");
     if (events.filter((e) => e.event === "stream").length !== 1) result.problems.push("expected one stream without a restart");
@@ -1666,14 +1701,14 @@ async function main() {
         const reply = await applyServerTranscoding(rigEnv, target, probe, item.serverTranscoding);
         if (item.requiresHardwareAV1 && reply?.applied !== "never") throw new Error(`${item.id}: server transcoding off was not confirmed`);
       }
-      let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
+      let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe, initial?.platform);
       // Read before the level is restored: applyServerTranscoding resets the listener.
       let received = listener.events(ids.get(item.title).id);
       const deniedSince = Date.now();
       while (item.live && providerRefused(received) && Date.now() - deniedSince < PROVIDER_RETRY_MS) {
         console.log("    (provider refused the open, a connection is still held; trying again in 5s)");
         await sleep(5000);
-        r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
+        r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe, initial?.platform);
         received = listener.events(ids.get(item.title).id);
       }
       if (item.serverTranscoding) {

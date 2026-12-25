@@ -87,7 +87,8 @@ extension RemuxSession {
 
     func originalVideoCodecs() -> [String] {
         stateLock.lock()
-        let resolved = resolvedVideoCodecs
+        // Dolby audio can defer the real init until the first cut. The video probe already has its codec.
+        let resolved = primarySelection?.configuration.codecs ?? resolvedVideoCodecs
         stateLock.unlock()
         if let resolved { return [resolved] }
         if !config.primaryVideoCodecs.isEmpty { return Self.codecTokens(config.primaryVideoCodecs) }
@@ -342,6 +343,7 @@ extension RemuxSession {
         let audioChannels = resolvedAudioChannels
         let described = inputDescription
         let rates = inputBitrates
+        let primaryRate = primarySelection?.target
         let localSDR = sdrSelection
         let samples = renditionBitrates
         let count = segmentCount
@@ -456,12 +458,12 @@ extension RemuxSession {
         }.max() ?? 0
         let primarySamples = samples[""]
         let measuredVideo = primarySamples?.average(for: count)
-        let videoAverage = measuredVideo ?? sourceVideo
+        let videoAverage = measuredVideo ?? primaryRate ?? sourceVideo
         let bandwidth: Int
         if let measuredVideo {
             bandwidth = measuredVideo + (useAudioGroup ? audioBandwidth : 0)
-        } else if sourceVideo > 0 {
-            bandwidth = sourceVideo + audioBandwidth
+        } else if videoAverage > 0 {
+            bandwidth = videoAverage + audioBandwidth
         } else if config.bandwidth > 0 {
             bandwidth = config.bandwidth
         } else if sourceTotal > 0 {

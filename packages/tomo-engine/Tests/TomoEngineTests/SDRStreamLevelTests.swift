@@ -14,7 +14,7 @@ final class SDRStreamLevelTests: XCTestCase {
                 attempts.append(settings.target)
                 let codec = settings.target <= limit ? "hvc1.2.4.H153.90" : "hvc1.2.4.L183.B0"
                 let output = makeSdrSelection(width: settings.width, height: settings.height, codecs: codec).configuration
-                return output.validateSdrLevel(for: settings.encoder)
+                return output.validateLevel(for: settings.encoder)
             }
             let result = try XCTUnwrap(selection)
             XCTAssertEqual(attempts.first, source)
@@ -28,13 +28,13 @@ final class SDRStreamLevelTests: XCTestCase {
 
     func testHevcProfileTierAndLevel() {
         for codec in ["hvc1.2.4.L156.B0", "hvc1.2.4.H183.B0"] {
-            XCTAssertEqual(makeSdrSelection(codecs: codec).configuration.validateSdrLevel(for: .hevcMain10), .levelExceeded)
+            XCTAssertEqual(makeSdrSelection(codecs: codec).configuration.validateLevel(for: .hevcMain10), .levelExceeded)
         }
         for codec in ["hvc1.1.6.L153.B0", "hvc1.2.4.H93.B0", "hvc1.2.4.L0.B0"] {
-            XCTAssertEqual(makeSdrSelection(codecs: codec).configuration.validateSdrLevel(for: .hevcMain10), .rejected)
+            XCTAssertEqual(makeSdrSelection(codecs: codec).configuration.validateLevel(for: .hevcMain10), .rejected)
         }
         let valid = makeSdrSelection(codecs: "hvc1.2.4.L153.B0").configuration
-        XCTAssertEqual(valid.validateSdrLevel(for: .hevcMain10), .accepted(valid))
+        XCTAssertEqual(valid.validateLevel(for: .hevcMain10), .accepted(valid))
     }
 
     func testAvcPlatformLevelBoundary() {
@@ -46,20 +46,20 @@ final class SDRStreamLevelTests: XCTestCase {
         let highest = "avc1.640034", above = "avc1.64003C"
         #endif
         let valid = makeSdrSelection(codecs: highest).configuration
-        XCTAssertEqual(valid.validateSdrLevel(for: .h264), .accepted(valid))
-        XCTAssertEqual(makeSdrSelection(codecs: above).configuration.validateSdrLevel(for: .h264), .levelExceeded)
+        XCTAssertEqual(valid.validateLevel(for: .h264), .accepted(valid))
+        XCTAssertEqual(makeSdrSelection(codecs: above).configuration.validateLevel(for: .h264), .levelExceeded)
         for codec in ["avc1.6E0032", "avc1.640000", "avc1.64", "hvc1.1.6.L150.B0"] {
-            XCTAssertEqual(makeSdrSelection(codecs: codec).configuration.validateSdrLevel(for: .h264), .rejected)
+            XCTAssertEqual(makeSdrSelection(codecs: codec).configuration.validateLevel(for: .h264), .rejected)
         }
     }
 
     func testNextEncoderStartsAtSourceRateAfterExhaustedSearch() throws {
         let wanted = VideoTranscoder.SDRSettings(width: 1920, height: 1080, frameRate: 24, sourceVideoRate: 90_000_000)
-        var attempts = [VideoTranscoder.SDREncoder]()
+        var attempts = [VideoTranscoder.EncoderProfile]()
         let selected = wanted.selectingEncoder(main10: true) { settings in
             attempts.append(settings.encoder)
             let codec = settings.encoder == .hevcMain10 ? "hvc1.2.4.L183.B0" : "hvc1.1.6.L150.B0"
-            return makeSdrSelection(codecs: codec).configuration.validateSdrLevel(for: settings.encoder)
+            return makeSdrSelection(codecs: codec).configuration.validateLevel(for: settings.encoder)
         }
         let result = try XCTUnwrap(selected)
         XCTAssertEqual(attempts, Array(repeating: .hevcMain10, count: 9) + [.hevcMain])

@@ -616,6 +616,30 @@ extension RemuxSession {
         }
     }
 
+    /// The same declaration must survive a seek, including when Dolby audio delays the init until the first cut.
+    private func publishInit(_ data: Data, for rendition: Rendition, expectedVideo: VideoCodecDeclaration.Configuration?,
+                             onFailure: (String) -> Void) -> Bool {
+        let video = VideoCodecDeclaration.configuration(in: data)
+        if let expectedVideo, video != expectedVideo {
+            onFailure("\(rendition.initName) declaration changed (\(video?.codecs ?? "no codec"), expected \(expectedVideo.codecs))")
+            return false
+        }
+        do {
+            try data.write(to: dir.appendingPathComponent(rendition.initName),
+                           options: rendition.videoTranscoder != nil && !rendition.prefix.isEmpty ? .atomic : [])
+        } catch {
+            onFailure("write \(rendition.initName): \(error.localizedDescription)")
+            return false
+        }
+        if rendition.prefix.isEmpty {
+            stateLock.lock()
+            if let video { resolvedVideoCodecs = video.codecs }
+            primaryInitWritten = true
+            stateLock.unlock()
+        }
+        return true
+    }
+
     /// Build (or rebuild) the muxer for one rendition and write its init
     /// segment. Returns false on a fatal error.
     func buildMuxer(for rendition: Rendition, input: UnsafeMutablePointer<AVFormatContext>,
@@ -798,27 +822,10 @@ extension RemuxSession {
             rendition.awaitingDeferredInit = true
             _ = rendition.takePending()
         } else {
-            do {
-                let initialization = rendition.takePending()
-                if let captureInit {
-                    captureInit(initialization)
-                } else {
-                    let video = VideoCodecDeclaration.configuration(in: initialization)
-                    if let expectedVideo, video != expectedVideo {
-                        fail("\(rendition.initName) declaration changed (\(video?.codecs ?? "no codec"), expected \(expectedVideo.codecs))")
-                        return false
-                    }
-                    try initialization.write(to: dir.appendingPathComponent(rendition.initName),
-                                             options: rendition.videoTranscoder != nil && !rendition.prefix.isEmpty ? .atomic : [])
-                    if rendition.prefix.isEmpty {
-                        stateLock.lock()
-                        if let video { resolvedVideoCodecs = video.codecs }
-                        primaryInitWritten = true
-                        stateLock.unlock()
-                    }
-                }
-            } catch {
-                fail("write \(rendition.initName): \(error.localizedDescription)")
+            let initialization = rendition.takePending()
+            if let captureInit {
+                captureInit(initialization)
+            } else if !publishInit(initialization, for: rendition, expectedVideo: expectedVideo, onFailure: fail) {
                 return false
             }
         }
@@ -1166,8 +1173,10 @@ extension RemuxSession {
         if videoIn >= 0 { payload["video"] = video }
         stateLock.lock()
         let sdr = sdrSelection?.configuration
+        let primaryCodecs = primarySelection?.configuration.codecs
         let rejections = sdrRejections
         stateLock.unlock()
+        if let primaryCodecs { payload["primaryCodecs"] = primaryCodecs }
         if !rejections.isEmpty { payload["sdrRejections"] = rejections }
         if let sdr {
             payload["localSdr"] = ["codecs": sdr.codecs, "width": Int(sdr.width), "height": Int(sdr.height)]
@@ -2328,17 +2337,23 @@ extension RemuxSession {
         // encoder. A nil here (interlaced, wrong pixel format, no encoder)
         // fails the session cleanly and the player falls back to the server.
         let rates = InputBitrates(input, videoIn: videoIn, config: config, programRate: programRate, programStreams: candidates)
-        var primaryVideoTranscoder: VideoTranscoder? = nil
+        var primary: (encoder: VideoTranscoder, selection: VideoTranscoder.RateSelection)?
         if hasVideo, let videoStream = input.pointee.streams[Int(videoIn)] {
             let videoCodecId = videoStream.pointee.codecpar.pointee.codec_id
             if VideoTranscoder.needsTranscode(stream: videoStream) {
-                guard let transcoder = VideoTranscoder(inputStream: videoStream, videoRate: rates.video) else {
+                guard let selected = resolvedPrimary(input: input, videoIn: videoIn, videoRate: rates.video) else {
                     return failStartup("no transcode path for video codec \(videoCodecId.rawValue)")
                 }
                 NSLog("[LocalRemuxer] Transcoding video stream %d via VideoToolbox", videoIn)
-                primaryVideoTranscoder = transcoder
+                primary = selected
             }
             mark("video_decode_probe")
+        }
+
+        let primaryVideoTranscoder = primary?.encoder
+        let selectedVideo = primary?.selection
+        func expectedPrimary(_ rendition: Rendition) -> VideoCodecDeclaration.Configuration? {
+            rendition.videoTranscoder == nil ? nil : selectedVideo?.configuration
         }
 
         // Dual-layer Dolby Vision decodes nowhere on Apple hardware, so a copied profile 7
@@ -2421,6 +2436,7 @@ extension RemuxSession {
         stateLock.lock()
         if detectedRate > 0 { detectedFrameRate = detectedRate }
         inputBitrates = rates
+        primarySelection = selectedVideo
         sdrSelection = localSDR
         stateLock.unlock()
         if gridKeyframes == nil {
@@ -2530,7 +2546,7 @@ extension RemuxSession {
         stateLock.unlock()
 
         for rendition in builtRenditions {
-            guard buildMuxer(for: rendition, input: input) else { return }
+            guard buildMuxer(for: rendition, input: input, expectedVideo: expectedPrimary(rendition)) else { return }
         }
         let description = config.describesInput
             ? describeInput(input, videoIn: videoIn, transcoder: primaryVideoTranscoder, output: builtRenditions.first { $0.streamMap[videoIn] != nil })
@@ -2683,16 +2699,7 @@ extension RemuxSession {
                 // Without the second cut the packets written so far would merge
                 // into the NEXT segment and every boundary would slip by one.
                 if rendition.awaitingDeferredInit {
-                    do {
-                        try data.write(to: dir.appendingPathComponent(rendition.initName))
-                        let codec = VideoCodecDeclaration.fromInit(data)
-                        stateLock.lock()
-                        if let codec { resolvedVideoCodecs = codec }
-                        if rendition.prefix.isEmpty { primaryInitWritten = true }
-                        stateLock.unlock()
-                    } catch {
-                        return fail("write \(rendition.initName): \(error.localizedDescription)")
-                    }
+                    guard publishInit(data, for: rendition, expectedVideo: expectedPrimary(rendition), onFailure: fail) else { return }
                     rendition.awaitingDeferredInit = false
                     av_write_frame(ctx, nil)
                     avio_flush(avio)
@@ -2883,17 +2890,7 @@ extension RemuxSession {
             }
             var data = rendition.takePending()
             if rendition.awaitingDeferredInit {
-                do {
-                    try data.write(to: dir.appendingPathComponent(rendition.initName))
-                    let codec = VideoCodecDeclaration.fromInit(data)
-                    stateLock.lock()
-                    if let codec { resolvedVideoCodecs = codec }
-                    if rendition.prefix.isEmpty { primaryInitWritten = true }
-                    stateLock.unlock()
-                } catch {
-                    fail("write \(rendition.initName): \(error.localizedDescription)")
-                    return false
-                }
+                guard publishInit(data, for: rendition, expectedVideo: expectedPrimary(rendition), onFailure: fail) else { return false }
                 rendition.awaitingDeferredInit = false
                 av_write_frame(ctx, nil)
                 avio_flush(avio)
@@ -3090,14 +3087,14 @@ extension RemuxSession {
                 // the harness, since AVPlayer caches init segments).
                 if rendition.videoTranscoder != nil {
                     guard let stream = input.pointee.streams[Int(videoIn)],
-                          let rebuilt = VideoTranscoder(inputStream: stream, videoRate: rates.video) else {
+                          let selectedVideo, let rebuilt = VideoTranscoder(inputStream: stream, videoRate: selectedVideo.target) else {
                         fail("failed to rebuild video transcoder after seek")
                         return false
                     }
                     rendition.videoTranscoder = rebuilt
                 }
 
-                guard buildMuxer(for: rendition, input: input) else { return false }
+                guard buildMuxer(for: rendition, input: input, expectedVideo: expectedPrimary(rendition)) else { return false }
             }
 
             // Subtitle decoders survive the seek (their events are in source

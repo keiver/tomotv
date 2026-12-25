@@ -5,7 +5,7 @@ import { View } from "react-native";
 
 import { COLORS } from "@/constants/colors";
 import { getUiPreferences, SERVER_TRANSCODING_LEVELS, updateUiPreferences } from "@/services/uiPreferences";
-import { SUITE_LINKS_ENABLED } from "@/utils/hostEnvironment";
+import { APP_PLATFORM, SUITE_LINKS_ENABLED } from "@/utils/hostEnvironment";
 import { logger } from "@/utils/logger";
 
 type DevPrefsParams = { serverTranscoding?: string; probe?: string };
@@ -41,7 +41,7 @@ export default function DevPrefsScreen() {
           fetch(probe, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ itemId: "dev-prefs", av1, applied: level, previous: { serverTranscoding: previous } }),
+            body: JSON.stringify({ itemId: "dev-prefs", platform: APP_PLATFORM, av1, applied: level, previous: { serverTranscoding: previous } }),
           }),
         )
         .catch(() => {});
