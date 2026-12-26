@@ -282,9 +282,6 @@ export function subscribeEngineFailure(token: string, listener: FailureListener)
  */
 export type EngineStage = { token: string; stage: string; elapsed: number };
 
-/** The stages the player's requests raise (see EngineStage). */
-export const REQUEST_STAGES = { mediaPlaylistServed: "media_playlist_served", firstMediaRequest: "first_media_request" } as const;
-
 type StageListener = (stage: EngineStage) => void;
 const stageListeners = new Map<string, Set<StageListener>>();
 /** Every step a session has reported, so a subscriber arriving after startRemux resolves misses none. */

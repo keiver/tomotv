@@ -374,6 +374,14 @@ correct segment. A missing next fragment drains the codec immediately. A distant
 the old run. Requests for the original video suspend speculative conversion. Closing one socket
 leaves shared work available for a retry. Disk cleanup follows the original segment window.
 
+While the SDR variant is the one requested, the reader can hand a GOP's video packets from a
+copied length-prefixed HEVC source straight to the converter (`SDRPacketInput`), and the
+original fragment for that segment is not written. At most two such inputs wait, three while
+audio trails, under one 150 MiB budget. The reader parks until a slot frees, a seek arrives
+or the original is requested. A request for a skipped original fragment restarts the reader
+at that segment. A discarded input (a seek, a leading picture, an exhausted budget) falls
+back to the original fragment and the file decoder.
+
 The loopback server sends an initial styp and periodic free boxes for pending SDR video and
 shared local audio. The first picture uses the existing opening audio check. On-demand previews
 remain available, while speculative I-frame sampling is suppressed once the converter opens.

@@ -14,7 +14,7 @@ extension RemuxSession {
     }
 
     /// The stage a player's request raises: the media playlist going out, or the video init or a video segment
-    /// being asked for. A player that fetches the playlist and then asks for neither has refused the variant.
+    /// being asked for.
     static func requestStage(for name: String) -> String? {
         if name == "media.m3u8" || name == "sdr.m3u8" { return "media_playlist_served" }
         let segment = (name.hasPrefix("seg") || name.hasPrefix("sdr-seg")) && name.hasSuffix(".m4s")
