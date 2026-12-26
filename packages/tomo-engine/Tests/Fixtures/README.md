@@ -28,6 +28,16 @@ ffmpeg -f lavfi -i "testsrc2=size=128x96:rate=12:duration=2" -f lavfi -i "sine=f
   -c:a aac -b:a 32k -ac 2 -f mpegts tier-segment.mpegts
 ```
 
+`tier-source.mpegts` is the higher-bitrate original for the two fallback tests in
+`TierProbeTests`. Its keyframes are two seconds apart. The track targets total 416 kbps
+and the transport stream measures 464 kbps.
+
+```
+ffmpeg -f lavfi -i "testsrc2=size=384x288:rate=12:duration=4" -f lavfi -i "sine=frequency=440:duration=4" \
+  -c:v libx264 -preset veryfast -profile:v baseline -pix_fmt yuv420p -g 24 -sc_threshold 0 -b:v 320k \
+  -c:a aac -b:a 96k -ac 2 -f mpegts tier-source.mpegts
+```
+
 `two-audio.mkv` is generated: one second of `testsrc2` as baseline H.264 with an AAC track and a
 FLAC track. AAC copies into MP4 and FLAC does not, so `DownloadRepackagerTests` can check the
 rewrap declines rather than writing a file that has lost a track.

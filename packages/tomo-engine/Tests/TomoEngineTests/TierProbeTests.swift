@@ -318,14 +318,30 @@ final class TierProbeTests: XCTestCase {
         XCTAssertEqual(reports().first?["reason"] as? String, "playlist fetch failed")
     }
 
+    // With 20% headroom the track estimate needs 499 kbps and the full transport stream needs 557 kbps.
+    private let constrainedLinkBps = 520_000.0
+
+    private func copyWithFallback(linkBps: Double) throws -> RemuxSession {
+        let fixtures = fixtureUrl.deletingLastPathComponent()
+        let grid = Data("#EXTM3U\n#EXTINF:2.0,\nseg0.ts\n#EXTINF:2.0,\nseg1.ts\n#EXT-X-ENDLIST\n".utf8)
+        TierServerStub.routes["/Videos/x/main.m3u8"] = (200, grid)
+        TierServerStub.routes["/Videos/x/seg0.ts"] = (200, try Data(contentsOf: fixtureUrl))
+        TierServerStub.routes["/Audio/x/main.m3u8"] = (200, audioPlaylist)
+        TierServerStub.routes["/Audio/x/a-init.mp4"] = (200, try Data(contentsOf: fixtures.appendingPathComponent("audio-carrier-init.mp4")))
+        TierServerStub.routes["/Audio/x/a-seg0.mp4"] = (200, try Data(contentsOf: fixtures.appendingPathComponent("audio-carrier-seg0.mp4")))
+        let session = try RemuxSession(config: makeConfig(
+            durationSeconds: 4, inputUrl: fixtures.appendingPathComponent("tier-source.mpegts").absoluteString,
+            audioTracks: [RemuxAudioTrack(index: 1, name: "Audio 1", language: "eng", serverAudioUrl: audioUrl, bandwidth: 96_000)],
+            width: 384, height: 288, frameRate: 12, bandwidth: 320_000 + 96_000,
+            tierPlaylistUrl: playlistUrl, tierBandwidth: 80_000 + RemuxSession.serverAudioBandwidth,
+            tierCodecs: "avc1.42C00B,mp4a.40.2", tierWidth: 128, tierHeight: 96))
+        session.testLinkBps = linkBps
+        return session
+    }
+
     func testFastCopyLeavesServerEncodersIdleUntilAFallbackIsNeeded() throws {
-        TierServerStub.routes["/Videos/x/main.m3u8"] = (200, playlist)
-        TierServerStub.routes["/Videos/x/seg0.ts"] = (200, tierSegment)
-        let (session, _) = try session(
-            serverAudioUrl: "http://tier.test/Audio/x/main.m3u8",
-            inputUrl: fixtureUrl.absoluteString,
-            linkCeilingBps: 30_000_000
-        )
+        let session = try copyWithFallback(linkBps: 2_000_000)
+        session.start()
         defer { session.stop() }
         waitForProbe(session)
         let master = session.masterPlaylist()
@@ -341,9 +357,17 @@ final class TierProbeTests: XCTestCase {
         XCTAssertEqual(TierServerStub.hitCount("/Audio/x/main.m3u8"), 0)
         XCTAssertEqual(session.probeSeconds, 0)
 
-        XCTAssertEqual(session.chooseOpeningRung(linkBps: 2_000_000), 0)
-        XCTAssertTrue(TierServerStub.sawHit("/Videos/x/seg0.ts"))
-        XCTAssertTrue(TierServerStub.sawHit("/Audio/x/main.m3u8"))
+        XCTAssertEqual(session.chooseOpeningRung(linkBps: constrainedLinkBps), 0)
+        guard session.openingRung == 0 else { return XCTFail("the fallback was returned but never selected") }
+        settle {
+            session.stateLock.lock()
+            defer { session.stateLock.unlock() }
+            return session.tierMaterialized[0]?.contains(0) == true && session.audioLoMaterialized[0]?.contains(0) == true
+        }
+        XCTAssertEqual(TierServerStub.hitCount("/Videos/x/seg0.ts"), 1)
+        XCTAssertEqual(TierServerStub.hitCount("/Audio/x/main.m3u8"), 1)
+        XCTAssertTrue(isFile(session.tierSegmentResponse(rung: 0, 0)))
+        XCTAssertTrue(isFile(session.audioLoSegmentResponse(position: 0, n: 0)))
     }
 
     func testAStoppedSessionSendsNothingItHadQueued() throws {
@@ -842,25 +866,16 @@ final class TierProbeTests: XCTestCase {
     }
 
     func testASourceLostAfterTheMasterHandsTheSessionToTheRungs() throws {
-        TierServerStub.routes["/Videos/x/main.m3u8"] = (200, playlist)
-        TierServerStub.routes["/Videos/x/seg0.ts"] = (200, tierSegment)
-        let s = try RemuxSession(
-            config: makeConfig(
-                durationSeconds: 18,
-                inputUrl: fixtureUrl.absoluteString,
-                audioTracks: [RemuxAudioTrack(index: 1, name: "Audio 1", language: "eng", serverAudioUrl: audioUrl)],
-                tierPlaylistUrl: playlistUrl, tierBandwidth: 1_700_000, tierCodecs: "avc1.4D401F,mp4a.40.2", tierWidth: 854, tierHeight: 480))
-        // Under the carry margin with the copy already admitted: the master lists it beside the rungs.
-        s.testLinkBps = 9_000_000
-        s.copyVerdict = .listed
+        let s = try copyWithFallback(linkBps: constrainedLinkBps)
         var failures = 0
         s.onFailed = { _ in failures += 1 }
         s.start()
         defer { s.stop() }
         waitForProbe(s)
         let master = s.masterPlaylist()
-        XCTAssertTrue(master.contains("media.m3u8"), "the master named the copy")
-        XCTAssertTrue(master.contains("t0.m3u8"))
+        guard s.sourceReady, master.contains("media.m3u8"), master.contains("t0.m3u8") else {
+            return XCTFail("expected a ready source and both variants before source loss\n\(master)")
+        }
 
         s.fail("read_frame: the source went away")
 
@@ -870,7 +885,7 @@ final class TierProbeTests: XCTestCase {
         let original = s.segmentResponse(0)
         XCTAssertTrue(isGone(original) || isFile(original))
         XCTAssertTrue(isFile(s.initResponse()), "valid cached initialization data remains usable")
-        XCTAssertFalse(isNotFound(s.tierSegmentResponse(rung: 0, 0)), "the rung still serves")
+        XCTAssertTrue(isFile(s.tierSegmentResponse(rung: 0, 0)), "the rung still serves its opening segment")
         XCTAssertTrue(s.reportsCopyListed)
         _ = s.initResponse()
         _ = s.tierSegmentResponse(rung: 0, 0)
