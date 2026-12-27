@@ -28,16 +28,16 @@ export function startJellyfin({ name, tag = DEFAULT_TAG, port, dockerEnv = [], m
   return { urlBase: `http://127.0.0.1:${port}` };
 }
 
-/** Runs the macOS archive from `dir`, with its data, its log and its loopback port to itself. */
-export function startNativeJellyfin({ archive, dir, port, ffmpeg }) {
-  for (const part of ["app", "config"]) mkdirSync(join(dir, part), { recursive: true });
+/** Runs the macOS archive from `dir`, with its data and its loopback port to itself. Its logs and its ffmpeg's go to `logs`. */
+export function startNativeJellyfin({ archive, dir, port, ffmpeg, logs = join(dir, "log") }) {
+  for (const folder of [join(dir, "app"), join(dir, "config"), logs]) mkdirSync(folder, { recursive: true });
   const unpack = spawnSync("tar", ["-xJf", archive, "-C", join(dir, "app")], { encoding: "utf8" });
   if (unpack.status !== 0) throw new Error(`could not unpack Jellyfin: ${unpack.stderr}`);
   const network = `<InternalHttpPort>${port}</InternalHttpPort><PublicHttpPort>${port}</PublicHttpPort><AutoDiscovery>false</AutoDiscovery><EnableIPv6>false</EnableIPv6>`;
   const xml = `<?xml version="1.0" encoding="utf-8"?>\n<NetworkConfiguration>${network}<LocalNetworkAddresses><string>127.0.0.1</string></LocalNetworkAddresses></NetworkConfiguration>\n`;
   writeFileSync(join(dir, "config", "network.xml"), xml);
-  const folders = ["--datadir", join(dir, "data"), "--configdir", join(dir, "config"), "--cachedir", join(dir, "cache"), "--logdir", join(dir, "log")];
-  const log = openSync(join(dir, "jellyfin.log"), "a");
+  const folders = ["--datadir", join(dir, "data"), "--configdir", join(dir, "config"), "--cachedir", join(dir, "cache"), "--logdir", logs];
+  const log = openSync(join(logs, "output.log"), "a");
   const child = spawn(join(dir, "app", "jellyfin", "jellyfin"), [...folders, "--nowebclient", "--ffmpeg", ffmpeg], { stdio: ["ignore", log, log] });
   return { urlBase: `http://127.0.0.1:${port}`, child };
 }

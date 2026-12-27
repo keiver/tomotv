@@ -111,3 +111,16 @@ jobs:
       # A skipped test fails this step.
       - name: Engine tests
         run: npm run test:engine
+
+      # The test output and what the throwaway Jellyfin, its ffmpeg, the loopback servers and the proxy logged.
+      - name: Keep the logs of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: engine-test-logs-${{ github.run_attempt }}
+          path: |
+            packages/tomo-engine/.build/test.log
+            packages/tomo-engine/.build/test-logs
+            native/ios/.build/test.log
+          include-hidden-files: true
+          if-no-files-found: ignore

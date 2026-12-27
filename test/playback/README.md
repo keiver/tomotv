@@ -400,9 +400,11 @@ POST /LiveTv/TunerHosts
 
 The engine package's own tests need none of this. `npm run test:engine` generates every clip, film, guide and
 playlist they read into `packages/tomo-engine/.build/engine-fixtures` (2.4 GB, kept until a recipe changes), serves the
-channels from loopback, runs a throwaway Jellyfin 12.4 for the live transcode master and the Slipstream drill, and fails
-if any test skips. The recipes are in `scripts/lib/engine-fixtures.mjs`, the servers in `scripts/lib/live-origins.mjs`,
-and the variable each test reads in `scripts/engine-tests.mjs`.
+channels from loopback, runs a throwaway Jellyfin 12.4 for the Slipstream drill, and fails if any test skips. What that
+Jellyfin, its ffmpeg, the loopback servers and the proxy logged stays in `packages/tomo-engine/.build/test-logs` until the
+next run, beside the test output in `packages/tomo-engine/.build/test.log`. The recipes are in
+`scripts/lib/engine-fixtures.mjs`, the servers in `scripts/lib/live-origins.mjs`, and the variable each test reads in
+`scripts/engine-tests.mjs`.
 
 ```bash
 npm run test:engine                                             # every test

@@ -7,7 +7,7 @@ import XCTest
 /// session on the top variant, the same on the lowest variant, and a session already running when
 /// the player binds (a hot neighbour). Recorded, not asserted. Opt in with
 /// TOMO_LIVE_ZAP_SOURCES=<path to [{name, top, low}] JSON>.
-final class LiveZapTests: XCTestCase {
+final class LiveZapTests: PlayerTestCase {
     private struct Source: Decodable {
         let name: String
         let top: String

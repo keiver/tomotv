@@ -5,7 +5,7 @@ import XCTest
 
 /// How the host AVPlayer asks for a text track's cues again, which is what carries a time offset set
 /// in the running session to the screen without a restart.
-final class SubtitleRefetchTests: XCTestCase {
+final class SubtitleRefetchTests: PlayerTestCase {
     private var fixture: URL {
         URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()

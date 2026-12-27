@@ -7,6 +7,7 @@
  *   npm run test:engine -- --filter <regex>   the engine tests that match, with only the fixtures they read
  *
  * A TOMO_* or *_FIXTURE variable set by the caller is used as it is. JELLYFIN_* is always the throwaway server's.
+ * What the servers of a run logged stays in packages/tomo-engine/.build/test-logs until the next run.
  */
 import { spawn, spawnSync } from "node:child_process";
 import { createWriteStream, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -15,12 +16,13 @@ import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { FFMPEG, FFPROBE, buildFixtures } from "./lib/engine-fixtures.mjs";
-import { addLibrary, addTuner, createUsers, jellyfinCall, runWizard, startNativeJellyfin, waitUntilUp } from "./lib/jellyfin-rig.mjs";
+import { addLibrary, createUsers, jellyfinCall, runWizard, startNativeJellyfin, waitUntilUp } from "./lib/jellyfin-rig.mjs";
 import { startOrigins } from "./lib/live-origins.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const ENGINE = "packages/tomo-engine";
 const MEMORY = "TomoLiveSourcesTests.MemoryTests/";
+const LOGS = join(ROOT, ENGINE, ".build", "test-logs");
 const passed = process.argv.slice(2);
 const filter = passed.includes("--filter") ? new RegExp(passed[passed.indexOf("--filter") + 1]) : null;
 
@@ -145,7 +147,7 @@ const GROUPS = [
   },
   { module: "TomoLiveSourcesTests", tests: ["XmltvParserTests/testRealGuide", "MemoryTests/"], files: ["guide.xml.gz"], env: (files) => ({ GUIDE_FIXTURE: files["guide.xml.gz"] }) },
   { module: "TomoLiveSourcesTests", tests: ["MemoryTests/"], files: ["playlist.m3u"], env: (files) => ({ PLAYLIST_FIXTURE: files["playlist.m3u"] }) },
-  { tests: ["LiveAVPlayerTests/testAVPlayerPlaysTheServerLiveMaster", "SlipstreamDrillTests/"], files: ["jellyfin.tar.xz", "film.mkv", "long-gop.ts"], env: jellyfin },
+  { tests: ["SlipstreamDrillTests/"], files: ["jellyfin.tar.xz", "film.mkv"], env: jellyfin },
 ];
 
 /** Every engine test by name, building them first. */
@@ -155,45 +157,15 @@ function listTests() {
   return list.stdout.split("\n").filter((name) => /^\w+\.\w+\/\w+$/.test(name));
 }
 
-/** A Jellyfin with one channel and one film: the channel as the server's own live master, the film as the drill's engine config. */
+/** A Jellyfin with one film, and the engine config the drill plays it with. */
 async function jellyfin(files) {
-  const { urlBase, child } = startNativeJellyfin({ archive: files["jellyfin.tar.xz"], dir: join(work, "jellyfin"), port: await freePort(), ffmpeg: FFMPEG });
+  const { urlBase, child } = startNativeJellyfin({ archive: files["jellyfin.tar.xz"], dir: join(work, "jellyfin"), port: await freePort(), ffmpeg: FFMPEG, logs: join(LOGS, "jellyfin") });
   track(child);
   await waitUntilUp(urlBase);
   const call = jellyfinCall(urlBase);
   const accounts = { admin: { name: "rig", pw: "rig" }, viewer: { name: "viewer", pw: "viewer" } };
   await runWizard(call, accounts);
   const { token, adminUserId } = await createUsers(call, accounts);
-
-  const channel = origins.paced("server-channel", files["long-gop.ts"]);
-  const tuner = origins.route("tuner", (_, response) => response.writeHead(200, { "Content-Type": "audio/x-mpegurl" }).end(`#EXTM3U\n#EXTINF:-1 tvg-id="one.test",One\n${channel}\n`), "channels.m3u");
-  const [listed] = await addTuner(call, token, { Type: "m3u", Url: tuner, TunerCount: 0, FriendlyName: "Loopback" }, { expect: 1, adminUserId });
-  const profile = {
-    DirectPlayProfiles: [],
-    TranscodingProfiles: [{ Type: "Video", Container: "ts", Protocol: "hls", VideoCodec: "h264", AudioCodec: "aac", Context: "Streaming", MaxAudioChannels: "2" }],
-    CodecProfiles: [],
-    SubtitleProfiles: [],
-  };
-  // The channel is opened when its master is asked for, so no transcode waits idle for its test.
-  const master = origins.route(
-    "server-master",
-    async (_, response) => {
-      const body = {
-        UserId: adminUserId,
-        DeviceProfile: profile,
-        AutoOpenLiveStream: true,
-        EnableDirectPlay: false,
-        EnableDirectStream: false,
-        EnableTranscoding: true,
-        MaxStreamingBitrate: 8_000_000,
-      };
-      const info = await call(`/Items/${listed.Id}/PlaybackInfo?UserId=${adminUserId}`, { method: "POST", token, body });
-      const url = info.MediaSources?.[0]?.TranscodingUrl;
-      if (!url) throw new Error(`no server transcode offered: ${JSON.stringify(info).slice(0, 400)}`);
-      response.writeHead(302, { Location: `${urlBase}${url}` }).end();
-    },
-    "master.m3u8",
-  );
 
   const library = join(work, "library");
   mkdirSync(join(library, "Drill Film"), { recursive: true });
@@ -215,14 +187,13 @@ async function jellyfin(files) {
   if (capture.status !== 0 || !existsSync(config)) throw new Error(`the drill config was not captured:\n${capture.stderr.slice(-3000)}`);
 
   const port = await freePort();
-  track(spawn(process.execPath, [join(ROOT, "scripts/netsim-proxy.mjs"), "--port", String(port), "--upstream", urlBase, "--log", join(work, "netsim.jsonl")], { stdio: "ignore" }));
+  track(spawn(process.execPath, [join(ROOT, "scripts/netsim-proxy.mjs"), "--port", String(port), "--upstream", urlBase, "--log", join(LOGS, "netsim.jsonl")], { stdio: "ignore" }));
   const proxy = `http://127.0.0.1:${port}`;
   return {
-    TOMO_LIVE_SERVER_MASTER: master,
     JELLYFIN_URL: proxy,
     JELLYFIN_API_KEY: token,
     TOMO_DRILL_CONFIG: config,
-    TOMO_DRILL_OUT: join(work, "drill.jsonl"),
+    TOMO_DRILL_OUT: join(LOGS, "drill.jsonl"),
     TOMO_DRILL_PROXY: proxy,
     TOMO_DRILL_PROFILE: JSON.stringify([{ atSec: 0, kbps: 0 }]),
     TOMO_DRILL_SECONDS: "30",
@@ -263,12 +234,14 @@ async function swiftTest(label, packagePath, args, log, env) {
 async function main() {
   for (const tool of [FFMPEG, FFPROBE]) if (!existsSync(tool)) throw new Error(`${tool} is missing: brew install ffmpeg`);
   if (process.arch !== "arm64") throw new Error("the engine tests need an Apple silicon Mac");
+  rmSync(LOGS, { recursive: true, force: true });
+  mkdirSync(LOGS, { recursive: true });
   const names = listTests();
   const reached = filter ? names.filter((name) => filter.test(name)) : names;
   if (!reached.length) throw new Error(`no test matches ${filter?.source}`);
   const groups = GROUPS.filter(({ module = "TomoEngineTests", tests }) => tests.some((test) => reached.some((name) => name.startsWith(`${module}.${test}`))));
   const files = await buildFixtures(groups.flatMap((group) => group.files));
-  origins = await startOrigins();
+  origins = await startOrigins({ log: join(LOGS, "origins.log") });
   const env = { ...process.env, FFPROBE };
   for (const group of groups) for (const [name, value] of Object.entries(await group.env(files))) env[name] = name.startsWith("JELLYFIN_") ? value : (process.env[name] ?? value);
 
@@ -307,4 +280,5 @@ try {
 } finally {
   cleanUp();
 }
+if (process.exitCode && existsSync(LOGS)) console.error(`\nWhat the servers logged: ${LOGS}`);
 process.exit();

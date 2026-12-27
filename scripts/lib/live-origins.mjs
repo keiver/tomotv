@@ -1,7 +1,7 @@
 // Loopback origins for the engine's live tests: a paced transport stream, a sliding HLS window, a DASH channel and plain files.
 
 import { spawn, spawnSync } from "node:child_process";
-import { createReadStream, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { closeSync, createReadStream, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, rmSync, statSync, writeSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { basename, extname, join } from "node:path";
@@ -230,16 +230,22 @@ function dashChannel(file) {
   };
 }
 
-/** One loopback server; `/name/...` goes to the route of that name. */
-export async function startOrigins() {
+/** One loopback server; `/name/...` goes to the route of that name. `log` is a file that takes a line as each request arrives and as it ends. */
+export async function startOrigins({ log } = {}) {
   const routes = new Map();
   const stops = [];
+  let record = log ? openSync(log, "w") : null;
+  const note = (text) => record !== null && writeSync(record, `${new Date().toISOString()} ${text}\n`);
   const server = createServer((request, response) => {
+    const arrived = Date.now();
+    note(`> ${request.method} ${request.url}`);
+    response.on("close", () => note(`< ${response.headersSent ? response.statusCode : "unanswered"} ${request.url} ${Date.now() - arrived} ms`));
     const [, name, ...rest] = decodeURIComponent((request.url ?? "/").split("?")[0]).split("/");
     const route = routes.get(name);
     if (!route) return response.writeHead(404).end();
     Promise.resolve(route(request, response, rest.join("/"))).catch((error) => {
       console.error(`[origin] ${request.url}: ${error.message}`);
+      note(`! ${request.url}: ${error.message}`);
       response.destroy();
     });
   });
@@ -256,11 +262,12 @@ export async function startOrigins() {
     file: (name, file) => mount(name, { handler: rangedFile(file) }, basename(file)),
     hls: (name, channel) => mount(name, slidingChannel(channel), "master.m3u8"),
     dash: (name, file) => mount(name, dashChannel(file), "live.mpd"),
-    route: (name, handler, entry) => mount(name, { handler }, entry),
     stop() {
       for (const stop of stops) stop();
       server.closeAllConnections();
       server.close();
+      if (record !== null) closeSync(record);
+      record = null;
     },
   };
 }

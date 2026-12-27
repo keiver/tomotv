@@ -19,7 +19,9 @@ npm run test:playback                        # the playback suite, on a simulato
   playback manifest against baselines, screenshot captions, release tests.
 - macos: `npm run test:engine`. `scripts/engine-tests.mjs` generates every clip, film and live channel the Swift
   tests read, and a skipped test fails it. A new test that needs a source gets its recipe in
-  `scripts/lib/engine-fixtures.mjs` and its variable in the runner.
+  `scripts/lib/engine-fixtures.mjs` and its variable in the runner. A run keeps its test output in
+  `packages/tomo-engine/.build/test.log` and its servers' logs in `packages/tomo-engine/.build/test-logs`; a failed CI
+  run uploads both as an `engine-test-logs-<attempt>` artifact.
 
 The playback suite and device checks stay out of CI, which holds only the manifest check.
 

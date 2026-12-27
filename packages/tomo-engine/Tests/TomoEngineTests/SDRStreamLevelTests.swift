@@ -3,7 +3,7 @@ import Foundation
 import XCTest
 @testable import TomoEngine
 
-final class SDRStreamLevelTests: XCTestCase {
+final class SDRStreamLevelTests: PlayerTestCase {
     func testSourceRateAndDeviceSpecificLimits() throws {
         let source = 96_000_000
         let wanted = VideoTranscoder.SDRSettings(width: 3840, height: 2160, frameRate: 59.94, sourceVideoRate: source)

@@ -10,7 +10,7 @@ import XCTest
 /// AVPlayer turns into a hard -1100. Measured on Apple TV: an episode whose audio ran 8s past its
 /// picture stopped at the picture's end with "Video not found on server", and the Up Next
 /// countdown never started.
-final class StreamEndTests: XCTestCase {
+final class StreamEndTests: PlayerTestCase {
     private static let ffmpeg = "/opt/homebrew/bin/ffmpeg"
     private static let ffprobe = "/opt/homebrew/bin/ffprobe"
 
