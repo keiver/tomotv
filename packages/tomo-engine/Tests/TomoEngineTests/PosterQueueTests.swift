@@ -94,7 +94,9 @@ final class PosterQueueTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let queue = PosterQueue(root: root)
 
-        // The first job holds the serial queue; the second is cancelled while it waits.
+        // A parked block holds the serial queue, so the second is still waiting when it is cancelled.
+        let hold = DispatchSemaphore(value: 0)
+        queue.queue.async { hold.wait() }
         let first = XCTestExpectation(description: "first")
         queue.request(itemId: "film-a", inputUrl: clip.absoluteString, milliseconds: 2000) { _ in first.fulfill() }
         let second = XCTestExpectation(description: "second")
@@ -104,6 +106,7 @@ final class PosterQueueTests: XCTestCase {
             second.fulfill()
         }
         queue.cancel(itemId: "film-b")
+        hold.signal()
         wait(for: [first, second], timeout: 15)
 
         guard case .cancelled? = outcome else { return XCTFail("expected a cancelled outcome, got \(String(describing: outcome))") }
