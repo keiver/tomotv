@@ -913,7 +913,7 @@ final class TierProbeTests: XCTestCase {
     }
 
     private func provider(of response: LocalHTTPResponse) throws -> (SegmentRequest) -> URL? {
-        guard case .segment(_, _, _, let provider) = response else { throw XCTSkip("the segment is already on disk") }
+        guard case .segment(_, _, _, let provider) = response else { throw CocoaError(.fileReadUnknown) }
         return provider
     }
 
@@ -1101,7 +1101,10 @@ final class TierProbeTests: XCTestCase {
         TierServerStub.routes["/Videos/x/main.m3u8"] = (200, playlist)
         TierServerStub.routes["/Videos/x/seg0.ts"] = (200, tierSegment)
         TierServerStub.routes["/Audio/x/main.m3u8"] = (200, audioPlaylist)
-        TierServerStub.routes["/Audio/x/a-init.mp4"] = (200, Data("init".utf8))
+        // The opening audio fetch has to succeed, or the audio supplier is in backoff and answers no segment.
+        let fixtures = fixtureUrl.deletingLastPathComponent()
+        TierServerStub.routes["/Audio/x/a-init.mp4"] = (200, try Data(contentsOf: fixtures.appendingPathComponent("audio-carrier-init.mp4")))
+        TierServerStub.routes["/Audio/x/a-seg0.mp4"] = (200, try Data(contentsOf: fixtures.appendingPathComponent("audio-carrier-seg0.mp4")))
         TierServerStub.routes["/Audio/x/a-seg1.mp4"] = (200, Data("seg".utf8))
         let (s, _) = try session(serverAudioUrl: audioUrl)
         defer { s.stop() }

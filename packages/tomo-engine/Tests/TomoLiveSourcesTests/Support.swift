@@ -18,12 +18,12 @@ struct SplitMix64: RandomNumberGenerator {
 enum Fixture {
     static let everything = GuideWindow(from: .min, to: .max)
 
-    /// The 75.6 MB epgshare01 US2 guide, when GUIDE_FIXTURE names a local copy of its .xml.gz.
+    /// GUIDE_FIXTURE: an .xml.gz of 769 channels and 79,138 programmes, 75.6 MB inflated.
     static func realGuide() throws -> Data {
         try fixture("GUIDE_FIXTURE")
     }
 
-    /// iptv-org's index.m3u (10,919 entries), when PLAYLIST_FIXTURE names a local copy.
+    /// PLAYLIST_FIXTURE: a playlist of 10,919 entries.
     static func realPlaylist() throws -> Data {
         try fixture("PLAYLIST_FIXTURE")
     }

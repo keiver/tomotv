@@ -112,14 +112,25 @@ curves, colour metadata and extension blocks all carry across untouched.
 headers, and enables the `dovi_rpu` bitstream filter for the object it drags in
 (`dovi_rpuenc.o`, which defines the writer).
 
+## teletext-subtitles.mpegts
+
+The teletext stream alone, copied out of FFmpeg's sample for
+[ticket 2086](https://samples.ffmpeg.org/ffmpeg-bugs/trac/ticket2086/teletextsubtitles.ts): Italian and English subtitle
+pages, 54 seconds, no picture or sound. No FFmpeg encoder writes teletext.
+
+```
+ffmpeg -i teletextsubtitles.ts -map 0:3 -c copy -f mpegts teletext-subtitles.mpegts
+```
+
 ## The whole-file test
 
 `DolbyVisionEndToEndTests` demuxes a real profile 7 file, runs every video packet through the
-production converter, muxes, and re-opens the result. The sample is a 4K disc rip and far too
-large to commit, so it skips unless `TOMO_DV_P7_SAMPLE` points at one; `TOMO_DV_P7_OUT` keeps
-the converted file instead of writing it to a temporary path.
+production converter, muxes, and re-opens the result. `npm run test:engine` hands it a file made
+from the two fixtures above: `dolbyvision-p7-dual-layer.hevc` with `fel_orig.bin` as every RPU, in an
+MP4 whose sample entry declares profile 7. `TOMO_DV_P7_SAMPLE` points it at another file, and
+`TOMO_DV_P7_OUT` keeps the converted one.
 
-    TOMO_DV_P7_SAMPLE=/path/to/profile7.mkv swift test --package-path packages/tomo-engine
+    TOMO_DV_P7_SAMPLE=/path/to/profile7.mkv npm run test:engine -- --filter DolbyVisionEndToEndTests
 
 Measured on the Color Accuracy sample, ffprobe reading both files:
 

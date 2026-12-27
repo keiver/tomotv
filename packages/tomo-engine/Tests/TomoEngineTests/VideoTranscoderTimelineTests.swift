@@ -370,10 +370,10 @@ final class VideoTranscoderTimelineTests: XCTestCase {
     }
 
     func testAnInterlacedSourceEncodesTheSpanOfTimeItWasFed() throws {
-        let url = try fixture("timeline-mpeg2-interlaced.ts", [
+        let url = try fixture("timeline-mpeg2-interlaced-tff.ts", [
             "-f", "lavfi", "-i", "testsrc2=size=720x480:rate=30000/1001:duration=8",
             "-vf", "tinterlace=interleave_top,setfield=tff",
-            "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-top", "1", "-b:v", "4M", "-g", "15", "-an",
+            "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "4M", "-g", "15", "-an",
         ])
         let measured = try spans(url, seconds: 5)
         XCTAssertTrue(measured.deinterlaced, "the fixture must take the bwdif path")

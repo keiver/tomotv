@@ -377,9 +377,11 @@ final class FrameGrabberTests: XCTestCase {
 
     /// The same flat 0xC03020 carried as 10-bit BT.2020 HEVC in `transfer`, SDR white at 203 nits.
     private func wideColorClip(_ transfer: String) throws -> URL {
-        try fixture("chapters-hd-\(transfer).mp4", [
-            "-f", "lavfi", "-i", "color=c=0xC03020:size=1280x720:rate=25:duration=1",
-            "-vf", "zscale=transferin=bt709:primariesin=bt709:matrixin=bt709:transfer=\(transfer):primaries=bt2020:matrix=bt2020nc:npl=203,format=yuv420p10le",
+        // The color's 10-bit BT.2020 code values, as zimg converts them.
+        let code = transfer == "smpte2084" ? (y: 382, u: 447, v: 584) : (y: 383, u: 418, v: 644)
+        return try fixture("chapters-hd-\(transfer)-codes.mp4", [
+            "-f", "lavfi", "-i", "color=c=black:size=1280x720:rate=25:duration=1,format=yuv420p10le,geq=lum=\(code.y):cb=\(code.u):cr=\(code.v)",
+            "-color_primaries", "bt2020", "-color_trc", transfer, "-colorspace", "bt2020nc", "-color_range", "tv",
             "-c:v", "libx265", "-x265-params", "log-level=error:colorprim=bt2020:transfer=\(transfer):colormatrix=bt2020nc",
             "-g", "25", "-an",
         ])
