@@ -2,6 +2,8 @@
  * The text subtitles a video already has, the ones a viewer can shift in time or replace: the
  * file's own and the server's sidecars, then the copies kept on this device.
  */
+import { fallbackTrackName } from "@keiver/tomo-engine";
+
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import { languageCode } from "./languages";
 import { deviceSubtitleIndex, deviceSubtitles } from "./store";
@@ -23,7 +25,7 @@ export function currentTextSubtitles(item: Pick<JellyfinVideoItem, "Id" | "Media
     .filter((stream) => stream.Type === "Subtitle" && stream.Index !== undefined && !IMAGE_CODECS.test(stream.Codec ?? ""))
     .map((stream) => ({
       index: stream.Index as number,
-      name: stream.DisplayTitle?.trim() || stream.Title?.trim() || stream.Language || `Track ${stream.Index}`,
+      name: stream.DisplayTitle?.trim() || stream.Title?.trim() || stream.Language || fallbackTrackName(stream.Index as number),
       language: stream.Language || "und",
     }));
   const kept = deviceSubtitles(server, item.Id).map((entry) => ({

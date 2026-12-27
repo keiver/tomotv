@@ -89,11 +89,16 @@ export function manifestName(name: string): string {
     .trim();
 }
 
+/** The name of a track that has none. */
+export function fallbackTrackName(number: number): string {
+  return `Track ${number}`;
+}
+
 /** The NAME each rendition is published under, made unique by stream index where labels collide. */
 export function publishedRenditionNames(tracks: { name: string; index: number }[]): string[] {
   const used = new Set<string>();
   return tracks.map((track) => {
-    const base = manifestName(track.name) || `Track ${track.index}`;
+    const base = manifestName(track.name) || fallbackTrackName(track.index);
     let name = base;
     let suffix = 1;
     while (used.has(name)) {

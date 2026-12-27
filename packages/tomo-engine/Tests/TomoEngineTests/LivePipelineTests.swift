@@ -58,7 +58,7 @@ final class LivePipelineTests: XCTestCase {
         }
         let master = session.masterPlaylist()
         XCTAssertEqual(master.components(separatedBy: "#EXT-X-MEDIA:TYPE=AUDIO").count - 1, 2, master)
-        XCTAssertTrue(master.contains("NAME=\"Audio 1\""), "the configured track matches no stream, so an untagged one takes its place in the list: \(master)")
+        XCTAssertTrue(master.contains("NAME=\"Track 1\""), "the configured track matches no stream, so an untagged one takes its place in the list: \(master)")
         XCTAssertTrue(master.contains("LANGUAGE=\"eng\""), "the discovered track is named by its stream language: \(master)")
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("localremux").appendingPathComponent(session.token)

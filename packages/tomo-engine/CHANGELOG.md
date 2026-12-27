@@ -9,6 +9,8 @@
 - A session opened at a resume point deep in the file seeks there before cutting its first segment, instead of reading from the start until the player asks. `idleReadAheadSegments` counts from the resume point. `PlaybackReadinessTests`.
 - `forwardBufferFor(bps, "source")` sizes the buffer from the file's own bitrate, rounded down, for use before the player reports a variant. The default, `"variant"`, is unchanged.
 - `EnginePlan` reports `primaryCodecs` (the codec of a re-encoded video), `localSdr` (codec and size of the SDR variant) and `sdrRejections` (the encoders turned down for it, with the reason). `EngineSessionConfig.videoRateEstimated` marks a video bitrate inferred from the whole file. The engine also reports the stages `media_playlist_served` and `first_media_request`.
+- Each language has one `AUTOSELECT=YES` subtitle rendition: the default, else an SDH track when the system's captioning preference asks for SDH, else the first that is not SDH. An untagged (`und`) rendition is `AUTOSELECT=YES` only as the default. The rest are `DEFAULT=NO,AUTOSELECT=NO`. With every rendition `AUTOSELECT=YES`, the player menu on the tvOS 26.0, 26.4 and 27.0 simulators showed one row per language. `MasterPlaylistTests`.
+- A track with no name is named `Track N` in one place, `TrackName.fallback` in Swift and `fallbackTrackName` in TypeScript. An audio track was `Audio N` and a subtitle `Subtitle N` or `Subtitles N`.
 
 ## 1.8.2
 

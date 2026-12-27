@@ -27,6 +27,7 @@ import {
   TRANSCODABLE_VIDEO_CODECS,
   configureEngine,
   dolbyVisionSupplementalCodecs as engineDolbyVisionSupplementalCodecs,
+  fallbackTrackName,
   fittedIFrameSize,
   IFRAME_ENCODED,
   type IFrameLine,
@@ -512,8 +513,8 @@ function subtitleLabels(streams: JellyfinMediaStream[]): string[] {
   const labels = streams.map((stream, position) => {
     const language = stream.Language?.trim() ?? "";
     const named = Boolean(stream.Title?.trim()) || (language !== "" && language !== "und");
-    if (!named) return `Track ${position + 1}`;
-    return manifestName(stream.DisplayTitle?.trim() || stream.Title?.trim() || language) || `Track ${position + 1}`;
+    if (!named) return fallbackTrackName(position + 1);
+    return manifestName(stream.DisplayTitle?.trim() || stream.Title?.trim() || language) || fallbackTrackName(position + 1);
   });
 
   // Anything still repeated after that (two tracks genuinely both called
@@ -644,10 +645,6 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
     vttUrl: entry.vttUrl,
     localVtt: entry.localVtt,
     isDefault: position === firstDefault,
-    // Forced tracks used to be burned into the picture. They are renditions
-    // now, and the flag reaches the playlist as AUTOSELECT=YES so the track
-    // presents itself without being asked for. Never as FORCED=YES: AVKit
-    // withholds one of those from the picker and does not apply it either.
     isForced: entry.stream.IsForced === true,
     isHearingImpaired: entry.stream.IsHearingImpaired === true,
     isImage: entry.isImage,
@@ -669,7 +666,7 @@ function timeOffset(itemId: string, streamIndex: number): Pick<SubtitleRendition
 /** Subtitles found by this app and kept on the device, published after the file's own; the engine serves each file. */
 export function deviceSubtitleRenditions(videoItem: Pick<JellyfinVideoItem, "Id">, position: number): SubtitleRendition[] {
   const kept = deviceSubtitles(getCachedConfig().server, videoItem.Id);
-  const names = publishedRenditionNames(kept.map((entry) => ({ name: manifestName(entry.name) || `Track ${position + entry.ordinal + 1}`, index: deviceSubtitleIndex(entry.ordinal) })));
+  const names = publishedRenditionNames(kept.map((entry) => ({ name: manifestName(entry.name) || fallbackTrackName(position + entry.ordinal + 1), index: deviceSubtitleIndex(entry.ordinal) })));
   return kept.map((entry, at) => ({
     index: deviceSubtitleIndex(entry.ordinal),
     name: names[at],

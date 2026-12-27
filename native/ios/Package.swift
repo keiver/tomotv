@@ -96,6 +96,20 @@ let package = Package(
             path: "Tests/TomoImageWriterTests",
             swiftSettings: [.swiftLanguageMode(.v5)]
         ),
+        // The multi-audio manifest parser and generator alone; the loader beside them needs React.
+        .target(
+            name: "TomoMultiAudioManifest",
+            dependencies: [.product(name: "TomoEngine", package: "TomoEngine")],
+            path: "MultiAudioResourceLoader",
+            sources: ["HLSManifestGenerator.swift", "HLSManifestParser.swift"],
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        .testTarget(
+            name: "TomoMultiAudioManifestTests",
+            dependencies: ["TomoMultiAudioManifest"],
+            path: "Tests/TomoMultiAudioManifestTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
         // The book reader's page renderer (plugins/withBookRenderer.js copies the same
         // files into the app). No UIKit outside the native module, so it tests on the host.
         .target(

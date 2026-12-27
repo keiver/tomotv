@@ -490,8 +490,8 @@ describe("multiAudioLoader", () => {
       });
       const tracks = getAudioTracks(channel);
       expect(tracks.map((track: AudioTrackInfo) => [track.Index, track.Identity, track.DisplayTitle])).toEqual([
-        [-1, "c1:live0", "Audio 1"],
-        [-1, "c1:live1", "Audio 2"],
+        [-1, "c1:live0", "Track 1"],
+        [-1, "c1:live1", "Track 2"],
       ]);
     });
 

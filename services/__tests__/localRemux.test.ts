@@ -1325,12 +1325,7 @@ describe("startLocalRemux", () => {
     expect(subtitles[0].vttUrl).not.toBe("");
   });
 
-  it("carries IsForced through so the rendition can be marked AUTOSELECT=YES", async () => {
-    // Forced tracks used to burn into the picture. As renditions they only
-    // present themselves without being asked for if the flag reaches the
-    // master playlist. It drives AUTOSELECT, never FORCED: a FORCED=YES
-    // rendition is withheld from AVKit's picker and then not applied either,
-    // which cost T05 its only subtitle track (see Remuxer.masterPlaylist).
+  it("passes IsForced to the engine for the forced track only", async () => {
     await startLocalRemux(
       item({
         streams: [

@@ -1934,7 +1934,7 @@ extension RemuxSession {
                 let metadata = input.pointee.streams[Int(index)]?.pointee.metadata
                 let language = av_dict_get(metadata, "language", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
                 let title = av_dict_get(metadata, "title", nil, 0).map { String(cString: $0.pointee.value) } ?? ""
-                let name = !title.isEmpty ? title : !language.isEmpty ? language : "Audio \(position + 1)"
+                let name = !title.isEmpty ? title : !language.isEmpty ? language : TrackName.fallback(position + 1)
                 var track = RemuxAudioTrack(index: Int(index), name: name, language: language, serverAudioUrl: "")
                 if let stream = input.pointee.streams[Int(index)] { track.bandwidth = InputProbe.streamBitrate(stream.pointee) }
                 track.isDefault = index == opening
@@ -1969,7 +1969,7 @@ extension RemuxSession {
             let names = found.map { $0.name }
             for position in found.indices where names[position].isEmpty || names.filter({ $0 == names[position] }).count > 1 {
                 let track = found[position]
-                let name = track.name.isEmpty ? "Subtitles \(position + 1)" : "\(track.name) (\(position + 1))"
+                let name = track.name.isEmpty ? TrackName.fallback(position + 1) : "\(track.name) (\(position + 1))"
                 var renamed = RemuxSubtitle(index: track.index, name: name, language: track.language, vttUrl: "", localVtt: "",
                                             isDefault: track.isDefault, isForced: track.isForced, isImage: track.isImage, isEngineText: track.isEngineText)
                 renamed.isHearingImpaired = track.isHearingImpaired

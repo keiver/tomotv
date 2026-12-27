@@ -24,10 +24,7 @@ struct RemuxSubtitle {
     /// will not follow.
     let localVtt: String
     let isDefault: Bool
-    /// Carries dialogue the viewer is meant to see without turning subtitles on
-    /// (foreign speech, signs). Reaches the playlist as AUTOSELECT=YES, never as
-    /// FORCED=YES: see masterPlaylist() for the device measurement that killed
-    /// that attribute. These used to be burned into the picture instead.
+    /// Dialogue the viewer is meant to see with subtitles off (foreign speech, signs).
     let isForced: Bool
     /// A bitmap track (PGS, DVD/VobSub, DVB, XSUB). Jellyfin cannot render one
     /// as WebVTT, so `vttUrl` is empty and the rendition serves a cue-less

@@ -15,7 +15,8 @@ final class MasterPlaylistTests: XCTestCase {
         bandwidth: Int = 8_000_000,
         frameRate: Double = 23.976,
         width: Int = 1920,
-        height: Int = 1080
+        height: Int = 1080,
+        prefersSDH: Bool = false
     ) throws -> String {
         let s = try RemuxSession(
             config: makeConfig(
@@ -31,7 +32,7 @@ final class MasterPlaylistTests: XCTestCase {
                 bandwidth: bandwidth
             ))
         defer { s.stop() }
-        return s.masterPlaylist()
+        return s.masterPlaylist(prefersSDH: prefersSDH)
     }
 
     private func sub(
@@ -75,8 +76,8 @@ final class MasterPlaylistTests: XCTestCase {
                       isDefault: false, isForced: false, isImage: false, isEngineText: false)
     }
 
-    private func subtitleLines(_ subs: [RemuxSubtitle]) throws -> [Substring] {
-        try playlist(subs: subs).split(separator: "\n").filter { $0.hasPrefix("#EXT-X-MEDIA:TYPE=SUBTITLES") }
+    private func subtitleLines(_ subs: [RemuxSubtitle], prefersSDH: Bool = false) throws -> [Substring] {
+        try playlist(subs: subs, prefersSDH: prefersSDH).split(separator: "\n").filter { $0.hasPrefix("#EXT-X-MEDIA:TYPE=SUBTITLES") }
     }
 
     /// AVFoundation names a rendition from LANGUAGE and CHARACTERISTICS only, never NAME (measured on the Mac:
@@ -154,15 +155,77 @@ final class MasterPlaylistTests: XCTestCase {
         XCTAssertEqual(audioDefaults(master, group: "audio-lo"), [false, true, false], master)
     }
 
-    /// Measured on a device 2026-10-03 (one untagged SUBRIP track, untagged audio): tvOS automatic
-    /// subtitles marked the menu On and never selected an AUTOSELECT=NO rendition.
-    func testEverySubtitleRenditionIsAutoselectable() throws {
-        let out = try playlist(subs: [sub(1, language: ""), sub(2), sub(3, isDefault: true)])
-        let subtitles = out.split(separator: "\n").filter { $0.hasPrefix("#EXT-X-MEDIA:TYPE=SUBTITLES") }
-        XCTAssertEqual(subtitles.count, 3)
-        for line in subtitles {
-            XCTAssertTrue(line.contains("AUTOSELECT=YES"), "not selectable by the system: \(line)")
+    private func automatic(_ subs: [RemuxSubtitle]) throws -> [Bool] {
+        try subtitleLines(subs).map { $0.contains("AUTOSELECT=YES") }
+    }
+
+    func testEveryLanguageKeepsOneAutoselectableSubtitle() throws {
+        XCTAssertEqual(try automatic([sub(1, isDefault: true), sub(2, language: "fra"), sub(3, language: "spa", isForced: true)]), [true, true, true])
+    }
+
+    func testAnUntaggedSubtitleIsAutoselectableOnlyAsTheDefault() throws {
+        XCTAssertEqual(try automatic([sub(1, language: ""), sub(2, language: "und"), sub(3, language: "")]), [false, false, false])
+        let lines = try subtitleLines([sub(1, language: ""), sub(2, language: "und", isDefault: true), sub(3)])
+        XCTAssertEqual(lines.map { $0.contains("AUTOSELECT=YES") }, [false, true, true])
+        XCTAssertTrue(lines[1].contains("DEFAULT=YES,AUTOSELECT=YES"), String(lines[1]))
+    }
+
+    func testALaterSubtitleOfTheSameLanguageIsNotAutoselectable() throws {
+        let subs = [sub(1, language: "fra"), sub(2), sub(3, language: "fra"), sub(4), sub(5, language: "ENG"), sub(6, isForced: true)]
+        XCTAssertEqual(try automatic(subs), [true, true, false, false, false, false])
+        XCTAssertEqual(try subtitleLines(subs).map { $0.contains("DEFAULT=NO,AUTOSELECT=NO") }, [false, false, true, true, true, true])
+    }
+
+    func testTheDefaultSubtitleIsTheAutoselectableOneOfItsLanguage() throws {
+        let lines = try subtitleLines([sub(1), sub(2, isDefault: true), sub(3)])
+        XCTAssertEqual(lines.map { $0.contains("DEFAULT=YES,AUTOSELECT=YES") }, [false, true, false])
+        XCTAssertEqual(lines.map { $0.contains("DEFAULT=NO,AUTOSELECT=NO") }, [true, false, true])
+    }
+
+    func testALanguagesAutoselectableSubtitleFollowsTheViewersSdhSetting() throws {
+        var sdh = sub(2)
+        sdh.isHearingImpaired = true
+        let subs = [sub(1), sdh, sub(3, language: "spa")]
+        for (prefersSDH, expected) in [(false, [true, false, true]), (true, [false, true, true])] {
+            let lines = try subtitleLines(subs, prefersSDH: prefersSDH)
+            XCTAssertEqual(lines.map { $0.contains("AUTOSELECT=YES") }, expected, "prefers SDH: \(prefersSDH)")
+            XCTAssertTrue(lines[1].contains("CHARACTERISTICS="), String(lines[1]))
         }
+    }
+
+    func testAPlainSubtitleIsAutoselectableAheadOfAnEarlierSdhOne() throws {
+        var sdh = sub(1)
+        sdh.isHearingImpaired = true
+        XCTAssertEqual(try subtitleLines([sdh, sub(2)]).map { $0.contains("AUTOSELECT=YES") }, [false, true])
+        XCTAssertEqual(try subtitleLines([sdh]).map { $0.contains("AUTOSELECT=YES") }, [true])
+    }
+
+    func testAPlainDefaultStaysTheDefaultWhenTheViewerPrefersSdh() throws {
+        var sdh = sub(2)
+        sdh.isHearingImpaired = true
+        let preferred = try subtitleLines([sub(1, isDefault: true), sdh], prefersSDH: true)
+        XCTAssertTrue(preferred[0].contains("DEFAULT=YES,AUTOSELECT=YES"), String(preferred[0]))
+        XCTAssertTrue(preferred[1].contains("DEFAULT=NO,AUTOSELECT=NO"), String(preferred[1]))
+        let plain = try subtitleLines([sub(1, isDefault: true), sdh])
+        XCTAssertTrue(plain[0].contains("DEFAULT=YES,AUTOSELECT=YES"), String(plain[0]))
+        XCTAssertTrue(plain[1].contains("DEFAULT=NO,AUTOSELECT=NO"), String(plain[1]))
+    }
+
+    func testAnSdhDefaultStaysAutoselectableWhenTheViewerDoesNotPreferSdh() throws {
+        var sdh = sub(2, isDefault: true)
+        sdh.isHearingImpaired = true
+        let lines = try subtitleLines([sub(1), sdh])
+        XCTAssertTrue(lines[0].contains("DEFAULT=NO,AUTOSELECT=NO"), String(lines[0]))
+        XCTAssertTrue(lines[1].contains("DEFAULT=YES,AUTOSELECT=YES"), String(lines[1]))
+    }
+
+    func testARegionVariantIsItsOwnLanguage() throws {
+        XCTAssertEqual(try automatic([named(11, "Latin American - Spanish", "spa"), named(12, "Spanish", "spa"), named(13, "Spanish 2", "spa")]), [true, true, false])
+    }
+
+    func testTwoSpellingsOfOneLanguageShareOneAutoselectableSubtitle() throws {
+        let subs = ["eng", "en", "fre", "fr", "fra", "ger", "de"].enumerated().map { sub($0.offset + 1, language: $0.element) }
+        XCTAssertEqual(try automatic(subs), [true, false, true, false, false, true, false])
     }
 
     /// Matroska happily flags several subtitle tracks default at once. Emitting

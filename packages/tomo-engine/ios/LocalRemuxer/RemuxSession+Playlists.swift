@@ -7,6 +7,12 @@
 //
 
 import Foundation
+import MediaAccessibility
+
+/// The name of a track that has none.
+public enum TrackName {
+    public static func fallback(_ number: Int) -> String { "Track \(number)" }
+}
 
 extension RemuxSession {
     // MARK: - Playlists
@@ -36,7 +42,7 @@ extension RemuxSession {
         var used: Set<String> = []
         return tracks.map { track in
             let sanitized = playlistQuotedValue(track.name).trimmingCharacters(in: .whitespaces)
-            let base = sanitized.isEmpty ? "Track \(track.index)" : sanitized
+            let base = sanitized.isEmpty ? TrackName.fallback(track.index) : sanitized
             var name = base
             var suffix = 1
             while !used.insert(name).inserted {
@@ -75,6 +81,31 @@ extension RemuxSession {
             }
         }
         return variant.map { "\($0.primary)-\($0.subtag)" } ?? language
+    }
+
+    /// The positions that are AUTOSELECT=YES: an untagged track only as the default, else one per language whatever its
+    /// spelling (en, eng): the default, else an SDH track when the viewer prefers SDH, else the first track that is not SDH.
+    static func automaticSubtitles(languages: [String], isSDH: [Bool], defaultPosition: Int?, prefersSDH: Bool) -> Set<Int> {
+        var automatic: Set<Int> = []
+        for (language, positions) in Dictionary(grouping: languages.indices, by: { Locale.canonicalLanguageIdentifier(from: languages[$0]).lowercased() }) {
+            if language == "und" {
+                if let defaultPosition, positions.contains(defaultPosition) { automatic.insert(defaultPosition) }
+                continue
+            }
+            let sdh = positions.filter { isSDH[$0] }
+            if prefersSDH, let firstSDH = sdh.first, !positions.contains(where: { $0 == defaultPosition }) {
+                automatic.insert(firstSDH)
+            } else {
+                automatic.insert(positions.first(where: { $0 == defaultPosition }) ?? positions.first(where: { !isSDH[$0] }) ?? positions[0])
+            }
+        }
+        return automatic
+    }
+
+    static func viewerPrefersSDH() -> Bool {
+        let preferred = MACaptionAppearanceCopyPreferredCaptioningMediaCharacteristics(.user).takeRetainedValue() as? [String] ?? []
+        return preferred.contains(MAMediaCharacteristicTranscribesSpokenDialogForAccessibility as String)
+            || preferred.contains(MAMediaCharacteristicDescribesMusicAndSoundForAccessibility as String)
     }
 
     static func codecTokens(_ codecs: String) -> [String] {
@@ -247,7 +278,7 @@ extension RemuxSession {
         }
     }
 
-    func masterPlaylist() -> String {
+    func masterPlaylist(prefersSDH: Bool = RemuxSession.viewerPrefersSDH()) -> String {
         awaitGrid()
         awaitCopyGrid(deadline: masterBudgetLeft())
         // Live and self-described: the tracks and the captions come off the open input, not from a probe.
@@ -401,16 +432,18 @@ extension RemuxSession {
         // file, not just its subtitles, because AVFoundation rejects the master
         // playlist outright. First default wins, the rest are demoted.
         let defaultSubtitle = subtitles.firstIndex(where: { $0.isDefault })
+        let subtitleTags = subtitles.map { Self.subtitleLanguageTag($0.language.isEmpty ? "und" : $0.language, title: $0.name) }
+        let subtitleIsSDH = subtitles.map { $0.isHearingImpaired || Self.titleWords($0.name).contains("sdh") }
+        let automatic = Self.automaticSubtitles(languages: subtitleTags, isSDH: subtitleIsSDH, defaultPosition: defaultSubtitle, prefersSDH: prefersSDH)
 
         for (position, sub) in subtitles.enumerated() {
             let name = subtitleNames[position]
-            let isDefault = position == defaultSubtitle
-            var line = "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(name)\""
-            line += ",LANGUAGE=\"\(Self.playlistQuotedValue(Self.subtitleLanguageTag(sub.language.isEmpty ? "und" : sub.language, title: sub.name)))\""
             // DEFAULT=YES without AUTOSELECT=YES makes AVFoundation reject the master (-12642).
-            // AUTOSELECT=NO hides a track from tvOS automatic subtitles, which then mark it On and draw nothing.
+            let isDefault = position == defaultSubtitle && automatic.contains(position)
+            var line = "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(name)\""
+            line += ",LANGUAGE=\"\(Self.playlistQuotedValue(subtitleTags[position]))\""
             line += isDefault ? ",DEFAULT=YES" : ",DEFAULT=NO"
-            line += ",AUTOSELECT=YES"
+            line += automatic.contains(position) ? ",AUTOSELECT=YES" : ",AUTOSELECT=NO"
             // FORCED=YES is never emitted, whatever the source flags say.
             //
             // AVFoundation treats a forced rendition as something it applies on
@@ -430,9 +463,7 @@ extension RemuxSession {
             //        two cues inside the window watched, nothing was drawn.
             //
             // So the attribute's only observed effect here is that the viewer
-            // loses the track outright. DEFAULT=YES and AUTOSELECT=YES carry
-            // the intent instead: a forced track still presents itself without
-            // being asked for, and stays something the viewer can switch off.
+            // loses the track outright.
             //
             // The cost is AVKit's "Auto" subtitle entry, which keys off exactly
             // this attribute. It buys nothing: a rendition AVKit will neither
@@ -443,7 +474,7 @@ extension RemuxSession {
             // on that pair has never run on a device.
             line += ",FORCED=NO"
             // Authoring spec 4.5; it also keeps an SDH track distinct from a same-language one (RFC 8216 4.3.4.1.1).
-            if sub.isHearingImpaired || Self.titleWords(sub.name).contains("sdh") {
+            if subtitleIsSDH[position] {
                 line += ",CHARACTERISTICS=\"public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound\""
             }
             line += ",URI=\"sub\(sub.index).m3u8\"\n"

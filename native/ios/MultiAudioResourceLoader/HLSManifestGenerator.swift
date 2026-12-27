@@ -7,6 +7,7 @@
 //
 
 import Foundation
+import TomoEngine
 
 /// Generates combined HLS manifests from multiple Jellyfin manifests
 class HLSManifestGenerator {
@@ -76,6 +77,7 @@ class HLSManifestGenerator {
         // Add subtitle renditions (shared across all stream variants)
         // Use the same track's fetch URL as the base for resolving their URIs.
         let subtitleBaseUrl = fetchUrls[firstFetched] ?? ""
+        var automaticLanguages: Set<String> = []
         for subtitle in subtitles {
             let absoluteUri = makeAbsoluteUrl(baseUrl: subtitleBaseUrl, relativeUrl: subtitle.uri)
             let safeName = Self.sanitizeHLSAttribute(subtitle.name)
@@ -84,10 +86,9 @@ class HLSManifestGenerator {
             // "und" is, and is what the engine's own playlist emits.
             let rawLang = Self.sanitizeHLSAttribute(subtitle.language)
             let safeLang = rawLang.isEmpty || rawLang.caseInsensitiveCompare("Unknown") == .orderedSame ? "und" : rawLang
-            // AUTOSELECT=YES is on every rendition Jellyfin publishes, and
-            // rebuilding the line without it silently made these tracks
-            // un-auto-selectable. Absent, it defaults to NO.
-            combined += "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(safeName)\",LANGUAGE=\"\(safeLang)\",AUTOSELECT=YES,URI=\"\(absoluteUri)\"\n"
+            // One AUTOSELECT=YES rendition per tagged language, the first. Absent, the attribute is NO.
+            let automatic = safeLang.lowercased() != "und" && automaticLanguages.insert(safeLang.lowercased()).inserted
+            combined += "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(safeName)\",LANGUAGE=\"\(safeLang)\",AUTOSELECT=\(automatic ? "YES" : "NO"),URI=\"\(absoluteUri)\"\n"
         }
 
         if !subtitles.isEmpty {
@@ -97,7 +98,7 @@ class HLSManifestGenerator {
         // Add audio tracks as separate media groups
         for (index, trackInfo) in audioTrackInfo.enumerated() {
             let language = trackInfo["Language"] as? String ?? "und"
-            let displayTitle = trackInfo["DisplayTitle"] as? String ?? "Audio \(index + 1)"
+            let displayTitle = trackInfo["DisplayTitle"] as? String ?? TrackName.fallback(index + 1)
             let isDefault = trackInfo["IsDefault"] as? Bool ?? false
             let name = displayTitle
 

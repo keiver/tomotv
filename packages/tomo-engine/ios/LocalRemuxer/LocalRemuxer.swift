@@ -306,7 +306,7 @@ class LocalRemuxer: RCTEventEmitter {
             guard let index = raw["index"] as? Int, index >= 0 || isLive, index <= Int(Int32.max) else { return nil }
             var track = RemuxAudioTrack(
                 index: index,
-                name: raw["name"] as? String ?? "Audio \(index)",
+                name: raw["name"] as? String ?? TrackName.fallback(index),
                 language: raw["language"] as? String ?? "",
                 serverAudioUrl: raw["serverAudioUrl"] as? String ?? ""
             )
@@ -447,7 +447,7 @@ class LocalRemuxer: RCTEventEmitter {
             guard let vttUrl = raw["vttUrl"] as? String, isImage || isEngineText || !vttUrl.isEmpty || !localVtt.isEmpty else { return nil }
             var subtitle = RemuxSubtitle(
                 index: index,
-                name: raw["name"] as? String ?? "Subtitle \(index)",
+                name: raw["name"] as? String ?? TrackName.fallback(index),
                 language: raw["language"] as? String ?? "",
                 vttUrl: vttUrl,
                 localVtt: localVtt,
