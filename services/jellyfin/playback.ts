@@ -184,6 +184,31 @@ export async function updateUserItemData(itemId: string, data: { PlaybackPositio
   }
 }
 
+/** The fraction of an item's runtime past which the server counts it watched (MaxResumePct), or null when it cannot be read. */
+export async function fetchPlayedThreshold(): Promise<number | null> {
+  try {
+    const config = await getConfig();
+    if (!config.server || !config.apiKey) return null;
+    return await cachedRequest(
+      `playedThreshold:${config.server}`,
+      async () => {
+        const response = await fetchWithTimeout(
+          `${config.server}/System/Configuration`,
+          { headers: { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) } },
+          API_TIMEOUTS.QUICK,
+        );
+        if (!response.ok) throwRequestError(response, `Failed to read the server configuration: ${response.status}`);
+        const percent = ((await response.json()) as { MaxResumePct?: unknown }).MaxResumePct;
+        return typeof percent === "number" && percent > 0 && percent <= 100 ? percent / 100 : null;
+      },
+      CACHE.SERVER_SETTINGS_TTL_MS,
+    );
+  } catch (error) {
+    logger.debug("Played threshold read failed", { service: "JellyfinAPI", error: String(error) });
+    return null;
+  }
+}
+
 /**
  * Fetch the server-side resume list (items with a saved playback position) of the given
  * media types for a home row. Non-critical display data: never throws. Returns null on

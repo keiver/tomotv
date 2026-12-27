@@ -20,6 +20,7 @@ const mockReportProgress = jest.fn().mockResolvedValue(undefined);
 const mockReportStopped = jest.fn().mockResolvedValue(undefined);
 const mockUpdateUserItemData = jest.fn().mockResolvedValue(undefined);
 const mockMarkItemPlayed = jest.fn();
+const mockFetchPlayedThreshold = jest.fn().mockResolvedValue(null);
 
 jest.mock("@/services/jellyfinApi", () => ({
   JELLYFIN_TIME: { TICKS_PER_SECOND: 10_000_000 },
@@ -28,6 +29,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   reportPlaybackStopped: (...args: unknown[]) => mockReportStopped(...args),
   updateUserItemData: (...args: unknown[]) => mockUpdateUserItemData(...args),
   markItemPlayed: (...args: unknown[]) => mockMarkItemPlayed(...args),
+  fetchPlayedThreshold: () => mockFetchPlayedThreshold(),
 }));
 
 type ReporterApi = ReturnType<typeof usePlaybackReporter>;
@@ -260,7 +262,7 @@ describe("usePlaybackReporter positions", () => {
     });
   });
 
-  describe("credits marker", () => {
+  describe("credits marker and played threshold", () => {
     const WATCHED = { PlaybackPositionTicks: 0, Played: true };
 
     async function leaveAt(position: number, creditsStart?: { itemId: string; startSeconds: number }) {
@@ -270,7 +272,7 @@ describe("usePlaybackReporter positions", () => {
       act(() => {
         renderer = TestRenderer.create(<Probe positionSeconds={positionSeconds} duration={100} onApi={(a) => (api = a)} creditsStart={creditsStart} />);
       });
-      act(() => api.markStarted());
+      await act(async () => api.markStarted());
       positionSeconds.current = position;
       await act(async () => {
         renderer.unmount();
@@ -291,6 +293,29 @@ describe("usePlaybackReporter positions", () => {
 
     it("leaving past 90% but before a late marker writes the item watched", async () => {
       await leaveAt(91, { itemId: "video-1", startSeconds: 96 });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+    });
+
+    it("uses the server's own threshold over 90%", async () => {
+      mockFetchPlayedThreshold.mockResolvedValueOnce(0.8);
+      await leaveAt(81);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+
+      mockFetchPlayedThreshold.mockResolvedValueOnce(0.95);
+      await leaveAt(92);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", { PlaybackPositionTicks: 92 * TICKS_PER_SECOND, Played: false });
+    });
+
+    it("falls back to 90% when the server's threshold cannot be read", async () => {
+      await leaveAt(89);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", { PlaybackPositionTicks: 89 * TICKS_PER_SECOND, Played: false });
+      await leaveAt(91);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+    });
+
+    it("the credits marker wins over a higher server threshold", async () => {
+      mockFetchPlayedThreshold.mockResolvedValueOnce(0.95);
+      await leaveAt(86, { itemId: "video-1", startSeconds: 85 });
       expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
     });
 

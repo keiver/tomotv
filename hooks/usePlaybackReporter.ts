@@ -1,15 +1,24 @@
 import { useEffect, useRef, useCallback } from "react";
 import { AppState, AppStateStatus } from "react-native";
 import type { VideoRef } from "react-native-video";
-import { JELLYFIN_TIME, markItemPlayed, PlaybackReportBody, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
+import {
+  fetchPlayedThreshold,
+  JELLYFIN_TIME,
+  markItemPlayed,
+  PlaybackReportBody,
+  reportPlaybackProgress,
+  reportPlaybackStart,
+  reportPlaybackStopped,
+  updateUserItemData,
+} from "@/services/jellyfinApi";
 import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { logger } from "@/utils/logger";
 
 const POLL_INTERVAL_MS = 8_000;
 const MIN_REPORT_DELTA_SECONDS = 5;
 const MIN_PERSIST_POSITION_SECONDS = 2;
-// Jellyfin's default MaxResumePct; the setting itself is readable by admins only.
-const COMPLETION_THRESHOLD = 0.9;
+// Jellyfin's default MaxResumePct, used until the server's own value arrives or when it could not be read.
+const DEFAULT_PLAYED_THRESHOLD = 0.9;
 // A clock sample within this many seconds of a pending auto-seek target counts as
 // the seek having landed (poll's self-clearing backup when onSeek was missed).
 const PENDING_SEEK_SLACK_SECONDS = 5;
@@ -92,7 +101,7 @@ interface UsePlaybackReporterResult {
  * positions for items shorter than its configured minimum runtime and mis-mark them
  * Played. So each position-bearing report is followed by a verbatim UserData write
  * (updateUserItemData, no server gates): inside the resume window (from 2s up to the
- * credits marker or 90% of duration, whichever comes first) it persists the position and
+ * credits marker or the server's MaxResumePct, whichever comes first) it persists the position and
  * restores the Played flag the item had when the session started; past the window it
  * writes the item watched with no position.
  *
@@ -155,6 +164,8 @@ export function usePlaybackReporter({
     if (creditsStart) creditsStartRef.current = creditsStart;
   }, [creditsStart]);
 
+  const playedThresholdRef = useRef(DEFAULT_PLAYED_THRESHOLD);
+
   // Serialized server-write chain. null = idle: the next write starts immediately
   // (synchronously issues its first request); while busy, writes queue in program
   // order so a stale mid-session persist can never land after the session-closing
@@ -203,14 +214,14 @@ export function usePlaybackReporter({
     [currentModeRef, audioStreamIndexRef],
   );
 
-  /** Whether a position counts as having watched the item: in its credits, or past the completion threshold. */
+  /** Whether a position counts as having watched the item: in its credits, or past the played threshold. */
   const isFinished = useCallback(
     (session: ReporterSession, positionSeconds: number): boolean => {
       const duration = durationRef.current;
       if (session.live || duration <= 0) return false;
       const credits = creditsStartRef.current;
       if (credits?.itemId === session.itemId && positionSeconds >= credits.startSeconds) return true;
-      return positionSeconds / duration > COMPLETION_THRESHOLD;
+      return positionSeconds / duration > playedThresholdRef.current;
     },
     [durationRef],
   );
@@ -373,6 +384,11 @@ export function usePlaybackReporter({
         closed: false,
       };
       sessionRef.current = session;
+      if (!session.live) {
+        void fetchPlayedThreshold().then((threshold) => {
+          playedThresholdRef.current = threshold ?? DEFAULT_PLAYED_THRESHOLD;
+        });
+      }
       // Seed the sampled position with the start position: every report before the
       // first poll tick (or onProgress tick) then carries the resume point instead
       // of 0, so a quick back-out can never zero the server-side resume state.

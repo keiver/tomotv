@@ -900,16 +900,16 @@ Every Sessions report routes through `UserDataManager.UpdatePlayState` on the se
 2. Position > `MaxResumePct` (default 90%) or within 1s of end → position zeroed, item marked **Played**.
 3. **Item runtime < `MinResumeDurationSeconds` (default 300s) → position zeroed, item marked Played.** A half-listened 4-minute song ends up Played with no resume point — this also pollutes IsPlayed/IsUnplayed filters.
 
-The gates are server config a non-admin client cannot read (`/System/Configuration` is admin-only), so client-side threshold mirroring is not viable.
+The gates are server config. Any signed-in user can read them: `GET /System/Configuration` carries a plain `[Authorize]` in the 10.10.7 and 10.11.0 source, and only the POST requires an admin.
 
 ### Solution
 
-`POST /Users/{userId}/Items/{itemId}/UserData` (`UpdateUserItemDataDto`) writes `PlaybackPositionTicks`/`Played` **verbatim with no gates** (confirmed in `SaveUserData`'s DTO overload). The resume list filter `IsResumable` is literally `PlaybackPositionTicks > 0`, so written positions surface in `/Items/Resume` and resume-on-play with no further changes. TomoTV follows each position-bearing Sessions report with a UserData write applying its own policy (from 2s up to the credits marker or 90% of duration, whichever comes first; past that it writes watched with no position), restoring the `Played` flag captured at session start (a blanket `Played: false` would clear legit watched flags on partial rewatches).
+`POST /Users/{userId}/Items/{itemId}/UserData` (`UpdateUserItemDataDto`) writes `PlaybackPositionTicks`/`Played` **verbatim with no gates** (confirmed in `SaveUserData`'s DTO overload). The resume list filter `IsResumable` is literally `PlaybackPositionTicks > 0`, so written positions surface in `/Items/Resume` and resume-on-play with no further changes. TomoTV follows each position-bearing Sessions report with a UserData write applying its own policy (from 2s up to the credits marker or the server's `MaxResumePct`, 90% when it cannot be read, whichever comes first; past that it writes watched with no position), restoring the `Played` flag captured at session start (a blanket `Played: false` would clear legit watched flags on partial rewatches).
 
 ### Key Takeaways
 
 1. Jellyfin's Sessions pipeline is not a raw persistence API — it applies server policy. For client-owned resume semantics, write UserData directly.
-2. Never hardcode mirrors of server config values the client cannot read; design so behavior is identical regardless of server settings.
+2. Read a server config value from the server and hardcode its default only as the fallback.
 3. When capturing pre-session state (e.g. `Played`) for later restore, capture it on the FIRST metadata fetch only — mid-session re-fetches can return state the gates already polluted during the same session.
 4. The `/Users/{userId}/...` routes are `[Obsolete]` legacy aliases on 10.11 (modern: `/UserItems/...`); functional but a future migration candidate app-wide.
 5. Verify server behavior in the release branch source (`release-10.11.z`), not master and not the API docs — the gates are documented nowhere.

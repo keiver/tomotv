@@ -21,6 +21,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   reportPlaybackStopped: jest.fn().mockResolvedValue(undefined),
   updateUserItemData: jest.fn().mockResolvedValue(undefined),
   markItemPlayed: jest.fn(),
+  fetchPlayedThreshold: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("@/services/downloads/offlineProgress", () => ({
   recordLocalPosition: jest.fn(),
