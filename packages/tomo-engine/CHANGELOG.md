@@ -1,9 +1,14 @@
 # Changelog
 
-## 1.8.3
+## 1.9.0
 
 - Offer local SDR video alongside a copied HDR movie when the master has no SDR server variants. Consecutive SDR segments reuse one conversion pipeline. Pending SDR video and shared audio requests receive keep-alive bytes while the engine prepares them. SDR preserves source dimensions and targets the source video bitrate when available. The master declares the selected HEVC or H.264 encoder’s codec from its init segment. Thanks to @fxousselin for diagnosing the silent Apple TV stall, implementing the original VideoToolbox conversion and verifying it on a 1080p SDR television ([#127](https://github.com/keiver/tomotv/pull/127)).
 - Correct peak bandwidth estimates at keyframe boundaries and account for split audio once.
+- A re-encoded video stays within the levels HLS allows. When VideoToolbox picks a level above the platform's limit (HEVC 5.1; H.264 5.1 on Apple TV, 5.0 on the Mac, 5.2 on iPhone and iPad), the engine lowers the target bitrate until the level fits, declares that codec and rate in the master, and keeps them after a seek. `SDRStreamLevelTests`, `VideoTranscoderTimelineTests`, `MasterPlaylistTests`.
+- In a movie or episode whose audio is served as separate tracks, each track is cut at its own first packet on or after the segment boundary. Before, a video cut closed every audio track wherever it stood. A copied track that ends before the video still gets its last segment. `TrackActivationTests`, `StreamEndTests`, `WaitingRequestSeekTests`.
+- A session opened at a resume point deep in the file seeks there before cutting its first segment, instead of reading from the start until the player asks. `idleReadAheadSegments` counts from the resume point. `PlaybackReadinessTests`.
+- `forwardBufferFor(bps, "source")` sizes the buffer from the file's own bitrate, rounded down, for use before the player reports a variant. The default, `"variant"`, is unchanged.
+- `EnginePlan` reports `primaryCodecs` (the codec of a re-encoded video), `localSdr` (codec and size of the SDR variant) and `sdrRejections` (the encoders turned down for it, with the reason). `EngineSessionConfig.videoRateEstimated` marks a video bitrate inferred from the whole file. The engine also reports the stages `media_playlist_served` and `first_media_request`.
 
 ## 1.8.2
 
