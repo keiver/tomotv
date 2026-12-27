@@ -26,7 +26,7 @@ import { alignSubtitleTiming as engineAlignSubtitleTiming, playerSourceUrl, setS
 import { LIVE_POOR_START_WINDOW_MS, LIVE_START_STEPS, LivePlayback, liveStartBufferSeconds, noteLiveCleanStart, noteLiveStall, stepLiveStartBuffer } from "@keiver/tomo-live";
 import { linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock, type ServerTranscodeBlock } from "@/services/transcodePolicy";
 import { heldImageSubtitleForOrdinal, playsConverted, playsFromDisk, playsRepackaged } from "@/services/downloads/localSource";
-import { usePlaybackReporter } from "./usePlaybackReporter";
+import { usePlaybackReporter, type CreditsStart } from "./usePlaybackReporter";
 import { audioPlayerManager } from "@/services/audioPlayerManager";
 import * as syncPlayManager from "@/services/syncPlayManager";
 import { JellyfinVideoItem } from "@/types/jellyfin";
@@ -232,6 +232,8 @@ export interface VideoPlaybackConfig {
   probe?: string;
   /** Windows playback seeks past on reaching them (the phone's commercial auto-skip). */
   skipWindows?: readonly MediaSegmentWindow[];
+  /** Where the item's credits begin; leaving from there on counts it watched. */
+  creditsStart?: CreditsStart;
 }
 
 /** The text rendition of ours the viewer has on. */
@@ -367,7 +369,7 @@ const isChannelItem = (item: JellyfinVideoItem): boolean => isLiveSource(item) |
  * Handles codec checking, transcoding decisions, and player lifecycle
  */
 export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResult {
-  const { videoId, skip, startPositionTicks, playedAtStart, onPlaybackEnd, probe, skipWindows } = config;
+  const { videoId, skip, startPositionTicks, playedAtStart, onPlaybackEnd, probe, skipWindows, creditsStart } = config;
 
   // State machine
   const [state, dispatch] = useReducer(videoPlayerReducer, { type: "IDLE" });
@@ -1949,6 +1951,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     pendingSeekTargetRef,
     isLiveRef,
     standInRef,
+    creditsStart,
   });
   // Synced post-commit; safe because every reader (stream-rotation effect,
   // unmount cleanup) runs at least one commit after mount, and CREATING_STREAM

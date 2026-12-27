@@ -1,17 +1,24 @@
 import { useEffect, useRef, useCallback } from "react";
 import { AppState, AppStateStatus } from "react-native";
 import type { VideoRef } from "react-native-video";
-import { JELLYFIN_TIME, markItemPlayed, PlaybackReportBody, reportPlaybackProgress, reportPlaybackStart, reportPlaybackStopped, updateUserItemData } from "@/services/jellyfinApi";
+import {
+  fetchPlayedThreshold,
+  JELLYFIN_TIME,
+  markItemPlayed,
+  PlaybackReportBody,
+  reportPlaybackProgress,
+  reportPlaybackStart,
+  reportPlaybackStopped,
+  updateUserItemData,
+} from "@/services/jellyfinApi";
 import { clearOfflinePosition, recordFinished, recordLocalPosition, recordOfflinePosition } from "@/services/downloads/offlineProgress";
 import { logger } from "@/utils/logger";
 
 const POLL_INTERVAL_MS = 8_000;
 const MIN_REPORT_DELTA_SECONDS = 5;
-// TomoTV's own resume policy (evolved from the old local watchProgressService):
-// positions under 2s aren't worth resuming; past 95% the item counts as finished.
-// Deliberately NOT mirrors of any Jellyfin server setting.
 const MIN_PERSIST_POSITION_SECONDS = 2;
-const COMPLETION_THRESHOLD = 0.95;
+// Jellyfin's default MaxResumePct, used until the server's own value arrives or when it could not be read.
+const DEFAULT_PLAYED_THRESHOLD = 0.9;
 // A clock sample within this many seconds of a pending auto-seek target counts as
 // the seek having landed (poll's self-clearing backup when onSeek was missed).
 const PENDING_SEEK_SLACK_SECONDS = 5;
@@ -34,6 +41,12 @@ interface ReporterSession {
   /** Live TV: no position is ever persisted and nothing is marked played. */
   live: boolean;
   closed: boolean;
+}
+
+/** Where an item's credits begin, named by item so one item's marker is never read for another. */
+export interface CreditsStart {
+  itemId: string;
+  startSeconds: number;
 }
 
 interface UsePlaybackReporterConfig {
@@ -67,6 +80,8 @@ interface UsePlaybackReporterConfig {
   isLiveRef?: React.RefObject<boolean>;
   /** The item is the device's own stand-in for a channel the server lacks: there is nothing to report against. */
   standInRef?: React.RefObject<boolean>;
+  /** Undefined until the item's markers are known, and for an item without one. */
+  creditsStart?: CreditsStart;
 }
 
 interface UsePlaybackReporterResult {
@@ -85,9 +100,10 @@ interface UsePlaybackReporterResult {
  * Sessions report through UpdatePlayState gates (verified in 10.11 source) that discard
  * positions for items shorter than its configured minimum runtime and mis-mark them
  * Played. So each position-bearing report is followed by a verbatim UserData write
- * (updateUserItemData, no server gates) that persists the position whenever it's within
- * TomoTV's resume window (>= 2s and < 95% of duration) and restores the Played flag the
- * item had when the session started.
+ * (updateUserItemData, no server gates): inside the resume window (from 2s up to the
+ * credits marker or the server's MaxResumePct, whichever comes first) it persists the position and
+ * restores the Played flag the item had when the session started; past the window it
+ * writes the item watched with no position.
  *
  * WRITE ORDERING: every server write goes through one serialized chain, and a session
  * closes exactly once — the closing Stopped+persist is enqueued after any in-flight
@@ -128,6 +144,7 @@ export function usePlaybackReporter({
   pendingSeekTargetRef,
   isLiveRef,
   standInRef,
+  creditsStart,
 }: UsePlaybackReporterConfig): UsePlaybackReporterResult {
   const lastReportedPositionRef = useRef(0);
   const lastSampledPositionRef = useRef(0);
@@ -140,6 +157,14 @@ export function usePlaybackReporter({
   useEffect(() => {
     videoIdRef.current = videoId;
   }, [videoId]);
+
+  // Kept when the prop clears: the screen drops its markers before the session they belong to closes.
+  const creditsStartRef = useRef<CreditsStart | undefined>(undefined);
+  useEffect(() => {
+    if (creditsStart) creditsStartRef.current = creditsStart;
+  }, [creditsStart]);
+
+  const playedThresholdRef = useRef(DEFAULT_PLAYED_THRESHOLD);
 
   // Serialized server-write chain. null = idle: the next write starts immediately
   // (synchronously issues its first request); while busy, writes queue in program
@@ -189,32 +214,40 @@ export function usePlaybackReporter({
     [currentModeRef, audioStreamIndexRef],
   );
 
+  /** Whether a position counts as having watched the item: in its credits, or past the played threshold. */
+  const isFinished = useCallback(
+    (session: ReporterSession, positionSeconds: number): boolean => {
+      const duration = durationRef.current;
+      if (session.live || duration <= 0) return false;
+      const credits = creditsStartRef.current;
+      if (credits?.itemId === session.itemId && positionSeconds >= credits.startSeconds) return true;
+      return positionSeconds / duration > playedThresholdRef.current;
+    },
+    [durationRef],
+  );
+
   /**
-   * Persist the resume position through the gate-free UserData endpoint when it falls
-   * inside TomoTV's resume window. Played is restored to its session-start value: this
-   * un-marks the bogus Played the server's gates set on short items mid-play, while
-   * preserving a legitimately-watched flag during a partial rewatch.
-   * Returns false only when the write was attempted and failed (drives the close retry).
+   * Write the resume position, or watched with no position once `finished`. Inside the window Played
+   * keeps its session-start value. Returns false only when the write failed (drives the close retry).
    */
   const persistResumePosition = useCallback(
-    async (session: ReporterSession, positionSeconds: number): Promise<boolean> => {
+    async (session: ReporterSession, positionSeconds: number, finished = isFinished(session, positionSeconds)): Promise<boolean> => {
       if (session.live) return true;
-      const duration = durationRef.current;
-      if (duration <= 0) return true;
-      if (positionSeconds < MIN_PERSIST_POSITION_SECONDS || positionSeconds / duration >= COMPLETION_THRESHOLD) return true;
+      if (!finished && (durationRef.current <= 0 || positionSeconds < MIN_PERSIST_POSITION_SECONDS)) return true;
 
-      const ticks = Math.round(positionSeconds * JELLYFIN_TIME.TICKS_PER_SECOND);
-      const result = await updateUserItemData(session.itemId, { PlaybackPositionTicks: ticks, Played: session.playedAtStart });
+      const ticks = finished ? 0 : Math.round(positionSeconds * JELLYFIN_TIME.TICKS_PER_SECOND);
+      const played = finished || session.playedAtStart;
+      const result = await updateUserItemData(session.itemId, { PlaybackPositionTicks: ticks, Played: played });
       // A held item plays off its stored payload rather than this endpoint, so that payload
       // carries the position either way.
-      recordLocalPosition(session.itemId, ticks, session.playedAtStart);
+      recordLocalPosition(session.itemId, ticks, played);
       // A downloaded item can be playing with no server at all; hold the position for the
       // next foreground. An item the server answered 404 for is gone, so nothing is held.
-      if (result === "unreachable") recordOfflinePosition(session.itemId, ticks, session.playedAtStart);
+      if (result === "unreachable") recordOfflinePosition(session.itemId, ticks, played);
       else clearOfflinePosition(session.itemId);
       return result !== "unreachable";
     },
-    [durationRef],
+    [durationRef, isFinished],
   );
 
   /**
@@ -230,25 +263,19 @@ export function usePlaybackReporter({
       if (!session || session.closed) return;
       session.closed = true;
       sessionRef.current = null;
+      // Decided before queueing: by the time the write runs, the duration and marker can be the next item's.
+      const finished = isFinished(session, finalPosition);
 
       enqueueWrite(async () => {
         await reportPlaybackStopped(buildBody(session, finalPosition, false));
-        const persisted = await persistResumePosition(session, finalPosition);
+        const persisted = await persistResumePosition(session, finalPosition, finished);
         if (persisted === false) {
-          await persistResumePosition(session, finalPosition);
+          await persistResumePosition(session, finalPosition, finished);
         }
-        // Past the completion threshold the persist above was a no-op and the server's
-        // auto-mark stands — repaint the library checkmark to match, right now.
-        // Reading the ref inside the task is deliberate: the duration is only known
-        // after the player loaded, long after the enclosing effect ran.
-        const duration = durationRef.current;
-        if (!session.live && duration > 0 && finalPosition / duration >= COMPLETION_THRESHOLD) {
-          markItemPlayed(session.itemId, true);
-          await recordFinished(session.itemId);
-        }
+        if (finished) markItemPlayed(session.itemId, true);
       });
     },
-    [enqueueWrite, buildBody, persistResumePosition, durationRef],
+    [enqueueWrite, buildBody, persistResumePosition, isFinished],
   );
 
   // Reset position bookkeeping when videoId changes (the polling effect's cleanup
@@ -357,6 +384,11 @@ export function usePlaybackReporter({
         closed: false,
       };
       sessionRef.current = session;
+      if (!session.live) {
+        void fetchPlayedThreshold().then((threshold) => {
+          playedThresholdRef.current = threshold ?? DEFAULT_PLAYED_THRESHOLD;
+        });
+      }
       // Seed the sampled position with the start position: every report before the
       // first poll tick (or onProgress tick) then carries the resume point instead
       // of 0, so a quick back-out can never zero the server-side resume state.

@@ -207,6 +207,7 @@ export { invalidateLiveTvSearchIndex, liveTvSearchIndexVersion, subscribeLiveTvS
 export { markItemPlayed, setVideoFavorite, setVideoPlayed } from "./jellyfin/userData";
 export {
   clearResumePosition,
+  fetchPlayedThreshold,
   fetchRecentlyPlayed,
   fetchResumeItems,
   PlaybackReportBody,
