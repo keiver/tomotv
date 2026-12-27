@@ -801,7 +801,7 @@ export async function fetchLibraryVideos(startIndex = 0, limit = 60) {
 
 ### Testing Recommendations
 
-Security-focused test additions (see CLAUDE-testing.md for full details):
+Security-focused test additions:
 
 **1. `services/__tests__/jellyfinApi.security.test.ts`**
 
