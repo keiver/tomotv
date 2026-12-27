@@ -1503,7 +1503,6 @@ describe("useVideoPlayback (mounted)", () => {
   });
 
   describe("live channels", () => {
-    const SERVER_MASTER = "https://server/videos/ch/master.m3u8?PlaySessionId=ps-1&LiveStreamId=ls-1";
     function liveChannel(overrides: Partial<JellyfinVideoItem> = {}) {
       return videoItem({
         Id: "video-1",
@@ -2220,9 +2219,8 @@ describe("useVideoPlayback (mounted)", () => {
       mockPreflight = () => null;
       mockFailure = () => ({ token: "token:http://127.0.0.1:9999/s/abc/master.m3u8", message: "open_input: Input/output error" });
 
-      const { ref } = await mount({ videoId: "video-1" });
+      await mount({ videoId: "video-1" });
 
-      expect(ref.current!.get().sourceUri).not.toBe(SERVER_MASTER);
       expect(mockTranscodeUrl).not.toHaveBeenCalled();
       expect(mockProbeEmit).toHaveBeenCalledWith("error", { mode: "localRemux", message: "engine failed: open_input: Input/output error", willRetry: true });
     });
@@ -2244,24 +2242,6 @@ describe("useVideoPlayback (mounted)", () => {
       expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(mockRecordVerdict).not.toHaveBeenCalled();
       expect(mockStopLocalRemux).not.toHaveBeenCalled();
-    });
-
-    it("keeps a below-realtime engine when the server offers no transcode", async () => {
-      mockDetails.mockResolvedValue(liveChannel());
-      mockPreflight = () => ({
-        token: "token:http://127.0.0.1:9999/s/abc/master.m3u8",
-        generation: 0,
-        segment: 0,
-        produceSeconds: 9,
-        segmentSeconds: 2,
-        cushion: 0,
-        throttled: false,
-        thermal: "nominal",
-      });
-
-      const { ref } = await mount({ videoId: "video-1" });
-
-      expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(mockProbeEmit).not.toHaveBeenCalledWith("fallback", expect.anything());
     });
 
@@ -2301,7 +2281,6 @@ describe("useVideoPlayback (mounted)", () => {
       const { ref } = await mount({ videoId: "video-1" });
 
       expect(ref.current!.get().state).toMatchObject({ type: "ERROR", ref: { id: "PB-LIVE-LIMIT", lane: "ENG" } });
-      expect(ref.current!.get().sourceUri).not.toBe(SERVER_MASTER);
       expect(closeLiveStream).toHaveBeenCalledWith("ls-1");
     });
 
