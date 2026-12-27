@@ -98,9 +98,19 @@ The engine uses two. On the first 1,440 frames of T106, two-frame Main 10 conver
 
 Two sessions ended in a foreground jetsam (`vm-pageshortage` at 675 and 711 MiB). The reports do not say what caused the pressure. Before the change AVPlayer held 37.014 s ahead at about 23 s of playback. With the preference taken from the source rate (17 s for T106) it held 18.622 s at the same point, and between 16.59 and 21.71 s from 13.46 to 68.46 s.
 
+## Validator
+
+To check the playlists the engine writes for a file against Apple's `mediastreamvalidator`, run this from the repository root with the file's path in FILE:
+
+```bash
+out=$(mktemp -d)
+swift run --package-path scripts/hls-validate --scratch-path "$out/build" hls-validate "$FILE" "$out"
+```
+
+The report prints to the terminal. The output directory keeps `validation_data.json` and every playlist of the session. What the runner needs and how to read the codes are in its [README](../scripts/hls-validate/README.md).
+
 ## Left open
 
 - Color on the Metal path was checked by eye only (T10, T127).
 - The H.264 SDR fallback has only run on a Mac.
-- `mediastreamvalidator` 2.0.284 ran once, on T10 on 2026-12-22, before the playlist corrections. The record has no later run.
 - A memory warning that followed a pause on T106 in two sessions has no identified cause. Playback continued after it.
