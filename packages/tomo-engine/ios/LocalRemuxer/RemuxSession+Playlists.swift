@@ -1357,9 +1357,18 @@ extension RemuxSession {
         guard let decoder = window.decoder else { return nil }
 
         var out = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n"
+        var cues = 0
         for cue in decoder.cues(from: start + window.anchor, to: end + window.anchor) where cue.end - window.anchor + shift > 0 {
             out += "\n" + webVTTTimestamp(cue.start - window.anchor + shift) + " --> " + webVTTTimestamp(cue.end - window.anchor + shift) + "\n"
             out += cue.text + "\n"
+            cues += 1
+        }
+        // A window without a cue counts as nothing loaded: AVPlayer then asks for the next one, and the
+        // next, to the end of the film. Paused, it runs past what the producer may read and fails the item
+        // (measured: 64 empty windows in a row, then -12889). An unseen cue makes the window count.
+        if cues == 0 {
+            let from = segmentStartSeconds(segment)
+            out += "\n" + webVTTTimestamp(from) + " --> " + webVTTTimestamp(from + segmentDurationSeconds(segment)) + "\n\u{200B}\n"
         }
         return out
     }
