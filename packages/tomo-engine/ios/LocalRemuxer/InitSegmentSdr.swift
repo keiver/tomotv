@@ -14,6 +14,7 @@ enum InitSegmentSdr {
     private static let sampleEntries: Set<String> = ["avc1", "avc3", "hvc1", "hev1"]
     private static let dropped: Set<String> = ["mdcv", "clli"]
     private static let bt709: [UInt8] = [0, 1, 0, 1, 0, 1]
+    static let videoRangeBT709 = Data("nclx".utf8) + Data(bt709 + [0])
 
     /// The init with every video entry's colr set to BT.709 and its mdcv/clli dropped; nil when it carried none.
     static func normalise(_ data: Data) -> Data? {

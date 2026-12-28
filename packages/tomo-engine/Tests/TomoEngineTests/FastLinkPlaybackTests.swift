@@ -3,7 +3,7 @@ import XCTest
 
 @testable import TomoEngine
 
-final class FastLinkPlaybackTests: XCTestCase {
+final class FastLinkPlaybackTests: PlayerTestCase {
     /// A segment is the styp box then the muxer's bytes, whole or absent, with no copy made to prefix it.
     func testSegmentWriteIsTheLeadThenTheBodyAndReplacesTheFile() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)

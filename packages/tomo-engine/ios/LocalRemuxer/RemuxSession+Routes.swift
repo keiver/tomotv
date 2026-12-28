@@ -13,13 +13,59 @@ extension RemuxSession {
         onSubtitleRequest?(["token": token, "streamIndex": streamIndex, "requestedAt": Date().timeIntervalSince1970 * 1000])
     }
 
+    /// The stage a player's request raises: the media playlist going out, or the video init or a video segment
+    /// being asked for.
+    static func requestStage(for name: String) -> String? {
+        if name == "media.m3u8" || name == "sdr.m3u8" { return "media_playlist_served" }
+        let segment = (name.hasPrefix("seg") || name.hasPrefix("sdr-seg")) && name.hasSuffix(".m4s")
+        if name == "init.mp4" || name == "sdr-init.mp4" || segment { return "first_media_request" }
+        return nil
+    }
+
+    /// Reports each request stage once, for a movie.
+    func noteRequest(_ name: String) {
+        guard !config.isLive, let stage = Self.requestStage(for: name) else { return }
+        stateLock.lock()
+        let first: Bool
+        if stage == "media_playlist_served" {
+            first = !mediaPlaylistReported
+            mediaPlaylistReported = true
+        } else {
+            first = !firstVideoRequestReported
+            firstVideoRequestReported = true
+        }
+        stateLock.unlock()
+        if first { onStage?(["token": token, "stage": stage, "elapsed": Date().timeIntervalSince(startedAt)]) }
+    }
+
     /// Routes one file name under this session's token.
     func route(_ name: String, query: [String: String] = [:]) -> LocalHTTPResponse {
         let m3u8 = "application/vnd.apple.mpegurl"
+        noteRequest(name)
+        if name == "sdr.m3u8" || name.hasPrefix("sdr-") {
+            stateLock.lock()
+            let available = sdrSelection != nil && !sourceUnusable && !failed && !cancelled
+            stateLock.unlock()
+            guard available else { return .notFound }
+            if name == "sdr.m3u8" { return .mediaPlaylist(mediaPlaylist(prefix: "sdr")) }
+            if name == "sdr-init.mp4" {
+                return .segment(contentType: "video/mp4") { [weak self] request in self?.sdrFile(nil, request: request) }
+            }
+            guard name.hasPrefix("sdr-seg"), name.hasSuffix(".m4s"),
+                  let n = Int(name.dropFirst(7).dropLast(4)), n >= 0, n < segmentCount else { return .notFound }
+            return .segment(contentType: "video/iso.segment", lead: Self.stypBox, padding: Self.freeBox) { [weak self] request in
+                self?.sdrFile(n, request: request)
+            }
+        }
+
+        func masterResponse() -> LocalHTTPResponse {
+            let master = masterPlaylist()
+            return master.isEmpty ? .temporarilyUnavailable : .data(Data(master.utf8), contentType: m3u8)
+        }
 
         switch name {
         case "master.m3u8":
-            return .data(Data(masterPlaylist().utf8), contentType: m3u8)
+            return masterResponse()
         case "media.m3u8":
             if config.isLive, servesParts { return lowLatencyPlaylistResponse(prefix: "", query: query) }
             return .mediaPlaylist(mediaPlaylist())
@@ -53,7 +99,7 @@ extension RemuxSession {
         }
         // "master{N}.m3u8": the master re-served after a subtitle swap, under a name AVPlayer has not read.
         if name.hasPrefix("master"), name.hasSuffix(".m3u8"), Int(name.dropFirst(6).dropLast(5)) != nil {
-            return .data(Data(masterPlaylist().utf8), contentType: m3u8)
+            return masterResponse()
         }
         if name.hasPrefix("sub"), name.hasSuffix(".m3u8"),
            let index = Int(name.dropFirst(3).dropLast(5)) {

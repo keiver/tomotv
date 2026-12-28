@@ -387,10 +387,10 @@ final class LiveFrameQueueTests: XCTestCase {
     }
 
     func testAnInterlacedMpeg2ChannelIsDeinterlacedIntoItsClip() throws {
-        let stream = try fixture("mpeg2-interlaced.ts", [
+        let stream = try fixture("mpeg2-interlaced-tff.ts", [
             "-f", "lavfi", "-i", "testsrc2=size=720x480:rate=30000/1001:duration=12",
             "-vf", "tinterlace=interleave_top,setfield=tff",
-            "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-top", "1", "-b:v", "4M", "-g", "15", "-an",
+            "-c:v", "mpeg2video", "-flags", "+ildct+ilme", "-b:v", "4M", "-g", "15", "-an",
         ])
         let root = try scratchRoot()
         defer { try? FileManager.default.removeItem(at: root) }

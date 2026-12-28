@@ -1,7 +1,55 @@
 import Foundation
 
 enum VideoCodecDeclaration {
+    enum ProbeResult: Equatable {
+        case accepted(Configuration)
+        case levelExceeded
+        case rejected
+    }
+
+    struct Configuration: Equatable {
+        let codecs: String
+        let width: Int32
+        let height: Int32
+        let isBT709VideoRange: Bool
+
+        // Apple HLS §1.6b and platform amendments to §1.3b.
+        // Only a valid profile above the level ceiling can benefit from a retry.
+        func validateLevel(for encoder: VideoTranscoder.EncoderProfile) -> ProbeResult {
+            let fields = codecs.split(separator: ".", omittingEmptySubsequences: false)
+            let level: UInt8
+            let ceiling: UInt8
+            switch encoder {
+            case .hevcMain10, .hevcMain:
+                guard fields.count >= 4, fields[0] == "hvc1",
+                      fields[1] == (encoder == .hevcMain10 ? "2" : "1"),
+                      let tier = fields[3].first, tier == "L" || tier == "H",
+                      let value = UInt8(fields[3].dropFirst()), tier == "L" || value >= 120 else { return .rejected }
+                level = value
+                ceiling = 153
+            case .h264:
+                guard fields.count == 2, fields[0] == "avc1", fields[1].count == 6,
+                      let profile = UInt8(fields[1].prefix(2), radix: 16), [66, 77, 100].contains(profile),
+                      let value = UInt8(fields[1].suffix(2), radix: 16) else { return .rejected }
+                level = value
+                #if os(tvOS)
+                ceiling = 51
+                #elseif os(macOS) || targetEnvironment(macCatalyst)
+                ceiling = 50
+                #else
+                ceiling = 52
+                #endif
+            }
+            guard level > 0 else { return .rejected }
+            return level > ceiling ? .levelExceeded : .accepted(self)
+        }
+    }
+
     static func fromInit(_ data: Data) -> String? {
+        configuration(in: data)?.codecs
+    }
+
+    static func configuration(in data: Data) -> Configuration? {
         let path = ["moov", "trak", "mdia", "minf", "stbl", "stsd"]
         var parents = [Data(data)]
         for type in path {
@@ -11,7 +59,11 @@ enum VideoCodecDeclaration {
             for entry in boxes(parent.subdata(in: 8..<parent.count)) where entry.payload.count >= 78 {
                 let children = boxes(entry.payload.subdata(in: 78..<entry.payload.count))
                 for child in children {
-                    if let codec = fromConfiguration(sampleEntry: entry.type, box: child.type, data: child.payload) { return codec }
+                    guard let codec = fromConfiguration(sampleEntry: entry.type, box: child.type, data: child.payload) else { continue }
+                    let width = Int32(entry.payload[24]) << 8 | Int32(entry.payload[25])
+                    let height = Int32(entry.payload[26]) << 8 | Int32(entry.payload[27])
+                    let color = children.first { $0.type == "colr" }?.payload
+                    return Configuration(codecs: codec, width: width, height: height, isBT709VideoRange: color == InitSegmentSdr.videoRangeBT709)
                 }
             }
         }

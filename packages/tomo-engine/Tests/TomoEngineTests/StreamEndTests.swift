@@ -10,7 +10,7 @@ import XCTest
 /// AVPlayer turns into a hard -1100. Measured on Apple TV: an episode whose audio ran 8s past its
 /// picture stopped at the picture's end with "Video not found on server", and the Up Next
 /// countdown never started.
-final class StreamEndTests: XCTestCase {
+final class StreamEndTests: PlayerTestCase {
     private static let ffmpeg = "/opt/homebrew/bin/ffmpeg"
     private static let ffprobe = "/opt/homebrew/bin/ffprobe"
 
@@ -20,6 +20,7 @@ final class StreamEndTests: XCTestCase {
         let audio: Double
         let tracks: Int
         let ext: String
+        var audioCodec = "aac"
     }
 
     // Short side 20s, long side 34s: the long side's last segment (24s on) opens past where the
@@ -51,7 +52,7 @@ final class StreamEndTests: XCTestCase {
         // Written aside and moved into place, so a run that dies mid-encode leaves nothing the cache would reuse.
         let partial = Self.fixtureDir.appendingPathComponent("partial-\(out.lastPathComponent)")
         args += ["-c:v", "libx264", "-preset", "ultrafast", "-profile:v", "high", "-g", "48", "-pix_fmt", "yuv420p",
-                 "-c:a", "aac", "-b:a", "64k", partial.path]
+                 "-c:a", shape.audioCodec, "-b:a", "64k", partial.path]
         let p = Process()
         p.executableURL = URL(fileURLWithPath: Self.ffmpeg)
         p.arguments = args
@@ -110,6 +111,32 @@ final class StreamEndTests: XCTestCase {
         }
         XCTAssertEqual(missing, [], "\(shape.name).\(shape.ext): declared \(session.segmentCount) segments for \(duration)s, never served \(missing)",
                        file: file, line: line)
+    }
+
+    func testEarlyEndingSplitAC3PublishesItsLastFragmentBeforeVideoEOF() throws {
+        let shape = Shape(name: "short-ac3", video: 34, audio: 8, tracks: 2, ext: "mp4", audioCodec: "ac3")
+        let source = try fixture(shape)
+        let tracks = (1...shape.tracks).map { RemuxAudioTrack(index: $0, name: "Track \($0)", language: "eng", serverAudioUrl: "") }
+        var config = makeConfig(durationSeconds: shape.video, inputUrl: source.path, audioTracks: tracks,
+                                width: 320, height: 180, frameRate: 24)
+        config.idleReadAheadSegments = 3
+        let session = try RemuxSession(config: config)
+        session.start()
+        defer { session.stop() }
+        XCTAssertTrue(session.waitUntil(deadline: 10) {
+            session.stateLock.lock()
+            defer { session.stateLock.unlock() }
+            return session.producingSegment == config.idleReadAheadSegments
+        })
+        session.segmentWriter.sync {}
+        session.stateLock.lock()
+        defer { session.stateLock.unlock() }
+        XCTAssertFalse(session.reachedEnd)
+        let last = session.segmentIndex(atSeconds: shape.audio)
+        let audio = try XCTUnwrap(session.renditions.first { $0.prefix == "a0" })
+        XCTAssertNil(audio.transcoder)
+        XCTAssertTrue(audio.completed.contains(last))
+        XCTAssertTrue(audio.empty.contains(last + 1))
     }
 
     func testAudioOutlastingMuxedVideoServesEverySegment() throws {

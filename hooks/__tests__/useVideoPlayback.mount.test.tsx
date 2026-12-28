@@ -8,6 +8,7 @@
  */
 import React, { forwardRef, useImperativeHandle } from "react";
 import TestRenderer, { act } from "react-test-renderer";
+import { serverOffText } from "@/hooks/usePlaybackStage";
 import { useVideoPlayback, type VideoPlaybackConfig, type VideoPlaybackResult } from "@/hooks/useVideoPlayback";
 import { DIRECT_STALL_DEADLINE_MS, ENGINE_SEGMENT_DEADLINE_MS, LIVE_STALL_DEADLINE_MS, SUBTITLE_CAPTURE_SETTLE_MS, VOD_OPEN_DEADLINE_MS } from "@/hooks/videoPlayback/constants";
 import { AUTOMATIC_RETRY_BUDGET_MS } from "@/hooks/videoPlayback/errorRecovery";
@@ -53,7 +54,7 @@ import { NativeModules, Platform } from "react-native";
 import { rememberedBitrate } from "@/services/jellyfin/bitrateTest";
 import { probeEmit } from "@/services/playbackProbe";
 import { recordTimeoutVerdict, recordVerdict, rememberedVerdict } from "@/services/engineVerdicts";
-import { getAudioTracks, isMultiAudioAvailable, prepareMultiAudioPlayback, shouldUseMultiAudio } from "@/services/multiAudioLoader";
+import { observeFailedItems, hasFailedItem, getAudioTracks, isMultiAudioAvailable, prepareMultiAudioPlayback, shouldUseMultiAudio } from "@/services/multiAudioLoader";
 import { getSubtitlePreferenceSync, observedFromReport, selectedTextTrackFor } from "@/services/subtitlePreference";
 import { getAudioPreferenceSync, readAudioPreference, saveAudioPreference } from "@/services/audioPreference";
 import { updateUiPreferences } from "@/services/uiPreferences";
@@ -214,6 +215,8 @@ jest.mock("@/services/liveRing", () => ({
 }));
 
 jest.mock("@/services/multiAudioLoader", () => ({
+  observeFailedItems: jest.fn(),
+  hasFailedItem: jest.fn(),
   prepareMultiAudioPlayback: jest.fn(() => Promise.resolve("jellyfin-multi://session")),
   shouldUseMultiAudio: jest.fn(() => false),
   isMultiAudioAvailable: jest.fn(() => false),
@@ -854,6 +857,42 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
+    describe("failed VOD player item", () => {
+      const uri = "http://127.0.0.1:9999/s/abc/master.m3u8";
+      const failure = { uri, domain: "test", code: 404, localizedDescription: "The requested URL was not found on this server." };
+      const notify = (source = uri) => (observeFailedItems as jest.Mock).mock.calls.at(-1)[0]({ ...failure, uri: source });
+
+      beforeEach(() => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+        linkHeldBy("fileOnly");
+        mockCanRemux.mockResolvedValue(true);
+        const sample = mockPreflight();
+        mockPreflight = () => ({ ...sample, produceSeconds: 33.06, segmentSeconds: 6.006, readSeconds: 32.92 });
+      });
+
+      afterEach(() => {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
+        jest.useRealTimers();
+      });
+
+      it.each(["native", "component"])("leaves a permanent failure on the error screen when %s reports first", async (first) => {
+        const { ref } = await mount({ videoId: "video-1" });
+        const callbacks = ref.current!.get().videoCallbacks;
+        if (first === "component") (hasFailedItem as jest.Mock).mockResolvedValueOnce(true);
+        await act(async () => {
+          notify("http://127.0.0.1:9999/old/master.m3u8");
+          if (first === "native") notify();
+          await callbacks.onError({ error: failure });
+          notify();
+        });
+        await act(async () => jest.advanceTimersByTime(125_000));
+        expect(ref.current!.get().state).toMatchObject({ type: "ERROR", canRetryWithTranscode: false });
+        expect(mockProbeEmit.mock.calls.filter(([event]) => event === "error")).toHaveLength(1);
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+        expect(mockTranscodeUrl).not.toHaveBeenCalled();
+      });
+    });
+
     it.each(["account", "never", "fileOnly"])("waits out a stall the engine reads through when the link is no server reason (%s), then recovers", async (by) => {
       jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
       let renderer: TestRenderer.ReactTestRenderer | undefined;
@@ -890,11 +929,15 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
-    it.each(["startup", "playback"])("shows the error after one fresh engine session when a %s failure repeats and server video is forbidden", async (failureAt) => {
+    it.each([
+      ["startup", "account"],
+      ["playback", "account"],
+      ["playback", "never"],
+    ])("shows the error after one fresh engine session when a %s failure repeats with server video blocked by %s", async (failureAt, by) => {
       jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
       let renderer: TestRenderer.ReactTestRenderer | undefined;
       try {
-        mockDetails.mockResolvedValue(videoItem({ MediaSources: [{ Id: "source-1", Container: "mkv", Bitrate: 8_000_000, SupportsTranscoding: false }] }));
+        linkHeldBy(by);
         mockCanRemux.mockResolvedValue(true);
         (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
         if (failureAt === "startup") mockStartLocalRemux.mockRejectedValueOnce(new Error("engine failed")).mockRejectedValueOnce(new Error("engine failed"));
@@ -920,13 +963,19 @@ describe("useVideoPlayback (mounted)", () => {
           type: "ERROR",
           canRetryWithTranscode: false,
           autoRetry: false,
-          serverOff: { by: "account", needed: false },
+          serverOff: { by: by === "never" ? "device" : "account", needed: false },
           ref: { id: failureAt === "startup" ? "PB-ENGINE-START" : "PB-AVPLAYER", lane: "ENG" },
         });
+        const state = ref.current!.get().state;
+        if (failureAt === "playback" && state.type === "ERROR") {
+          expect(state.error).toBe(by === "never" ? "This device couldn't play this file locally." : "Failed to load video");
+          if (by === "never") expect(state.serverOff && serverOffText(state.serverOff)).toBe("Enable server transcoding in Settings to play this file.");
+        }
         await act(async () => jest.advanceTimersByTime(AUTOMATIC_RETRY_BUDGET_MS));
         expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
         expect(mockTranscodeUrl).not.toHaveBeenCalled();
       } finally {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
         await act(async () => renderer?.unmount());
         jest.useRealTimers();
       }
@@ -1454,7 +1503,6 @@ describe("useVideoPlayback (mounted)", () => {
   });
 
   describe("live channels", () => {
-    const SERVER_MASTER = "https://server/videos/ch/master.m3u8?PlaySessionId=ps-1&LiveStreamId=ls-1";
     function liveChannel(overrides: Partial<JellyfinVideoItem> = {}) {
       return videoItem({
         Id: "video-1",
@@ -2171,9 +2219,8 @@ describe("useVideoPlayback (mounted)", () => {
       mockPreflight = () => null;
       mockFailure = () => ({ token: "token:http://127.0.0.1:9999/s/abc/master.m3u8", message: "open_input: Input/output error" });
 
-      const { ref } = await mount({ videoId: "video-1" });
+      await mount({ videoId: "video-1" });
 
-      expect(ref.current!.get().sourceUri).not.toBe(SERVER_MASTER);
       expect(mockTranscodeUrl).not.toHaveBeenCalled();
       expect(mockProbeEmit).toHaveBeenCalledWith("error", { mode: "localRemux", message: "engine failed: open_input: Input/output error", willRetry: true });
     });
@@ -2195,24 +2242,6 @@ describe("useVideoPlayback (mounted)", () => {
       expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(mockRecordVerdict).not.toHaveBeenCalled();
       expect(mockStopLocalRemux).not.toHaveBeenCalled();
-    });
-
-    it("keeps a below-realtime engine when the server offers no transcode", async () => {
-      mockDetails.mockResolvedValue(liveChannel());
-      mockPreflight = () => ({
-        token: "token:http://127.0.0.1:9999/s/abc/master.m3u8",
-        generation: 0,
-        segment: 0,
-        produceSeconds: 9,
-        segmentSeconds: 2,
-        cushion: 0,
-        throttled: false,
-        thermal: "nominal",
-      });
-
-      const { ref } = await mount({ videoId: "video-1" });
-
-      expect(ref.current!.get().sourceUri).toBe("http://127.0.0.1:9999/s/abc/master.m3u8");
       expect(mockProbeEmit).not.toHaveBeenCalledWith("fallback", expect.anything());
     });
 
@@ -2252,7 +2281,6 @@ describe("useVideoPlayback (mounted)", () => {
       const { ref } = await mount({ videoId: "video-1" });
 
       expect(ref.current!.get().state).toMatchObject({ type: "ERROR", ref: { id: "PB-LIVE-LIMIT", lane: "ENG" } });
-      expect(ref.current!.get().sourceUri).not.toBe(SERVER_MASTER);
       expect(closeLiveStream).toHaveBeenCalledWith("ls-1");
     });
 
@@ -3752,9 +3780,13 @@ describe("useVideoPlayback (mounted)", () => {
     async function playToStable(ref: React.RefObject<HookRef | null>) {
       await load(ref);
       expect(ref.current!.get().paused).toBe(false);
+      await reachStablePlayback(ref, 10);
+    }
+
+    async function reachStablePlayback(ref: React.RefObject<HookRef | null>, currentTime = 12) {
       await act(async () => {
         callbacks(ref).onPlaybackStateChanged(nativePlay as never);
-        callbacks(ref).onProgress({ currentTime: 10, playableDuration: 30, seekableDuration: 120 } as never);
+        callbacks(ref).onProgress({ currentTime, playableDuration: 30, seekableDuration: 120 } as never);
         jest.advanceTimersByTime(501);
       });
     }
@@ -3834,6 +3866,51 @@ describe("useVideoPlayback (mounted)", () => {
         mockCanRemux.mockResolvedValue(true);
       });
 
+      it.each([true, false])("uses the previous buffer only for a retained PiP player (retained=%s)", async (retained) => {
+        mockStartLocalRemux.mockResolvedValueOnce("http://127.0.0.1:9999/s/first/master.m3u8");
+        const { ref } = await mount({ videoId: "video-1" });
+        mockVideoRef(ref);
+        await playToStable(ref);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 40_000_000 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBe(40);
+        await failAndReload(ref);
+        if (!retained) mockVideoRef(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+        await reachStablePlayback(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(retained ? 40 : null);
+      });
+
+      it("keeps the local VOD source budget through startup and resets a reported variant on retry", async () => {
+        mockDetails.mockResolvedValue(videoItem({ MediaSources: [{ Id: "source-1", Container: "mkv", Bitrate: 90_900_000 }] }));
+        mockStartLocalRemux.mockResolvedValueOnce("http://127.0.0.1:9999/s/first/master.m3u8");
+        const { ref } = await mount({ videoId: "video-1" });
+        await settleStream(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(17);
+        const first = callbacks(ref);
+        await act(async () => first.onBandwidthUpdate({ bitrate: -1 }));
+        await playToStable(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(17);
+        await act(async () => first.onBandwidthUpdate({ bitrate: 42_636_261 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBe(38);
+        await failAndReload(ref);
+        expect(ref.current!.get().state).toMatchObject({ mode: "transcode" });
+        await act(async () => first.onBandwidthUpdate({ bitrate: 90_900_000 }));
+        await reachStablePlayback(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 40_000_000 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBe(40);
+      });
+
+      it("opens a resumed copy with its source estimate and accepts an early low-rate variant at stability", async () => {
+        mockDetails.mockResolvedValue(videoItem({ MediaSources: [{ Id: "source-1", Container: "mkv", Bitrate: 90_900_000 }] }));
+        const { ref } = await mount({ videoId: "video-1", startPositionTicks: 420_000_000 });
+        await settleStream(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(17);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 8_000_000 }));
+        await playToStable(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+      });
+
       it("comes back paused when the viewer paused a minute before", async () => {
         const { ref } = await mount({ videoId: "video-1" });
         await playToStable(ref);
@@ -3898,6 +3975,19 @@ describe("useVideoPlayback (mounted)", () => {
         expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
         await load(ref);
       }
+
+      it("retains an unchanged bitrate on live reopen until a new report restores automatic buffering", async () => {
+        const { ref } = await mount({ videoId: "video-1" });
+        mockVideoRef(ref);
+        await playToStable(ref);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 40_000_000 }));
+        await drop(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+        await reachStablePlayback(ref);
+        expect(ref.current!.get().forwardBufferSeconds).toBe(40);
+        await act(async () => callbacks(ref).onBandwidthUpdate({ bitrate: 8_000_000 }));
+        expect(ref.current!.get().forwardBufferSeconds).toBeNull();
+      });
 
       it("reopens playing when the drop's own pause edge follows the error", async () => {
         const { ref } = await mount({ videoId: "video-1" });

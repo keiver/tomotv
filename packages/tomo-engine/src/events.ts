@@ -46,6 +46,9 @@ export interface EngineTrackPlan {
 export interface EnginePlan {
   token: string;
   video?: EngineTrackPlan;
+  primaryCodecs?: string;
+  localSdr?: { codecs: string; width: number; height: number };
+  sdrRejections?: string[];
   audio: EngineTrackPlan[];
 }
 
@@ -86,12 +89,18 @@ function reportEnginePlan(plan: EnginePlan): void {
   // The engine's own account of what it did, which is the only one that
   // reaches a physical Apple TV: NSLog does not, and probing the output
   // stream infers rather than reports.
+  const declarations = {
+    ...(plan.primaryCodecs && { primaryCodecs: plan.primaryCodecs }),
+    ...(plan.localSdr && { localSdr: plan.localSdr }),
+    ...(plan.sdrRejections?.length && { sdrRejections: plan.sdrRejections }),
+  };
   engineLog().info("Local remux engine plan", {
     service: "LocalRemux",
     video: plan.video ? describeTrack(plan.video) : "none (audio-only)",
     audio: plan.audio.map(describeTrack),
+    ...declarations,
   });
-  probeEmit("enginePlan", { video: plan.video, audio: plan.audio });
+  probeEmit("enginePlan", { video: plan.video, audio: plan.audio, ...declarations });
 }
 
 export function watchEnginePlan(): void {
@@ -268,6 +277,8 @@ export function subscribeEngineFailure(token: string, listener: FailureListener)
 /**
  * A startup step the session finished (Remuxer.mark): open_input, find_stream_info, vt_decode_probe,
  * image_subtitle_decoders, renditions_built; or source_released, when the rungs carry the session alone.
+ * Two more come from the player's own requests, each once: media_playlist_served (the media playlist went
+ * out) and first_media_request (the video init or the first video segment was asked for).
  */
 export type EngineStage = { token: string; stage: string; elapsed: number };
 

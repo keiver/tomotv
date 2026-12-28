@@ -127,6 +127,7 @@ describe("Slipstream scoring", () => {
 
   it("maps both original audio associations and refuses ambiguous bitrate matches", () => {
     expect(evaluate(`copyBitrates({primaryVideoBandwidth:6000000, audioTracks:[{bandwidth:640000}], tiers:[{}]})`)).toEqual([6_640_000, 6_120_000]);
+    expect(evaluate(`copyBitrates({bandwidth:0})`)).toEqual([]);
     expect(evaluate(`copyBitrates({serverVideoOnly:true, primaryVideoBandwidth:6000000})`)).toEqual([]);
     const selections = evaluate(`playerSelections([{kind:'access',ms:1,indicated:260000}], {ladder:[260000],copyBps:[260000]})`);
     expect(selections[0].variant).toBeNull();

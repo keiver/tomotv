@@ -135,7 +135,7 @@ class LocalRemuxer: RCTEventEmitter {
         if listening { sendEvent(withName: "onEnginePlan", body: plan) }
     }
 
-    /// Pipeline-thread samples, sent only while JS listens; nothing is retained.
+    /// Send throughput samples only while JS listens. Nothing is retained.
     private func publish(throughput sample: [String: Any]) {
         Self.lock.lock()
         let listening = Self.hasListeners
@@ -306,7 +306,7 @@ class LocalRemuxer: RCTEventEmitter {
             guard let index = raw["index"] as? Int, index >= 0 || isLive, index <= Int(Int32.max) else { return nil }
             var track = RemuxAudioTrack(
                 index: index,
-                name: raw["name"] as? String ?? "Audio \(index)",
+                name: raw["name"] as? String ?? TrackName.fallback(index),
                 language: raw["language"] as? String ?? "",
                 serverAudioUrl: raw["serverAudioUrl"] as? String ?? ""
             )
@@ -399,6 +399,7 @@ class LocalRemuxer: RCTEventEmitter {
                 liveLowLatencyTargetSeconds: (config["liveLowLatencyTargetSeconds"] as? Int) ?? 4,
                 primaryVideoCodecs: (config["primaryVideoCodecs"] as? String) ?? "",
                 primaryVideoBandwidth: (config["primaryVideoBandwidth"] as? Int) ?? 0,
+                videoRateEstimated: (config["videoRateEstimated"] as? Bool) ?? false,
                 sourceBandwidth: (config["sourceBandwidth"] as? Int) ?? 0,
                 serverVideoOnly: (config["serverVideoOnly"] as? Bool) ?? false,
                 stopRequests: (config["stopRequests"] as? [[String: Any]] ?? []).compactMap { raw in
@@ -446,7 +447,7 @@ class LocalRemuxer: RCTEventEmitter {
             guard let vttUrl = raw["vttUrl"] as? String, isImage || isEngineText || !vttUrl.isEmpty || !localVtt.isEmpty else { return nil }
             var subtitle = RemuxSubtitle(
                 index: index,
-                name: raw["name"] as? String ?? "Subtitle \(index)",
+                name: raw["name"] as? String ?? TrackName.fallback(index),
                 language: raw["language"] as? String ?? "",
                 vttUrl: vttUrl,
                 localVtt: localVtt,

@@ -58,6 +58,13 @@ enum InputProbe {
         ]
     }
 
+    static func streamBitrate(_ stream: AVStream) -> Int {
+        if let rate = stream.codecpar?.pointee.bit_rate, rate > 0 { return Int(clamping: rate) }
+        guard let tag = av_dict_get(stream.metadata, "BPS", nil, 0),
+              let rate = Int32(String(cString: tag.pointee.value)), rate > 0 else { return 0 }
+        return Int(rate)
+    }
+
     private static func describe(stream: AVStream, params: AVCodecParameters, index: Int) -> [String: Any] {
         var info: [String: Any] = [
             "index": index,
@@ -67,7 +74,8 @@ enum InputProbe {
             "isForced": stream.disposition & AV_DISPOSITION_FORCED != 0,
         ]
         if let profile = avcodec_profile_name(params.codec_id, params.profile) { info["profile"] = String(cString: profile) }
-        if params.bit_rate > 0 { info["bitRate"] = Int(params.bit_rate) }
+        let rate = streamBitrate(stream)
+        if rate > 0 { info["bitRate"] = rate }
         if let language = av_dict_get(stream.metadata, "language", nil, 0) { info["language"] = String(cString: language.pointee.value) }
         if let title = av_dict_get(stream.metadata, "title", nil, 0) { info["title"] = String(cString: title.pointee.value) }
         switch params.codec_type {

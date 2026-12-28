@@ -8,7 +8,7 @@ import XCTest
 
 /// A live HLS channel with a WebVTT rendition beside its variant: a real-time ffmpeg feed and a
 /// subtitle playlist that grows a 2s VTT segment every 2s, one cue per segment.
-final class LiveSubtitleTests: XCTestCase {
+final class LiveSubtitleTests: PlayerTestCase {
     /// Where the feed's MPEG-TS clock starts (1.4 s), which the VTT segments map to.
     private static let feedStartTicks = 126_000
 

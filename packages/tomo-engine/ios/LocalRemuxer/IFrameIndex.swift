@@ -170,8 +170,6 @@ struct IFrameBandwidth: Equatable {
     /// styp, moof and the mdat header around each keyframe (measured on a served fragment).
     static let fragmentOverhead = 136
 
-    /// From the fragment bytes of every entry: the peak of any run lasting 0.5 to 1.5 target durations
-    /// (RFC 8216 4.1, spec 6.9), and the mean over all of them.
     static func measured(bytes: [Int], durations: [Double], targetDuration: Double) -> IFrameBandwidth? {
         guard bytes.count == durations.count, !bytes.isEmpty else { return nil }
         var rates = SegmentBitrates()

@@ -24,10 +24,7 @@ struct RemuxSubtitle {
     /// will not follow.
     let localVtt: String
     let isDefault: Bool
-    /// Carries dialogue the viewer is meant to see without turning subtitles on
-    /// (foreign speech, signs). Reaches the playlist as AUTOSELECT=YES, never as
-    /// FORCED=YES: see masterPlaylist() for the device measurement that killed
-    /// that attribute. These used to be burned into the picture instead.
+    /// Dialogue the viewer is meant to see with subtitles off (foreign speech, signs).
     let isForced: Bool
     /// A bitmap track (PGS, DVD/VobSub, DVB, XSUB). Jellyfin cannot render one
     /// as WebVTT, so `vttUrl` is empty and the rendition serves a cue-less
@@ -189,6 +186,7 @@ struct RemuxConfig {
     var liveLowLatencyTargetSeconds = 4
     var primaryVideoCodecs = ""
     var primaryVideoBandwidth = 0
+    var videoRateEstimated = false
     var sourceBandwidth = 0
     var serverVideoOnly = false
     /// Requests fired once, unawaited, when the session stops: the app's way to end whatever a
@@ -206,7 +204,6 @@ struct InputDescription {
     var width = 0
     var height = 0
     var frameRate = 0.0
-    var bandwidth = 0
 }
 
 struct StopRequest {
@@ -227,6 +224,22 @@ struct SegmentBitrates {
         segments[index] = Sample(bytes: bytes, duration: duration)
     }
 
+    func average(for count: Int) -> Int? {
+        guard count > 0, segments.count == count, segments.keys.allSatisfy({ $0 < count }) else { return nil }
+        return sampleAverage
+    }
+
+    var sampleAverage: Int? {
+        let bytes = segments.values.reduce(0.0) { $0 + Double($1.bytes) }
+        let seconds = segments.values.reduce(0.0) { $0 + $1.duration }
+        let rate = bytes * 8 / seconds
+        guard rate > 0, rate < Double(Int.max) else { return nil }
+        return Int(ceil(rate))
+    }
+
+    /// The longest set of segments a peak covers (draft-pantos-hls-rfc8216bis 4.1).
+    static func peakWindowLimit(_ targetDuration: Double) -> Double { targetDuration * 1.5 + 0.5 }
+
     func peak(targetDuration: Double) -> Int? {
         guard targetDuration.isFinite, targetDuration > 0 else { return nil }
         var maximum = 0.0
@@ -237,10 +250,11 @@ struct SegmentBitrates {
             while let sample = segments[next] {
                 bytes += Double(sample.bytes)
                 duration += sample.duration
-                if duration > targetDuration * 1.5 { break }
+                if duration > Self.peakWindowLimit(targetDuration) { break }
                 if duration >= targetDuration * 0.5 {
                     maximum = max(maximum, bytes * 8 / duration)
                 }
+                if next == Int.max { break }
                 next += 1
             }
         }
@@ -254,17 +268,20 @@ struct SegmentBitrates {
     }
 
     static func indexedPeak(points: [IndexPoint], durations: [Double], targetDuration: Double) -> Int? {
-        guard points.count > 1, targetDuration.isFinite, targetDuration > 0,
+        guard points.count > 1, points[0].position >= 0, targetDuration.isFinite, targetDuration > 0,
               durations.allSatisfy({ $0.isFinite && $0 > 0 }),
               zip(points, points.dropFirst()).allSatisfy({ $0.seconds.isFinite && $1.seconds.isFinite && $1.seconds > $0.seconds && $1.position > $0.position }) else { return nil }
+        // Compare cuts at the same microsecond precision as the demuxer index.
+        func microseconds(_ seconds: Double) -> Double { (seconds * 1_000_000).rounded() }
         func boundary(_ seconds: Double, roundUp: Bool) -> Int64 {
+            let cut = microseconds(seconds)
             var lower = 0
             var upper = points.count - 1
             while lower < upper {
                 let middle = (lower + upper) / 2
-                if points[middle].seconds < seconds { lower = middle + 1 } else { upper = middle }
+                if microseconds(points[middle].seconds) < cut { lower = middle + 1 } else { upper = middle }
             }
-            let index = !roundUp && points[lower].seconds > seconds ? max(0, lower - 1) : lower
+            let index = !roundUp && microseconds(points[lower].seconds) > cut ? max(0, lower - 1) : lower
             return points[index].position
         }
         var maximum = 0.0
@@ -273,7 +290,7 @@ struct SegmentBitrates {
             var duration = 0.0
             for end in index..<durations.count {
                 duration += durations[end]
-                if duration > targetDuration * 1.5 { break }
+                if duration > peakWindowLimit(targetDuration) { break }
                 if duration >= targetDuration * 0.5 {
                     let bytes = boundary(start + duration, roundUp: true) - boundary(start, roundUp: false)
                     maximum = max(maximum, Double(bytes) * 8 / duration)

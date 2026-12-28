@@ -130,7 +130,7 @@ longer exists, so a fixture's original filename is not recoverable.
 
 Only titles and tiny JSON baselines are in git. The T01-T44 originals came from
 Blender open movies and the IETF Matroska test files (see memories/CLAUDE-testing.md,
-Manual Testing Videos) and are **not** regenerable by script; everything from T60 up
+Playback suite) and are **not** regenerable by script; everything from T60 up
 is, via `npm run make:test-media`. Per-fixture origin is recorded in
 [`provenance.json`](./provenance.json).
 
@@ -190,7 +190,9 @@ The prewarm does not cover a COLD bundle for a platform Metro has not built yet.
 - `expect`: post-remux stream layout (codecs, subtitle rendition count, audio rendition count, VIDEO-RANGE). Live items: `audioTracks` (renditions the master must offer), `video`, `audio` and `resolution` (what ffprobe reads off the engine's output) and `discontinuity` (an `EXT-X-DISCONTINUITY` must be in the window after the play).
 - `expect.tier`: the engine's tier report, `copy` for a ladder-eligible file (video and audio from the server, HDR included): the link carries it, so the master names the copy alone, with no `t0.m3u8` rungs and no `audio-lo` group. The report reaches the probe file, so a device checks it too. On every target a `localRemux` item whose engine reports rungs `listed` fails. Rung shape on a thin link is covered by the engine's `MasterPlaylistTests` and the ABR drill.
 - `live`: a Live TV channel, resolved by name from `/LiveTv/Channels` instead of from the fixture roots.
-- `skip`: a simulator limitation; skipped on a simulator unless named in `--only`, always run on a `--device` target. Currently T10 (simulator rejects HDR PQ) and T32, T36, T41 (the simulator has no HEVC encoder).
+- Generate `T127 REMUX HEVC HLG.mkv` with `node scripts/make-test-media.mjs --only T127 --no-download`. The top row has five HLG steps from black to peak white. The bottom row has 75% color bars and a moving frame counter.
+- T118 and T126 require hardware AV1 decoding even with `--only`. The runner records unsupported targets in `skipped` outside the pass count. Missing capability data fails setup. Supported targets must report AV1 copy, display readiness and playback with server transcoding disabled.
+- `skip` applies only to default simulator runs. Physical devices include these cases. Check the selection with `npm run test:playback -- --device "Main Bedroom" --list`. T97, T98 and T106 require the local MKVs named in the manifest under `~/Movies/development-videos`. The generator does not supply them. A missing fixture fails resolution.
 - Server work, every target: the driver reads the Jellyfin server's log (`JELLYFIN_LOG_DIR`) from where each item starts, and skips the check when no log is readable. An item whose lane is not `transcode` fails if Jellyfin started ffmpeg on its file (`TranscodeManager` or `SubtitleEncoder`); a `transcode` item fails if it started none.
 - `playSeconds` / `progressMin`: play window and minimum position, lowered for short files.
 
@@ -396,77 +398,27 @@ POST /LiveTv/TunerHosts
 {"Type":"m3u","FriendlyName":"Dispatcharr","Url":"http://<mac-lan-ip>:9191/get.php?username=<user>&password=<pass>&type=m3u_plus&output=ts"}
 ```
 
-The engine package's `LivePipelineTests` read raw MPEG-TS sources without Jellyfin, paced on the
-Mac loopback by `live/rawstream.py`. The spliced source is T24 at 40-70s then 0-30s, same PIDs,
-one backward PTS step per pass:
-
-```
-F="$HOME/Movies/development-videos/T24 DEVTC MPEG2 MP2 TS.ts"
-ffmpeg -y -i "$F" -t 30 -map 0:v:0 -map 0:a:0 -c copy -output_ts_offset 40 -f mpegts test/playback/live/a.ts
-ffmpeg -y -i "$F" -t 30 -map 0:v:0 -map 0:a:0 -c copy -copyts -mpegts_copyts 1 -f mpegts test/playback/live/b.ts
-cat test/playback/live/a.ts test/playback/live/b.ts > test/playback/live/splice.ts
-python3 test/playback/live/rawstream.py test/playback/live/splice.ts 9106 4200000 127.0.0.1
-```
-
-Cut T07 and T09 to MPEG-TS and serve them on 9107 and 9108 the same way, then run
-`TOMO_LIVE_SOURCE=http://127.0.0.1:9106/live.ts TOMO_LIVE_SOURCE_H264=http://127.0.0.1:9107/live.ts TOMO_LIVE_SOURCE_MULTI=http://127.0.0.1:9108/live.ts npm run test:engine`.
-`TOMO_LIVE_SOURCE_H264` also takes any live HLS URL.
-
-`TOMO_LIVE_SOURCE_LONGGOP` runs `testALongGopCopySourceCutsOnKeyframesNotAtTheTarget`: a copy
-source whose keyframe interval is far longer than the segment target, proving each live segment
-opens on a keyframe (one GOP long) rather than being force-cut mid-GOP. Make one with a ~10s GOP
-and serve it on the loopback:
-
-```
-ffmpeg -y -i "$HOME/Movies/development-videos/T07 REMUX H264 AC3 embedded-subs.mkv" -t 60 -map 0:v:0 -map 0:a:0 \
-  -c:v libx264 -preset ultrafast -x264-params "keyint=250:min-keyint=250:scenecut=0" -c:a aac -f mpegts live/longgop.ts
-python3 live/rawstream.py live/longgop.ts 9110 3200000 127.0.0.1
-TOMO_LIVE_SOURCE_LONGGOP=http://127.0.0.1:9110/live.ts npm run test:engine
-```
-
-`TOMO_LIVE_SOURCE_CC` is a copied H.264 source with CEA-608 captions in its SEI: Apple's bipbop
-sample segments, concatenated and looped. `testACaptionedCopySourceDeclaresAndCarriesClosedCaptions`
-checks the master declares the caption group and that ffmpeg's subcc extractor still finds cues in
-the copied fMP4 segments. `TOMO_LIVE_SOURCE_DVB` is T43's PGS track re-encoded to dvbsub (bitmap
-to bitmap) in a looped TS; `testADvbSubtitleCopySourceServesLiveCues` checks the rendition, its
-sliding playlist, and the decoded cues on the output timeline. Pace both at their own bit rate:
-
-```
-for i in $(seq 0 9); do curl -s -o live/bb$i.ts https://devstreaming-cdn.apple.com/videos/streaming/examples/bipbop_4x3/gear1/fileSequence$i.ts; done
-cat live/bb?.ts > live/bipbop-cc.ts
-ffmpeg -y -stream_loop 5 -i "$HOME/Movies/development-videos/T43 SERVER H264 PGS short.mkv" -map 0:v:0 -map 0:s:0 -c:v copy -c:s dvbsub -f mpegts live/dvb-live.ts
-python3 live/rawstream.py live/bipbop-cc.ts 9111 260000 127.0.0.1
-python3 live/rawstream.py live/dvb-live.ts 9112 90000 127.0.0.1
-TOMO_LIVE_SOURCE_CC=http://127.0.0.1:9111/live.ts TOMO_LIVE_SOURCE_DVB=http://127.0.0.1:9112/live.ts npm run test:engine
-```
-
-`TOMO_LIVE_SOURCE_TELETEXT` is FFmpeg's teletext sample (dvb_teletext at index 3, Italian and
-English subtitle pages); `TOMO_LIVE_SOURCE_DASH` is any live MPD:
-
-```
-curl -fsSL -o live/teletextsubtitles.ts https://samples.ffmpeg.org/ffmpeg-bugs/trac/ticket2086/teletextsubtitles.ts
-python3 live/teletext.py live/teletextsubtitles.ts
-TOMO_LIVE_SOURCE_TELETEXT=http://127.0.0.1:9113/original.ts TOMO_LIVE_SOURCE_DASH=https://livesim2.dashif.org/livesim2/testpic_2s/Manifest.mpd npm run test:engine
-```
-
-Run the server and the tests in separate terminals. The capture varies in bitrate. The server
-paces packets from the program clock (PCR) so busy sections reach the player on time.
-`/demo.m3u` lists the original and a deliberate backward timestamp jump at `/splice.ts`.
-Each viewer starts at the beginning. The 54.43-second original and 24.11-second splice loop
-with their original packet timestamps intact.
-
-`LiveAVPlayerTests` plays the same sessions through the Mac's own AVPlayer over the loopback
-server, routed the way the app routes: keyframe-cut long-GOP segments play, the declared caption
-group shows up as a closed-caption legible option, and a pause longer than the live window (16s
-in the test) is followed by playback going on. The last one logs what the player did; read it.
-
-The server rung below the engine on live (`liveTranscodeUrl`, Jellyfin's live HLS transcode) has its
-own opt-in: open a channel with `PlaybackInfo` (`EnableTranscoding: true`, one `ts`/`hls` transcoding
-profile) and hand the `TranscodingUrl` it returns to the same harness. Close the live stream after.
+The engine package's own tests need none of this. `npm run test:engine` generates every clip, film, guide and
+playlist they read into `packages/tomo-engine/.build/engine-fixtures` (2.4 GB, kept until a recipe changes), serves the
+channels from loopback, runs a throwaway Jellyfin 12.4 for the Slipstream drill, and fails if any test skips. What that
+Jellyfin, its ffmpeg, the loopback servers and the proxy logged stays in `packages/tomo-engine/.build/test-logs` until the
+next run, beside the test output in `packages/tomo-engine/.build/test.log`. The recipes are in
+`scripts/lib/engine-fixtures.mjs`, the servers in `scripts/lib/live-origins.mjs`, and the variable each test reads in
+`scripts/engine-tests.mjs`.
 
 ```bash
-TOMO_LIVE_SERVER_MASTER="http://127.0.0.1:8096/videos/<id>/master.m3u8?...&LiveStreamId=..." npm run test:engine -- --filter LiveAVPlayerTests/testAVPlayerPlaysTheServerLiveMaster
+npm run test:engine                                             # every test
+npm run test:engine -- --filter LivePipelineTests/testADash     # what matches, with only the fixtures it reads
 ```
+
+A variable set by the caller wins over the generated source, so a test can be pointed at a real channel:
+
+```bash
+TOMO_LIVE_SOURCE_H264="http://<host>/live.ts" npm run test:engine -- --filter LivePipelineTests/testAnH264
+```
+
+`LiveZapTests`, `LiveFrameOriginTests` and the live start tests in `LiveAVPlayerTests` record what they measure and
+assert little: read their log lines.
 
 Measured on Jellyfin 12.0: an fMP4 (`mp4`) live transcoding profile is ignored and the reply degrades to
 a progressive `/stream` URL, so the profile is TS; HEVC copied into TS plays in AVPlayer.

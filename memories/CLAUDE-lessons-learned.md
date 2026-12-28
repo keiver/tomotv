@@ -3258,10 +3258,16 @@ The engine emitted every non-default, non-forced subtitle as `AUTOSELECT=NO`
 (RemuxSession+Playlists.swift), and RFC 8216 makes AUTOSELECT=YES the permission to choose a
 rendition without an explicit pick; on macOS AVFoundation an AUTOSELECT=NO option was never
 selected automatically. An explicit pick worked throughout: a tagged English track had its
-playlist and segments fetched within 1s of `select` and drew. Every subtitle rendition is
-`AUTOSELECT=YES` now (`testEverySubtitleRenditionIsAutoselectable`), as the multi-audio loader
-already emitted (HLSManifestGenerator.swift); DEFAULT=YES stays on the first default only, and
-the app's explicit `select` path is unchanged. An `und` track the system picks is never stored
+playlist and segments fetched within 1s of `select` and drew. The fix made every subtitle
+rendition `AUTOSELECT=YES`, which left one menu row per language (tvOS 26.0, 26.4 and 27.0
+simulators, 2026-12-26). Each language keeps one `AUTOSELECT=YES` rendition: the default, else an SDH
+track when the viewer's Closed Captions + SDH setting prefers one, else the first plain one
+(`testALanguagesAutoselectableSubtitleFollowsTheViewersSdhSetting`); the multi-audio loader keeps
+the first of each language (HLSManifestGenerator.swift). An untagged (`und`) rendition is
+`AUTOSELECT=YES` only as the default (`testAnUntaggedSubtitleIsAutoselectableOnlyAsTheDefault`),
+never in the loader. DEFAULT=YES stays on the first default
+only, and the app's explicit `select`
+path is unchanged. An `und` track the system picks is never stored
 as the viewer's preference (`nextPreference` refuses it). The AVKit menu's
 "On" is display state, not a selection: whether a track was loaded shows only in the engine's
 `GET sub*.m3u8` lines (release/2.2.9, 2026-10-03).

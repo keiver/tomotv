@@ -214,7 +214,8 @@ test/playback/          the playback regression suite
 `test:engine` runs the Swift tests on the Mac: the engine's (Dolby Vision
 conversion against committed fixtures, the playlist rules, a codec matrix that
 records which codecs are proven by a fixture) and the book renderer's in
-`native/ios`.
+`native/ios`. It generates the films and live channels they read, so it needs
+Homebrew's `ffmpeg` and an Apple silicon Mac, and it fails if any test skips.
 
 `test:playback` deep-links the app into the player against a real Jellyfin server,
 across 101 items (96 files and 5 Live TV channels). It catches what unit tests

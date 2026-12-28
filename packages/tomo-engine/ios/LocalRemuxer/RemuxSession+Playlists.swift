@@ -7,6 +7,12 @@
 //
 
 import Foundation
+import MediaAccessibility
+
+/// The name of a track that has none.
+public enum TrackName {
+    public static func fallback(_ number: Int) -> String { "Track \(number)" }
+}
 
 extension RemuxSession {
     // MARK: - Playlists
@@ -36,7 +42,7 @@ extension RemuxSession {
         var used: Set<String> = []
         return tracks.map { track in
             let sanitized = playlistQuotedValue(track.name).trimmingCharacters(in: .whitespaces)
-            let base = sanitized.isEmpty ? "Track \(track.index)" : sanitized
+            let base = sanitized.isEmpty ? TrackName.fallback(track.index) : sanitized
             var name = base
             var suffix = 1
             while !used.insert(name).inserted {
@@ -77,6 +83,31 @@ extension RemuxSession {
         return variant.map { "\($0.primary)-\($0.subtag)" } ?? language
     }
 
+    /// The positions that are AUTOSELECT=YES: an untagged track only as the default, else one per language whatever its
+    /// spelling (en, eng): the default, else an SDH track when the viewer prefers SDH, else the first track that is not SDH.
+    static func automaticSubtitles(languages: [String], isSDH: [Bool], defaultPosition: Int?, prefersSDH: Bool) -> Set<Int> {
+        var automatic: Set<Int> = []
+        for (language, positions) in Dictionary(grouping: languages.indices, by: { Locale.canonicalLanguageIdentifier(from: languages[$0]).lowercased() }) {
+            if language == "und" {
+                if let defaultPosition, positions.contains(defaultPosition) { automatic.insert(defaultPosition) }
+                continue
+            }
+            let sdh = positions.filter { isSDH[$0] }
+            if prefersSDH, let firstSDH = sdh.first, !positions.contains(where: { $0 == defaultPosition }) {
+                automatic.insert(firstSDH)
+            } else {
+                automatic.insert(positions.first(where: { $0 == defaultPosition }) ?? positions.first(where: { !isSDH[$0] }) ?? positions[0])
+            }
+        }
+        return automatic
+    }
+
+    static func viewerPrefersSDH() -> Bool {
+        let preferred = MACaptionAppearanceCopyPreferredCaptioningMediaCharacteristics(.user).takeRetainedValue() as? [String] ?? []
+        return preferred.contains(MAMediaCharacteristicTranscribesSpokenDialogForAccessibility as String)
+            || preferred.contains(MAMediaCharacteristicDescribesMusicAndSoundForAccessibility as String)
+    }
+
     static func codecTokens(_ codecs: String) -> [String] {
         codecs.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
@@ -87,7 +118,8 @@ extension RemuxSession {
 
     func originalVideoCodecs() -> [String] {
         stateLock.lock()
-        let resolved = resolvedVideoCodecs
+        // Dolby audio can defer the real init until the first cut. The video probe already has its codec.
+        let resolved = primarySelection?.configuration.codecs ?? resolvedVideoCodecs
         stateLock.unlock()
         if let resolved { return [resolved] }
         if !config.primaryVideoCodecs.isEmpty { return Self.codecTokens(config.primaryVideoCodecs) }
@@ -108,24 +140,24 @@ extension RemuxSession {
         return tracks.isEmpty ? fallback : result
     }
 
-    func originalAudioBandwidth(_ tracks: [RemuxAudioTrack]) -> Int {
-        tracks.map { $0.usesServerAudio ? Self.serverAudioBandwidth : max(0, $0.bandwidth) }.max() ?? 0
-    }
-
-    func originalPeakBandwidths(_ tracks: [RemuxAudioTrack], splitAudio: Bool, fallback: Int) -> (original: Int, bridge: Int) {
+    private func originalPeakBandwidths(_ tracks: [RemuxAudioTrack], splitAudio: Bool, fallback: Int, audioAverage: Int,
+                                        sourceVideo: Int, sourceTotal: Int,
+                                        measured: [String: SegmentBitrates], completeVideo: Bool) -> (original: Int, bridge: Int, audio: Int) {
         let target = Double(sessionTargetDuration())
         stateLock.lock()
-        let measured = renditionBitrates
         let indexed = indexedSourcePeak ?? 0
         stateLock.unlock()
-        let declaredAudio = originalAudioBandwidth(tracks)
-        let videoFallback = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth : max(1, fallback - (splitAudio ? declaredAudio : 0))
-        let primary = max(indexed, measured[""]?.peak(targetDuration: target) ?? videoFallback)
+        let videoFallback = max(0, fallback - (splitAudio ? audioAverage : 0))
+        let observed = measured[""]?.peak(targetDuration: target)
         let audio = splitAudio ? tracks.enumerated().map { position, track in
             track.usesServerAudio ? Self.serverAudioBandwidth
                 : measured[audioPrefix(position)]?.peak(targetDuration: target) ?? max(0, track.bandwidth)
         }.max() ?? 0 : 0
-        return (max(fallback, primary + audio), primary + Self.serverAudioBandwidth)
+        // The index spans every stream of the file: split audio comes out of it before the group's is added.
+        let others = sourceVideo > 0 && sourceTotal > sourceVideo ? sourceTotal - sourceVideo : audio
+        let indexedVideo = completeVideo ? 0 : splitAudio ? max(0, indexed - others) : indexed
+        let primary = max(indexedVideo, observed ?? videoFallback)
+        return (max(fallback, primary + audio), primary + Self.serverAudioBandwidth, audio)
     }
 
     func masterBudgetLeft() -> Double {
@@ -246,7 +278,7 @@ extension RemuxSession {
         }
     }
 
-    func masterPlaylist() -> String {
+    func masterPlaylist(prefersSDH: Bool = RemuxSession.viewerPrefersSDH()) -> String {
         awaitGrid()
         awaitCopyGrid(deadline: masterBudgetLeft())
         // Live and self-described: the tracks and the captions come off the open input, not from a probe.
@@ -299,7 +331,17 @@ extension RemuxSession {
         gridPublished = true
         stateLock.unlock()
         let ladder = offered && !copyOnly
-        var out = "#EXTM3U\n#EXT-X-VERSION:\(ladder ? 10 : 7)\n"
+
+        // An untagged source needs actual media before it can declare a bandwidth.
+        if !ladder && config.bandwidth <= 0 && config.primaryVideoBandwidth <= 0 {
+            _ = waitUntil(deadline: masterBudgetLeft()) { [self] in
+                stateLock.lock()
+                defer { stateLock.unlock() }
+                return !pipelineStarted || failed || cancelled || sourceUnusable ||
+                    (inputBitrates?.video ?? 0) > 0 || (inputBitrates?.total ?? 0) > 0 ||
+                    renditionBitrates[""]?.segments.isEmpty == false
+            }
+        }
 
         // Audio renditions. Every track points at its own audio-only playlist
         // and none is muxed into the variant. A muxed (URI-less) rendition gets
@@ -331,15 +373,23 @@ extension RemuxSession {
         let subtitles = inputSubtitles ?? config.subtitles
         let audioChannels = resolvedAudioChannels
         let described = inputDescription
+        let rates = inputBitrates
+        let primaryRate = primarySelection?.target
+        let localSDR = sdrSelection
+        let samples = renditionBitrates
+        let count = segmentCount
+        let frameRate = videoFrameRateLocked
         stateLock.unlock()
+        let scored = ladder || localSDR != nil
+        var out = "#EXTM3U\n#EXT-X-VERSION:\(scored ? 10 : 7)\n"
         let videoRange = described?.videoRange ?? config.videoRange
         let supplementalCodecs = described?.supplementalCodecs ?? config.supplementalCodecs
         let width = described?.width ?? config.width
         let height = described?.height ?? config.height
-        let frameRate = described?.frameRate ?? config.frameRate
-        let declaredBandwidth = described?.bandwidth ?? config.bandwidth
+        let sourceVideo = rates?.video ?? config.primaryVideoBandwidth
+        let sourceTotal = rates?.total ?? config.sourceBandwidth
         // Same predicate as the pipeline's splitAudio, or the master names a rendition never built.
-        let useAudioGroup = tracks.count > 1 || !config.tiers.isEmpty || tracks.contains(where: { $0.usesServerAudio })
+        let useAudioGroup = (localSDR != nil && !tracks.isEmpty) || tracks.count > 1 || !config.tiers.isEmpty || tracks.contains(where: { $0.usesServerAudio })
         let audioNames = Self.renditionNames(tracks.map { (name: $0.name, index: $0.index) })
         let subtitleNames = Self.renditionNames(subtitles.map { (name: $0.name, index: $0.index) })
         let useServerAudioGroup = audioLoActive && ladder
@@ -382,16 +432,18 @@ extension RemuxSession {
         // file, not just its subtitles, because AVFoundation rejects the master
         // playlist outright. First default wins, the rest are demoted.
         let defaultSubtitle = subtitles.firstIndex(where: { $0.isDefault })
+        let subtitleTags = subtitles.map { Self.subtitleLanguageTag($0.language.isEmpty ? "und" : $0.language, title: $0.name) }
+        let subtitleIsSDH = subtitles.map { $0.isHearingImpaired || Self.titleWords($0.name).contains("sdh") }
+        let automatic = Self.automaticSubtitles(languages: subtitleTags, isSDH: subtitleIsSDH, defaultPosition: defaultSubtitle, prefersSDH: prefersSDH)
 
         for (position, sub) in subtitles.enumerated() {
             let name = subtitleNames[position]
-            let isDefault = position == defaultSubtitle
-            var line = "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(name)\""
-            line += ",LANGUAGE=\"\(Self.playlistQuotedValue(Self.subtitleLanguageTag(sub.language.isEmpty ? "und" : sub.language, title: sub.name)))\""
             // DEFAULT=YES without AUTOSELECT=YES makes AVFoundation reject the master (-12642).
-            // AUTOSELECT=NO hides a track from tvOS automatic subtitles, which then mark it On and draw nothing.
+            let isDefault = position == defaultSubtitle && automatic.contains(position)
+            var line = "#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID=\"subs\",NAME=\"\(name)\""
+            line += ",LANGUAGE=\"\(Self.playlistQuotedValue(subtitleTags[position]))\""
             line += isDefault ? ",DEFAULT=YES" : ",DEFAULT=NO"
-            line += ",AUTOSELECT=YES"
+            line += automatic.contains(position) ? ",AUTOSELECT=YES" : ",AUTOSELECT=NO"
             // FORCED=YES is never emitted, whatever the source flags say.
             //
             // AVFoundation treats a forced rendition as something it applies on
@@ -411,9 +463,7 @@ extension RemuxSession {
             //        two cues inside the window watched, nothing was drawn.
             //
             // So the attribute's only observed effect here is that the viewer
-            // loses the track outright. DEFAULT=YES and AUTOSELECT=YES carry
-            // the intent instead: a forced track still presents itself without
-            // being asked for, and stays something the viewer can switch off.
+            // loses the track outright.
             //
             // The cost is AVKit's "Auto" subtitle entry, which keys off exactly
             // this attribute. It buys nothing: a rendition AVKit will neither
@@ -424,22 +474,46 @@ extension RemuxSession {
             // on that pair has never run on a device.
             line += ",FORCED=NO"
             // Authoring spec 4.5; it also keeps an SDH track distinct from a same-language one (RFC 8216 4.3.4.1.1).
-            if sub.isHearingImpaired || Self.titleWords(sub.name).contains("sdh") {
+            if subtitleIsSDH[position] {
                 line += ",CHARACTERISTICS=\"public.accessibility.transcribes-spoken-dialog,public.accessibility.describes-music-and-sound\""
             }
             line += ",URI=\"sub\(sub.index).m3u8\"\n"
             out += line
         }
 
-        let audioBandwidth = originalAudioBandwidth(tracks)
-        let bandwidth = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + audioBandwidth : (declaredBandwidth > 0 ? declaredBandwidth : 20_000_000)
-        let peaks = originalPeakBandwidths(tracks, splitAudio: useAudioGroup, fallback: bandwidth)
+        let audioBandwidth = tracks.enumerated().map { position, track in
+            if track.usesServerAudio { return Self.serverAudioBandwidth }
+            let measured = samples[audioPrefix(position)]
+            if let mean = measured?.average(for: count) { return mean }
+            return track.bandwidth > 0 ? track.bandwidth : measured?.sampleAverage ?? 0
+        }.max() ?? 0
+        let primarySamples = samples[""]
+        let measuredVideo = primarySamples?.average(for: count)
+        let videoAverage = measuredVideo ?? primaryRate ?? sourceVideo
+        let bandwidth: Int
+        if let measuredVideo {
+            bandwidth = measuredVideo + (useAudioGroup ? audioBandwidth : 0)
+        } else if videoAverage > 0 {
+            bandwidth = videoAverage + audioBandwidth
+        } else if config.bandwidth > 0 {
+            bandwidth = config.bandwidth
+        } else if sourceTotal > 0 {
+            bandwidth = sourceTotal
+        } else if let sampled = primarySamples?.sampleAverage {
+            bandwidth = sampled + (useAudioGroup ? audioBandwidth : 0)
+        } else {
+            bandwidth = 0
+        }
+        let peaks = originalPeakBandwidths(tracks, splitAudio: useAudioGroup, fallback: bandwidth, audioAverage: audioBandwidth,
+                                           sourceVideo: sourceVideo, sourceTotal: sourceTotal,
+                                           measured: samples, completeVideo: measuredVideo != nil)
+        if !ladder && bandwidth <= 0 { return "" }
         let videoCodecs = originalVideoCodecs()
         let audioCodecs = originalAudioCodecs(tracks)
         let primaryCodecs = videoCodecs.isEmpty ? config.codecs : (videoCodecs + audioCodecs).joined(separator: ",")
         var primary = "#EXT-X-STREAM-INF:BANDWIDTH=\(peaks.original),AVERAGE-BANDWIDTH=\(bandwidth)"
         let originalScore = config.tiers.count + 2
-        if ladder { primary += ",SCORE=\(originalScore)" }
+        if scored { primary += ",SCORE=\(originalScore)" }
         // Unquoted enumerated value per RFC 8216 §4.3.4.2. RFC 8216 §4.3.4.2
         // scopes VIDEO-RANGE to variants that carry video, so an audio-only
         // session sends an empty string and the attribute is left off.
@@ -508,7 +582,7 @@ extension RemuxSession {
 
         var originals = primary
         if useServerAudioGroup {
-            let bridgeBandwidth = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + Self.serverAudioBandwidth : max(bandwidth, Self.serverAudioBandwidth)
+            let bridgeBandwidth = videoAverage > 0 ? videoAverage + Self.serverAudioBandwidth : max(bandwidth, Self.serverAudioBandwidth)
             let bridgeCodecs = (videoCodecs + [Self.serverAudioCodecs]).joined(separator: ",")
             var bridge = primary.replacingOccurrences(of: ":BANDWIDTH=\(peaks.original),", with: ":BANDWIDTH=\(max(bridgeBandwidth, peaks.bridge)),")
             bridge = bridge.replacingOccurrences(of: ",AVERAGE-BANDWIDTH=\(bandwidth),", with: ",AVERAGE-BANDWIDTH=\(bridgeBandwidth),")
@@ -518,6 +592,31 @@ extension RemuxSession {
                 bridge = bridge.replacingOccurrences(of: ",CODECS=\"\(primaryCodecs)\"", with: ",CODECS=\"\(bridgeCodecs)\"")
             }
             originals += bridge
+        }
+
+        // A listed server ladder already supplies SDR. A copy-only master must also
+        // offer a playable SDR stream, independently of the scrub preview.
+        func localSdrLine() -> String {
+            guard let localSDR else { return "" }
+            // A partial run can reveal a higher peak, but cannot establish the VOD mean.
+            let measured = samples["sdr"]?.peak(targetDuration: Double(sessionTargetDuration())) ?? 0
+            let mean = samples["sdr"]?.average(for: count)
+            let target = localSDR.settings.target
+            let estimate = target > 0 ? target + audioBandwidth : bandwidth
+            let average = mean.map { $0 + audioBandwidth } ?? estimate
+            let own = max(average - audioBandwidth, measured) + max(audioBandwidth, peaks.audio)
+            let peak = mean == nil && (target == 0 || target == sourceVideo) ? max(peaks.original, own) : own
+            let codecs = ([localSDR.configuration.codecs] + audioCodecs).joined(separator: ",")
+            var line = "#EXT-X-STREAM-INF:BANDWIDTH=\(peak),AVERAGE-BANDWIDTH=\(average)"
+            line += ",SCORE=1"
+            line += ",VIDEO-RANGE=SDR,CODECS=\"\(codecs)\""
+            let size = localSDR.configuration
+            if size.width > 0 && size.height > 0 { line += ",RESOLUTION=\(size.width)x\(size.height)" }
+            if frameRate > 0 { line += String(format: ",FRAME-RATE=%g", frameRate) }
+            if useAudioGroup { line += ",AUDIO=\"audio\"" }
+            if !subtitles.isEmpty { line += ",SUBTITLES=\"subs\"" }
+            line += captions ? ",CLOSED-CAPTIONS=\"cc\"" : ",CLOSED-CAPTIONS=NONE"
+            return line + "\nsdr.m3u8\n"
         }
 
         // Slipstream ladder, only on a link that cannot carry the copy: the copy and the rungs in one
@@ -536,14 +635,14 @@ extension RemuxSession {
                 fail("the ladder was lost after the source was let go")
                 return "#EXTM3U\n"
             }
-            out += originals
+            out += originals + localSdrLine()
             out += iframeStreamInf(copyPeak: peaks.original)
             if copyOnly { NSLog("[LocalRemuxer] Slipstream: master starts on the copy alone (link %.1f Mb/s)", (testLinkBps ?? wireLinkBps ?? 0) / 1_000_000) }
             reportTier(listed: false, copyOnly: copyOnly)
             return out
         }
         stateLock.lock()
-        let copyFirst = !sourceUnusable
+        let copyFirst = !sourceUnusable && bandwidth > 0
         if copyFirst {
             copyAnnounced = true
             announcedCopyBandwidth = peaks.original
@@ -599,7 +698,7 @@ extension RemuxSession {
             rungLeads = true
             stateLock.unlock()
         } else if copyFirst {
-            out += originals
+            out += originals + localSdrLine()
         } else if let startRung {
             out += rungLine(startRung) + listed.filter { $0 != startRung }.map(rungLine).joined()
             // Opening on a rung means the copy is not being played: a source still open holds its
@@ -710,7 +809,7 @@ extension RemuxSession {
         stateLock.unlock()
         // Authoring spec 9.12: the encoder opens every segment on an IDR (measured); a copy opens on the
         // source's keyframe, which an open-GOP encode makes a CRA.
-        if prefix.isEmpty, opensOnIdr { out += "#EXT-X-INDEPENDENT-SEGMENTS\n" }
+        if prefix == "sdr" || (prefix.isEmpty && opensOnIdr) { out += "#EXT-X-INDEPENDENT-SEGMENTS\n" }
         out += "#EXT-X-MAP:URI=\"\(initName)\"\n"
         for n in 0..<count {
             out += String(format: "#EXTINF:%.6f,\n", segmentDurationSeconds(n))
@@ -900,7 +999,7 @@ extension RemuxSession {
         let tracks = inputAudioTracks ?? config.audioTracks
         guard !tracks.isEmpty else { return nil }
         let slot = RemuxAudioTrack.openingPosition(tracks)
-        guard !tracks[slot].usesServerAudio, tracks.count > 1 || !config.tiers.isEmpty else { return nil }
+        guard !tracks[slot].usesServerAudio, sdrSelection != nil || tracks.count > 1 || !config.tiers.isEmpty else { return nil }
         return audioPrefix(slot)
     }
 

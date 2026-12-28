@@ -1033,10 +1033,8 @@ final class TextSubtitleTests: XCTestCase {
     }
 }
 
-/// The same decoder against the real ASS and SSA the playback suite plays (T99,
-/// T100), which the generator builds into ~/Movies/development-videos. Skipped
-/// until then: those samples are fetched, never rehosted, so nothing here is a
-/// committed fixture.
+/// The same decoder against the real ASS and SSA the playback suite plays (T99, T100).
+/// Those samples are fetched, never rehosted, so nothing here is a committed fixture.
 final class RealTextSubtitleSampleTests: XCTestCase {
     private func fixture(_ title: String) throws -> URL {
         let dir = ProcessInfo.processInfo.environment["TOMO_FIXTURE_DIR"]

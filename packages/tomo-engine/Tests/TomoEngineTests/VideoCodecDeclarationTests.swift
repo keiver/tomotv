@@ -8,8 +8,11 @@ final class VideoCodecDeclarationTests: XCTestCase {
         return header + Data(type.utf8) + (extended ? Data((0..<8).reversed().map { UInt8(truncatingIfNeeded: size >> ($0 * 8)) }) : Data()) + payload
     }
 
-    private func initialization(_ type: String, configuration: String, bytes: Data, extended: Bool = false) -> Data {
-        let entry = box(type, Data(repeating: 0, count: 78) + box(configuration, bytes))
+    private func initialization(_ type: String, configuration: String, bytes: Data, extended: Bool = false,
+                                width: Int32 = 0, height: Int32 = 0, color: Data? = nil) -> Data {
+        var description = Data(repeating: 0, count: 78)
+        description[24...27] = Data([width >> 8, width, height >> 8, height].map { UInt8(truncatingIfNeeded: $0) })
+        let entry = box(type, description + box(configuration, bytes) + (color.map { box("colr", $0) } ?? Data()))
         let descriptions = box("stsd", Data([0, 0, 0, 0, 0, 0, 0, 1]) + entry)
         return box("moov", box("trak", box("mdia", box("minf", box("stbl", descriptions)))), extended: extended)
     }
@@ -48,6 +51,20 @@ final class VideoCodecDeclarationTests: XCTestCase {
         ] {
             XCTAssertEqual(VideoCodecDeclaration.fromInit(initialization("av01", configuration: "av1C", bytes: Data(bytes))), expected)
         }
+    }
+
+    func testSdrDeclarationIgnoresParameterBytesOutsideTheAdvertisedFields() throws {
+        let bt709 = Data("nclx".utf8) + Data([0, 1, 0, 1, 0, 1, 0])
+        func declaration(_ bytes: Data, color: Data?) throws -> VideoCodecDeclaration.Configuration {
+            let header = initialization("hvc1", configuration: "hvcC", bytes: bytes, width: 1920, height: 1080, color: color)
+            return try XCTUnwrap(VideoCodecDeclaration.configuration(in: header))
+        }
+        var bytes = hevc(profile: 2, compatibility: 0x20, constraints: [0xB0, 0, 0, 0, 0, 0], level: 120)
+        let output = try declaration(bytes, color: bt709)
+        XCTAssertTrue(output.isBT709VideoRange)
+        XCTAssertFalse(try declaration(bytes, color: nil).isBT709VideoRange)
+        bytes[20] = 24 // avgFrameRate in hvcC
+        XCTAssertEqual(try declaration(bytes, color: bt709), output)
     }
 
     func testMalformedAndTruncatedConfigurationsNeverInventACodec() {

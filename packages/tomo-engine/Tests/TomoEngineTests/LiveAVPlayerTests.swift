@@ -8,7 +8,7 @@ import XCTest
 /// it see a declared caption group, and what happens when a pause outlives the window. Opt in with
 /// the TOMO_LIVE_SOURCE_* variables of LivePipelineTests.
 /// TOMO_PLAIN_LOOPBACK: an LL-HLS session is read straight off the loopback instead of through LowLatencyPlayerAsset.
-final class LiveAVPlayerTests: XCTestCase {
+final class LiveAVPlayerTests: PlayerTestCase {
     private func serve(_ session: RemuxSession, onRequest: ((String) -> Void)? = nil) throws -> (LocalHTTPServer, URL) {
         try serveOverLoopback(session, onRequest: onRequest)
     }
@@ -488,19 +488,6 @@ final class LiveAVPlayerTests: XCTestCase {
         let (server, url) = try serve(session)
         defer { server.stop() }
 
-        let player = AVPlayer(url: url)
-        player.play()
-        XCTAssertTrue(spin(seconds: 90) { player.currentItem?.status == .readyToPlay }, "never ready: \(String(describing: player.currentItem?.error))")
-        XCTAssertTrue(spin(seconds: 60) { player.currentTime().seconds >= 8 }, "clock stalled at \(player.currentTime().seconds)s: \(String(describing: player.currentItem?.error))")
-        XCTAssertNil(player.currentItem?.error)
-    }
-
-    /// The server rung: Jellyfin's live transcode master (EVENT playlist, TS segments) plays in
-    /// AVPlayer as returned by PlaybackInfo. Opt in with TOMO_LIVE_SERVER_MASTER=<TranscodingUrl>.
-    func testAVPlayerPlaysTheServerLiveMaster() throws {
-        guard let master = ProcessInfo.processInfo.environment["TOMO_LIVE_SERVER_MASTER"], let url = URL(string: master) else {
-            throw XCTSkip("set TOMO_LIVE_SERVER_MASTER")
-        }
         let player = AVPlayer(url: url)
         player.play()
         XCTAssertTrue(spin(seconds: 90) { player.currentItem?.status == .readyToPlay }, "never ready: \(String(describing: player.currentItem?.error))")

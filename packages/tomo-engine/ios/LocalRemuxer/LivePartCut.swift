@@ -29,6 +29,9 @@ extension RemuxSession {
                 parts.append(LivePart(data: data, size: data.count, duration: 0.001, independent: false))
             }
             rendition.liveParts[segment] = parts
+            if renditionBitrates[rendition.prefix] == nil, let part = parts.first, start != nil {
+                renditionBitrates[rendition.prefix, default: SegmentBitrates()].record(index: segment, bytes: part.size, duration: part.duration)
+            }
         }
         if closing && !parts.isEmpty { rendition.writing.insert(segment) }
         stateLock.unlock()

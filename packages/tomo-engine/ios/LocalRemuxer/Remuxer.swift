@@ -160,7 +160,14 @@ final class RemuxSession {
     let token = UUID().uuidString
     let config: RemuxConfig
     let dir: URL
-    var sourceBandwidth: Int { config.sourceBandwidth > 0 ? config.sourceBandwidth : config.bandwidth }
+    /// Full input cost, including tracks that are dropped on output. Caller holds stateLock.
+    var sourceBandwidth: Int {
+        if let rates = inputBitrates {
+            if rates.total > 0 { return rates.total }
+            return max(rates.video, config.bandwidth)
+        }
+        return config.sourceBandwidth > 0 ? config.sourceBandwidth : config.bandwidth
+    }
 
     let stateLock = NSLock()
     /// Chapter keyframes for the tvOS info panel, from a context of their own; the
@@ -191,6 +198,7 @@ final class RemuxSession {
     /// under the lock.
     var renditions: [Rendition] = []
     var renditionBitrates: [String: SegmentBitrates] = [:]
+    var inputBitrates: InputBitrates?
     var indexedSourcePeak: Int?
     var producingSegment = 0
     /// Seeks the pipeline restarted on, under the lock.
@@ -206,6 +214,26 @@ final class RemuxSession {
     var firstMediaRequestSeen = false
     /// Once the first local VOD picture is served, AVPlayer owns subsequent audio picks.
     var servedOpeningVideo = false
+    /// The first media playlist served and the first video init or segment asked for, each reported once as a stage.
+    var mediaPlaylistReported = false
+    var firstVideoRequestReported = false
+    /// Bound to the master for the session. Movie conversion starts on video demand.
+    var primarySelection: VideoTranscoder.RateSelection?
+    var sdrSelection: VideoTranscoder.SDRSelection?
+    var sdrRejections: [String] = []
+    var detectedFrameRate = 0.0
+
+    /// Read under stateLock so the master and SDR encoder use the same rate.
+    var videoFrameRateLocked: Double {
+        if let rate = inputDescription?.frameRate, rate > 0 { return rate }
+        return config.frameRate > 0 ? config.frameRate : detectedFrameRate
+    }
+
+    var sdrPipeline: VideoRenditionPipeline?
+    // Only video requests select the producer. Audio has an independent cursor.
+    var sdrDemand: Int?
+    // Completed source cuts handed directly to SDR, never HDR cache hits.
+    var directSDR = Set<Int>()
     /// Set once the input hits EOF. `lastProducedSegment` is then the highest
     /// segment the real stream actually yielded, which can be below the last
     /// index the playlist declares when the container runs slightly shorter
@@ -586,7 +614,7 @@ final class RemuxSession {
     /// `LocalRemuxer` forwards to JS as `onEnginePlan`. Set before `start()`.
     var onPlan: (([String: Any]) -> Void)?
 
-    /// One sample per completed segment, on the pipeline thread: how long the
+    /// One sample per completed segment, after publication for VOD. How long the
     /// segment took against how long it plays (src/events.ts reads it).
     var onThroughput: (([String: Any]) -> Void)?
     /// Tier sessions only: `listed` or `declined` once, from the master; `dropped` if it dies later.

@@ -857,7 +857,7 @@ describe("startLocalRemux", () => {
         ],
       }),
     );
-    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 5_000_000, bandwidth: 5_640_000, sourceBandwidth: 5_832_000 });
+    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 5_000_000, videoRateEstimated: false, bandwidth: 5_640_000, sourceBandwidth: 5_832_000 });
   });
 
   it("recovers a missing video rate from the known source total without advertising only audio", async () => {
@@ -871,7 +871,20 @@ describe("startLocalRemux", () => {
         ],
       }),
     );
-    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 5_168_000, bandwidth: 5_808_000, sourceBandwidth: 6_000_000 });
+    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 5_168_000, videoRateEstimated: true, bandwidth: 5_808_000, sourceBandwidth: 6_000_000 });
+  });
+
+  it("keeps video unknown when audio consumes the declared total", async () => {
+    await startLocalRemux(
+      item({
+        MediaSources: [{ Id: "item1", Bitrate: 192_000 }],
+        streams: [
+          { Type: "Video", Codec: "h264", Index: 0 },
+          { Type: "Audio", Codec: "aac", Index: 1, BitRate: 192_000 },
+        ],
+      }),
+    );
+    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 0, bandwidth: 0, sourceBandwidth: 192_000 });
   });
 
   it("recovers a missing video rate from size and runtime when the source total is absent", async () => {
@@ -885,7 +898,7 @@ describe("startLocalRemux", () => {
         ],
       }),
     );
-    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 7_808_000, bandwidth: 8_000_000, sourceBandwidth: 8_000_000 });
+    expect(mockStartRemux.mock.calls[0][0]).toMatchObject({ primaryVideoBandwidth: 7_808_000, videoRateEstimated: true, bandwidth: 8_000_000, sourceBandwidth: 8_000_000 });
   });
 
   it("keeps video and variant rates unknown when only the audio rate is known", async () => {
@@ -1312,12 +1325,7 @@ describe("startLocalRemux", () => {
     expect(subtitles[0].vttUrl).not.toBe("");
   });
 
-  it("carries IsForced through so the rendition can be marked AUTOSELECT=YES", async () => {
-    // Forced tracks used to burn into the picture. As renditions they only
-    // present themselves without being asked for if the flag reaches the
-    // master playlist. It drives AUTOSELECT, never FORCED: a FORCED=YES
-    // rendition is withheld from AVKit's picker and then not applied either,
-    // which cost T05 its only subtitle track (see Remuxer.masterPlaylist).
+  it("passes IsForced to the engine for the forced track only", async () => {
     await startLocalRemux(
       item({
         streams: [
@@ -1355,6 +1363,18 @@ describe("startLocalRemux", () => {
     // The token is a per-session UUID and is deliberately left out, so the
     // recorded plan stays stable enough to pin as a baseline.
     expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video: plan.video, audio: plan.audio });
+
+    const primaryCodecs = "hvc1.2.4.L153.B0";
+    const video = { streamIndex: 0, action: "encode", source: { codec: "prores" }, output: { codec: "hevc", bitRate: 40000000 } };
+    handler!({ ...plan, video, primaryCodecs });
+    expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video, audio: plan.audio, primaryCodecs });
+
+    const localSdr = { codecs: "hvc1.2.4.L120.B0", width: 1920, height: 1080 };
+    handler!({ ...plan, localSdr });
+    expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video: plan.video, audio: plan.audio, localSdr });
+    const sdrRejections = ["hevcMain (expected limited-range BT.709)", "h264 (encoder setup failed)"];
+    handler!({ ...plan, sdrRejections });
+    expect(mockProbeEmit).toHaveBeenCalledWith("enginePlan", { video: plan.video, audio: plan.audio, sdrRejections });
   });
 
   it("records the engine's tier verdict for this session only", async () => {

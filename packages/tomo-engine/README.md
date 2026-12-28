@@ -158,8 +158,10 @@ playlist loader directly. See `NOTICE.md` for the licenses of the linked librari
 ## Host tests
 
 ```sh
-swift test --package-path packages/tomo-engine
+npm run test:engine
 ```
+
+From the repository root. It generates the media the tests read; a bare `swift test` skips the tests that need it.
 
 ## Releasing
 

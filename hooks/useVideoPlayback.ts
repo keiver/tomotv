@@ -31,7 +31,7 @@ import { audioPlayerManager } from "@/services/audioPlayerManager";
 import * as syncPlayManager from "@/services/syncPlayManager";
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { logger } from "@/utils/logger";
-import { prepareMultiAudioPlayback, shouldUseMultiAudio, isMultiAudioAvailable, getAudioTracks } from "@/services/multiAudioLoader";
+import { observeFailedItems, hasFailedItem, prepareMultiAudioPlayback, shouldUseMultiAudio, isMultiAudioAvailable, getAudioTracks } from "@/services/multiAudioLoader";
 import {
   belowRealtime,
   canRemuxLocally,
@@ -108,6 +108,7 @@ import { deviceSubtitles } from "@/services/subtitles/store";
 import { videoPlayerReducer, type PlaybackMode, type PlaybackTransport, type VideoPlayerState } from "./videoPlayback/machine";
 import {
   automaticRetryDelay,
+  boundsOpen,
   engineSpentWithoutServer,
   isPermanentLiveError,
   planErrorRecovery,
@@ -255,10 +256,7 @@ export interface VideoPlaybackResult {
    * (a pinned quality preset). null = prop omitted (Auto / non-gateway).
    */
   maxBitRate: number | null;
-  /**
-   * Slipstream rung sessions: RNV preferredForwardBufferDuration, so AVPlayer starts a segment
-   * ahead instead of buffering its own default. null everywhere else.
-   */
+  /** AVPlayer forward buffer preference in seconds. Null leaves buffering automatic. */
   forwardBufferSeconds: number | null;
 
   /**
@@ -409,6 +407,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   const retryWindowStartRef = useRef<number | null>(null);
   // The engine took its one fresh session after a failure; with the server ruled out, the next failure is final.
   const gatewayRetriedRef = useRef(false);
+  const failedItemRef = useRef<string | null>(null);
   const retryingForMs = useCallback(() => (retryWindowStartRef.current === null ? 0 : Date.now() - retryWindowStartRef.current), []);
   const resumePausedRef = useRef<boolean | null>(null);
   const gatewayRecoveryRef = useRef<{ token: string; attempt: number; position: number; timer: ReturnType<typeof setTimeout> } | null>(null);
@@ -425,9 +424,6 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   const lastLinkBpsRef = useRef(0);
   // When AVPlayer's buffer was last reported to the engine, and whether a seek emptied it since.
   const bufferReportRef = useRef({ at: 0, sinceSeek: true });
-  // The playing variant's declared bitrate (0 = none yet). RNV reports only changes and never
-  // resets its last value per source, so neither does this.
-  const variantBpsRef = useRef(0);
   // True while the session rides the Slipstream tier as its survival floor: the
   // engine primary is unproducible on this link by design, so primary-starvation
   // teardowns (stall restart, engineStarving handover) are suppressed. The plain
@@ -619,6 +615,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   // The engine lane is spent for this held item, so its subtitles stop being a reason to
   // reach for it. A download plays: losing the sidecar beats losing the film.
   const heldEngineSpentRef = useRef<boolean>(false);
+  // The engine produced its first segment in realtime this attempt: the link is cleared, a slow open is the player's.
+  const engineProvenRef = useRef<boolean>(false);
 
   // Token of the on-device remux session THIS player instance started. Per
   // instance on purpose: two players are briefly mounted at once during a
@@ -961,8 +959,20 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   const [videoMaxBitRate, setVideoMaxBitRate] = useState<number | null>(null);
   /** The viewer's audio track, re-applied by position after a rebuild; undefined = AVPlayer's own pick. */
   const [selectedAudioTrack, setSelectedAudioTrack] = useState<SelectedTrack | undefined>(undefined);
-  /** preferredForwardBufferDuration for rung-lane sessions; null (AVPlayer's own threshold) elsewhere. */
+  // Access logs may never supply a usable bitrate. Keep the source estimate until they do.
+  // Undefined means no estimate yet. Null explicitly requests automatic buffering.
+  const steadyBufferRef = useRef<number | null | undefined>(undefined);
+  // A retained player can omit an unchanged bitrate on reopen. Only reuse its own reports.
+  const [reportedBuffers] = useState(() => new WeakMap<VideoRef, number | null>());
   const [forwardBufferSeconds, setForwardBufferSeconds] = useState<number | null>(null);
+  const resetItemBuffer = useCallback((item: JellyfinVideoItem, mode: PlaybackMode, transport: PlaybackTransport) => {
+    const vodGateway = transport === "gateway" && !isLiveRef.current;
+    const ladder = vodGateway && tierDeclaredFor(localRemuxTokenRef.current);
+    const localVod = vodGateway && mode === "localRemux" && !ladder;
+    const sourceBps = localVod ? (item.MediaSources?.[0]?.Bitrate ?? 0) : 0;
+    steadyBufferRef.current = sourceBps > 0 && Number.isFinite(sourceBps) ? forwardBufferFor(sourceBps, "source") : undefined;
+    setForwardBufferSeconds(ladder ? SLIPSTREAM_FORWARD_BUFFER_SECONDS : (steadyBufferRef.current ?? null));
+  }, []);
 
   /** Resume handed to AVFoundation with the source (Mac). See VideoPlaybackResult. */
   const [startPositionMs, setStartPositionMs] = useState<number | null>(null);
@@ -1199,6 +1209,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
          */
         const runEnginePreflight = async (engineUrl: string, serverVideoOnly = false): Promise<boolean> => {
           setPlaybackStage("reading");
+          engineProvenRef.current = false;
           // Pre-flight: the engine times segment 0 before AVPlayer is bound. Below realtime
           // means the server lane with nothing on screen to restart; the deadline is the
           // engine's own 20 s segment deadline. Later samples feed the mid-play watch.
@@ -1327,7 +1338,6 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             // costs a server encode: 0.6 Mb/s took 38s to a first frame. Two server segments is
             // enough to ride out the encoder's warm-up, which one is not (measured: segment 1
             // landed 0.3s late and AVPlayer then rebuffered for 12s).
-            setForwardBufferSeconds(SLIPSTREAM_FORWARD_BUFFER_SECONDS);
             probeEmit("preflight", { produceSeconds: null, segmentSeconds: null, readSeconds: null, thermal: "unknown", remembered: false, keptForTier: true });
             logger.info("Ladder offered, opening without timing the engine primary", { service: "useVideoPlayback" });
           } else {
@@ -1438,6 +1448,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
                   ? new IdentifiedError(PLAYBACK_ERROR_IDS.ENGINE_NODATA, `the stream delivered no data in ${waitedMs / 1000}s`)
                   : new IdentifiedError(PLAYBACK_ERROR_IDS.ENGINE_NOSEG, `engine produced no segment within ${waitedMs / 1000}s`);
             }
+            if (sample && !keptFor) engineProvenRef.current = true;
           }
           return true;
         };
@@ -1639,9 +1650,10 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             onTierLaneRef.current = false;
             copyOnlyRef.current = false;
             setVideoMaxBitRate(null);
-            setForwardBufferSeconds(null);
           }
+          resetItemBuffer(item, preparedMode, preparedTransport);
           retryProgressStartRef.current = null;
+          failedItemRef.current = null;
           lastTickRef.current = null;
           // The player's wait belongs to what feeds it: the server's stream, the file itself, or the engine.
           setPlaybackStage(preparedTransport === "server" ? "server" : preparedTransport === "direct" ? "reading" : "player");
@@ -1929,7 +1941,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     // The flag is read from its ref, never taken as a dependency: the fallback path
     // above sets it mid-run and a dependency here re-entered this effect on top of
     // itself. `state` is what legitimately re-runs it, the retry dispatches RETRY.
-  }, [state, videoId, handOverToServer, restartAtPlayhead, retryingForMs, liveChannel, viewerPaused, endLiveStart]);
+  }, [state, videoId, handOverToServer, restartAtPlayhead, retryingForMs, liveChannel, viewerPaused, endLiveStart, resetItemBuffer]);
 
   /**
    * Step 3: Create video ref for Video component
@@ -2212,13 +2224,15 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             }
 
             stablePlaybackTimerRef.current = setTimeout(() => {
-              if (isMountedRef.current && isPlayingRef.current) {
+              if (isMountedRef.current && streamGenerationRef.current === generation && isPlayingRef.current) {
                 logger.debug("Stable playback detected", { service: "useVideoPlayback" });
                 hasStablePlaybackRef.current = true;
                 resetPlaybackStages();
                 // Past startup AVPlayer builds the deep buffer a link drop is survived on (6s held
                 // stalled 37s on 30 -> 1.5 Mb/s), bounded in bytes for a variant rate that exhausts memory.
-                setForwardBufferSeconds(forwardBufferFor(variantBpsRef.current));
+                const player = videoRef.current;
+                const target = steadyBufferRef.current;
+                setForwardBufferSeconds(target === undefined && player ? (reportedBuffers.get(player) ?? null) : (target ?? null));
                 setImmediate(() => {
                   if (!isMountedRef.current || streamGenerationRef.current !== generation) return;
                   setHasStablePlayback(true);
@@ -2236,7 +2250,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         }
       }
     },
-    [paused, state.type, noteLiveStart],
+    [paused, state.type, noteLiveStart, reportedBuffers],
   );
 
   const onBuffer = useCallback(
@@ -2511,8 +2525,8 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         logger.error("Playback error", error, { service: "useVideoPlayback" });
       }
 
-      const errorMessage = getPlaybackErrorMessage(errorType);
       const serverOff = serverOffForError(error.error, errorType, videoDetails ? serverTranscodeBlock(videoDetails) : null, playsFromDisk(videoId));
+      const errorMessage = decision.engineSpent && serverOff?.by === "device" && errorType === PlaybackErrorType.UNKNOWN ? t("player.error.localPlaybackFailed") : getPlaybackErrorMessage(errorType);
       const ref = { id: errorIdOf(error.error, PLAYBACK_ERROR_IDS.AVPLAYER), lane: laneTagFor(transportRef.current, playsFromDisk(videoId)), native: nativeErrorOf(error.error) };
 
       // Deferred a tick: onError arrives from a native callback.
@@ -2533,13 +2547,50 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     [videoId, videoDetails, hasTriedCredentialRefresh, hasTriedSeekRecovery, restartAtPlayhead, retryingForMs, viewerPaused, liveChannel],
   );
 
+  const onItemFailed = useCallback(
+    (uri: string, error: OnVideoErrorData) => {
+      const token = localRemuxTokenRef.current;
+      if (!isMountedRef.current || !token || uri !== streamUrlRef.current || failedItemRef.current === uri) return;
+      if (transportRef.current !== "gateway" || isLiveRef.current || playsFromDisk(videoId) || currentModeRef.current !== "localRemux") return;
+      failedItemRef.current = uri;
+      probeEmit("itemFailed", { position: currentTimeRef.current });
+      if (gatewayRecoveryRef.current) clearTimeout(gatewayRecoveryRef.current.timer);
+      gatewayRecoveryRef.current = null;
+      handlePlaybackError(error);
+    },
+    [handlePlaybackError, videoId],
+  );
+
+  useEffect(() => {
+    if (skip || !streamUrl || streamTransport !== "gateway") return;
+    return observeFailedItems(({ uri, ...error }) => onItemFailed(uri, { error, uri } as OnVideoErrorData));
+  }, [skip, streamUrl, streamTransport, onItemFailed]);
+
   const onError = useCallback(
-    (error: OnVideoErrorData) => {
+    async (error: OnVideoErrorData) => {
       if (!isMountedRef.current) return;
       const failedUri = (error as OnVideoErrorData & { uri?: string }).uri;
-      if (failedUri && playerSourceUrl(failedUri) !== streamUrlRef.current) return;
+      const source = streamUrlRef.current;
+      if (failedUri && playerSourceUrl(failedUri) !== source) return;
+      if (source && failedItemRef.current === source) return;
       const token = localRemuxTokenRef.current;
-      if (transportRef.current !== "gateway" || !token || isLiveRef.current || playsFromDisk(videoId) || classifyPlaybackError(error.error) !== PlaybackErrorType.STALLED) {
+      if (transportRef.current !== "gateway" || !token || isLiveRef.current || playsFromDisk(videoId)) {
+        handlePlaybackError(error);
+        return;
+      }
+      if (source && currentModeRef.current === "localRemux") {
+        const generation = streamGenerationRef.current;
+        const pausedAtError = autoPlayTriggeredRef.current ? viewerPaused() : null;
+        const status = hasFailedItem(source);
+        const failed = status && (await status);
+        if (!isMountedRef.current || streamUrlRef.current !== source || generation !== streamGenerationRef.current || localRemuxTokenRef.current !== token || failedItemRef.current === source) return;
+        if (failed) {
+          resumePausedRef.current ??= pausedAtError;
+          onItemFailed(source, error);
+          return;
+        }
+      }
+      if (classifyPlaybackError(error.error) !== PlaybackErrorType.STALLED) {
         handlePlaybackError(error);
         return;
       }
@@ -2596,7 +2647,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         })
         .catch(recoverItem);
     },
-    [handlePlaybackError, videoId, videoDetails],
+    [handlePlaybackError, videoId, videoDetails, onItemFailed, viewerPaused],
   );
 
   useEffect(() => {
@@ -3286,10 +3337,10 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
   useEffect(() => {
     if (skip || state.type !== "INITIALIZING_PLAYER") return;
     const live = isLiveRef.current;
-    const boundsNonLive = transportRef.current === "gateway" || currentModeRef.current === "localRemux" || currentModeRef.current === "direct";
-    if (!live && !boundsNonLive) return;
-    // The engine reading the original on a link that is no reason to ask the server: a slow open is waited out.
-    if (!live && currentModeRef.current === "localRemux" && videoDetails && !playsFromDisk(videoDetails.Id) && !linkRungsAllowed(videoDetails)) return;
+    // The engine reading the original on a link that is no reason to ask the server: a slow open is waited out,
+    // until the engine has shown it keeps up (engineProvenRef), when a player that still does not open is the fault.
+    const linkHeld = videoDetails != null && currentModeRef.current === "localRemux" && !playsFromDisk(videoDetails.Id) && !linkRungsAllowed(videoDetails);
+    if (!boundsOpen({ live, gateway: transportRef.current === "gateway", mode: currentModeRef.current, linkHeld, engineProven: engineProvenRef.current })) return;
     const attempt = requestIdRef.current;
     const source = streamUrlRef.current;
     const ms = live ? LIVE_START_DEADLINE_MS : VOD_OPEN_DEADLINE_MS;
@@ -3461,13 +3512,17 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
     [reportPauseChange, liveChannel, noteLiveStart],
   );
 
-  const onBandwidthUpdate = useCallback((event: OnBandwidthUpdateData) => {
-    if (!isMountedRef.current || Platform.OS !== "ios" || !Number.isFinite(event.bitrate) || event.bitrate <= 0) return;
-    probeEmit("access", { indicated: event.bitrate, position: currentTimeRef.current });
-    variantBpsRef.current = event.bitrate;
-    logger.info("Variant bitrate", { service: "useVideoPlayback", bps: event.bitrate, stable: hasStablePlaybackRef.current });
-    if (hasStablePlaybackRef.current) setForwardBufferSeconds(forwardBufferFor(event.bitrate));
-  }, []);
+  const onBandwidthUpdate = useCallback(
+    (event: OnBandwidthUpdateData) => {
+      if (!isMountedRef.current || Platform.OS !== "ios" || !Number.isFinite(event.bitrate) || event.bitrate <= 0) return;
+      probeEmit("access", { indicated: event.bitrate, position: currentTimeRef.current });
+      steadyBufferRef.current = forwardBufferFor(event.bitrate);
+      if (videoRef.current) reportedBuffers.set(videoRef.current, steadyBufferRef.current);
+      logger.info("Variant bitrate", { service: "useVideoPlayback", bps: event.bitrate, stable: hasStablePlaybackRef.current });
+      if (hasStablePlaybackRef.current) setForwardBufferSeconds(steadyBufferRef.current);
+    },
+    [reportedBuffers],
+  );
 
   useEffect(() => {
     if (forwardBufferSeconds !== null) logger.info("Forward buffer", { service: "useVideoPlayback", seconds: forwardBufferSeconds });
@@ -3521,6 +3576,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         // The fresh master carries the playhead as its start; the new item needs no seek.
         seekToPositionAfterLoadRef.current = null;
         setStartPositionMs(null);
+        resetItemBuffer(details, currentModeRef.current, transportRef.current);
         streamGenerationRef.current += 1;
         streamUrlRef.current = url;
         setStreamUrl(url);
@@ -3528,7 +3584,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         dispatch({ type: "STREAM_REPLACED", streamUrl: url });
       });
     },
-    [restartAtPlayhead, videoDetails, viewerPaused],
+    [restartAtPlayhead, videoDetails, viewerPaused, resetItemBuffer],
   );
 
   /**

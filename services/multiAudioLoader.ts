@@ -16,12 +16,25 @@
  * Updated: January 24, 2026 - Added patch-package for react-native-video custom protocol support
  */
 
-import { NativeModules, Platform } from "react-native";
+import { NativeEventEmitter, NativeModules, Platform } from "react-native";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 import { audioCatalogue } from "@/services/jellyfin/audioTracks";
 import { logger } from "@/utils/logger";
 
 const { MultiAudioResourceLoader } = NativeModules;
+
+export type FailedPlayerItem = { uri: string; domain: string; code: number; localizedDescription: string };
+
+export function observeFailedItems(listener: (failure: FailedPlayerItem) => void): (() => void) | undefined {
+  if (typeof MultiAudioResourceLoader?.hasFailedItem !== "function") return;
+  const subscription = new NativeEventEmitter<{ onRemuxItemFailed: [FailedPlayerItem] }>(MultiAudioResourceLoader).addListener("onRemuxItemFailed", listener);
+  return () => subscription.remove();
+}
+
+/** The video component can report an error before the item status event reaches JS. */
+export function hasFailedItem(uri: string): Promise<boolean> | undefined {
+  return MultiAudioResourceLoader?.hasFailedItem?.(uri)?.catch(() => false);
+}
 
 /**
  * Audio track information for native module

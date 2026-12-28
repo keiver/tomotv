@@ -12,14 +12,8 @@
 //  only the encode, which runs on dedicated silicon; the software decode is
 //  identical and is the dominant cost either way.
 //
-//  Input contract (verified against FFmpeg's videotoolboxenc.c, not assumed):
-//  h264_videotoolbox accepts exactly nv12 and yuv420p, both 8-bit. Anything
-//  else has to be converted, which is what lets 4:2:2, 10-bit and full-range
-//  sources (MJPEG, FFV1, HuffYUV, 10-bit VP9) reach the encoder at all.
-//
-//  Two conversion paths. yuv420p/yuvj420p/nv12 wrap straight out of the decoder
-//  (CVPixelBufferCreateWithPlanarBytes, no copy) and go through a
-//  VTPixelTransferSession. Everything else goes through libswscale, into the encoder's own layout.
+//  Local HDR-to-SDR renditions can feed pooled VideoToolbox surfaces directly
+//  to the encoder. Other conversions use the existing NV12 or P010 path.
 //
 //  Interlaced sources go through libavfilter's bwdif (single-rate, one frame
 //  out per frame in) BEFORE the conversion. The filter lives in the FFmpeg
@@ -28,7 +22,9 @@
 //  every Debug build.
 //
 
+import CoreImage
 import CoreVideo
+import Metal
 import Foundation
 import Libavcodec
 import Libavfilter
@@ -80,15 +76,28 @@ final class VideoTranscoder {
     /// Output frame of the filter, reused across frames.
     private var filtered: UnsafeMutablePointer<AVFrame>?
 
-    /// Set when the next frame sent to the encoder must be an IDR.
+    /// Set when the next frame submitted for conversion must be an IDR.
     private var keyframeRequested = false
-    /// Where the next segment starts, and the time of the last frame sent to the encoder.
+    /// Where the next segment starts, and the time of the last frame submitted for conversion.
     private var segmentStartSeconds: Double?
     private var lastSentSeconds: Double?
     /// A frame closer than this to the last one encoded is dropped; 0 keeps every frame.
     private var minFrameTicks: Int64 = 0
     private var lastEncodedPts: Int64?
-    /// SDR output (see init): every frame goes through the tagged pixel transfer.
+    typealias SDRCompletion = () throws -> Void
+    typealias SDRRender = (CVPixelBuffer, CVPixelBuffer, CGColorSpace) throws -> SDRCompletion
+    private struct Render {
+        let source: CVPixelBuffer
+        let destination: CVPixelBuffer
+        let transferName: String
+        let wait: SDRCompletion
+    }
+    // Only the previous frame survives between calls. Submit the next before waiting.
+    private var pending: (frame: UnsafeMutablePointer<AVFrame>, render: Render)?
+    private var renderSDR: SDRRender?
+    private var streamTransfer = AVCOL_TRC_UNSPECIFIED
+    private static let pq = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
+    private static let hlg = CGColorSpace(name: CGColorSpace.itur_2100_HLG)
     private let sdr: Bool
     /// The container declares more than 8 bits, so the SDR path keeps 10 bits until the transfer.
     private var sourceDeep = false
@@ -120,6 +129,142 @@ final class VideoTranscoder {
         default:
             return true
         }
+    }
+
+    enum EncoderProfile {
+        case hevcMain10, hevcMain, h264
+
+        var codec: AVCodecID { self == .h264 ? AV_CODEC_ID_H264 : AV_CODEC_ID_HEVC }
+
+        var profile: String {
+            switch self {
+            case .hevcMain10: return "main10"
+            case .hevcMain: return "main"
+            case .h264: return "high"
+            }
+        }
+    }
+
+    struct SDRSelection {
+        let settings: SDRSettings
+        let configuration: VideoCodecDeclaration.Configuration
+    }
+
+    struct RateSelection {
+        let target: Int
+        let configuration: VideoCodecDeclaration.Configuration
+    }
+
+    // VideoToolbox picks the level. Only a level overflow warrants reducing the
+    // target. Keep the best verified result across at most eight bisections.
+    static func selectRate(_ target: Int, probe: (Int) -> VideoCodecDeclaration.ProbeResult) -> RateSelection? {
+        var best: RateSelection?
+        var lower = 0
+        var upper = target
+        var rate = target
+        for _ in 0...8 {
+            switch probe(rate) {
+            case .accepted(let output):
+                best = RateSelection(target: rate, configuration: output)
+                if rate == target { return best }
+                lower = rate
+            case .levelExceeded:
+                upper = rate
+            case .rejected:
+                return best
+            }
+            guard upper - lower > 1 else { break }
+            rate = lower + (upper - lower) / 2
+        }
+        return best
+    }
+
+    struct SDRSettings {
+        let width: Int32
+        let height: Int32
+        let frameRate: Double
+        private(set) var target: Int
+        var sampleAspectRatio: AVRational?
+        var encoder: EncoderProfile = .hevcMain
+
+        init(width: Int32, height: Int32, frameRate: Double, sourceVideoRate: Int) {
+            self.width = width
+            self.height = height
+            self.frameRate = frameRate.isFinite && frameRate > 0 ? frameRate : 30
+            target = max(0, sourceVideoRate)
+        }
+
+        func selectingEncoder(main10: Bool, probe: (Self) -> VideoCodecDeclaration.ProbeResult) -> SDRSelection? {
+            let available: [EncoderProfile] = main10 ? [.hevcMain10, .hevcMain, .h264] : [.hevcMain, .h264]
+            for encoder in available {
+                var candidate = self
+                candidate.encoder = encoder
+                if let selected = VideoTranscoder.selectRate(target, probe: { rate in
+                    candidate.target = rate
+                    return probe(candidate)
+                }) {
+                    candidate.target = selected.target
+                    return SDRSelection(settings: candidate, configuration: selected.configuration)
+                }
+            }
+            return nil
+        }
+    }
+
+    /// Checks codec and transfer only. Dolby Vision compatibility and device support are evaluated separately.
+    static func matchesSupportedHdrInput(transfer: AVColorTransferCharacteristic, codec: AVCodecID) -> Bool {
+        (codec == AV_CODEC_ID_HEVC || codec == AV_CODEC_ID_AV1) && (transfer == AVCOL_TRC_SMPTE2084 || transfer == AVCOL_TRC_ARIB_STD_B67)
+    }
+
+    static func matchesSupportedHdrInput(stream: UnsafeMutablePointer<AVStream>) -> Bool {
+        let par = stream.pointee.codecpar!
+        return matchesSupportedHdrInput(transfer: par.pointee.color_trc, codec: par.pointee.codec_id)
+    }
+
+    static func hdrSpace(_ transfer: AVColorTransferCharacteristic) -> (space: CFString, name: String)? {
+        switch transfer {
+        case AVCOL_TRC_SMPTE2084: return (CGColorSpace.itur_2100_PQ, "pq")
+        case AVCOL_TRC_ARIB_STD_B67: return (CGColorSpace.itur_2100_HLG, "hlg")
+        default: return nil
+        }
+    }
+
+    /// Reuse one Metal context per run. Wait for GPU errors before handing the surface to the encoder.
+    static func metalRenderer() -> SDRRender? {
+        guard let device = MTLCreateSystemDefaultDevice(), let output = CGColorSpace(name: CGColorSpace.itur_709) else { return nil }
+        let context = CIContext(mtlDevice: device, options: [.cacheIntermediates: false])
+        return { source, dst, input in
+            try autoreleasepool {
+                let image = CIImage(cvPixelBuffer: source, options: [.colorSpace: input, .toneMapHDRtoSDR: true])
+                let size = CGSize(width: CVPixelBufferGetWidth(dst), height: CVPixelBufferGetHeight(dst))
+                let scaled = image.transformed(by: CGAffineTransform(scaleX: size.width / image.extent.width,
+                                                                     y: size.height / image.extent.height))
+                let target = CIRenderDestination(pixelBuffer: dst)
+                target.colorSpace = output
+                let task = try context.startTask(toRender: scaled, to: target)
+                return {
+                    try autoreleasepool {
+                        try withExtendedLifetime((source, dst, target)) {
+                            _ = try task.waitUntilCompleted()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// A fragmented MP4 map has no samples to estimate a rate from.
+    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, settings: SDRSettings,
+                        renderer: () -> SDRRender? = metalRenderer) -> VideoTranscoder? {
+        let hardware = DeviceDecode.canDecode(stream: stream)
+        func open(_ render: SDRRender?) -> VideoTranscoder? {
+            VideoTranscoder(inputStream: stream, hardwareDecode: hardware, sdr: true, renderSDR: render, sdrSettings: settings)
+        }
+        if hardware, matchesSupportedHdrInput(stream: stream), let render = renderer() {
+            if let converter = open(render) { return converter }
+            NSLog("[VideoTranscoder] Surface setup failed, retrying SDR with software frames")
+        }
+        return open(nil)
     }
 
     /// Interlaced by the demuxer's field order, or by the SPS where live TS leaves it unknown.
@@ -193,11 +338,11 @@ final class VideoTranscoder {
     ///   boundary is always one, so this only bounds the GOP between boundaries.
     /// - Parameter maxHeight/maxFrameRate: 0 keeps the source's; `hardwareDecode` decodes through VideoToolbox when it can;
     ///   `quiet` skips the conversion log line, for callers that make one transcoder per short job.
-    /// - Parameter sdr: H.264 High 4.0, 8-bit, BT.709, fitted inside `maxWidth` x `maxHeight`; a PQ or HLG
-    ///   source is tone-mapped by the pixel transfer, which reads the decoded frame's own colour tags.
-    init?(inputStream: UnsafeMutablePointer<AVStream>, keyframeInterval: Double = 6.0, maxBitrate: Int64 = 12_000_000, openEncoder: Bool = true,
+    /// - Parameter sdr: BT.709 output, a PQ or HLG source tone-mapped using the decoded frame's color tags. With
+    ///   `sdrSettings` use the selected rendition encoder. I-frame previews use H.264 High 4.0.
+    init?(inputStream: UnsafeMutablePointer<AVStream>, videoRate: Int? = nil, keyframeInterval: Double = 6.0, maxBitrate: Int64? = nil, openEncoder: Bool = true,
           maxHeight: Int32 = 0, maxFrameRate: Int32 = 0, hardwareDecode: Bool = false, quiet: Bool = false,
-          maxWidth: Int32 = 0, sdr: Bool = false) {
+          maxWidth: Int32 = 0, sdr: Bool = false, renderSDR: SDRRender? = nil, sdrSettings: SDRSettings? = nil) {
         conversionLogged = quiet
         self.sdr = sdr
         let params = inputStream.pointee.codecpar!
@@ -273,9 +418,10 @@ final class VideoTranscoder {
         // Interlaced sources take the 8-bit path; 10-bit interlaced content
         // essentially does not exist. So does a device that cannot decode Main 10:
         // the output has to be something its AVPlayer opens.
-        let tenBit = !sdr && sourceDepth > 8 && !deinterlacing && DeviceDecode.main10ForEncoder
+        let tenBit = sdr ? sdrSettings?.encoder == .hevcMain10 : sourceDepth > 8 && !deinterlacing && DeviceDecode.main10ForEncoder
         sourceDeep = sourceDepth > 8
-        let encoderName = tenBit ? "hevc_videotoolbox" : "h264_videotoolbox"
+        let hevc = sdrSettings.map { $0.encoder.codec == AV_CODEC_ID_HEVC } ?? tenBit
+        let encoderName = hevc ? "hevc_videotoolbox" : "h264_videotoolbox"
 
         guard let encCodec = avcodec_find_encoder_by_name(encoderName),
               let encCtx = avcodec_alloc_context3(encCodec) else {
@@ -296,17 +442,27 @@ final class VideoTranscoder {
             encCtx.pointee.width = params.pointee.width
             encCtx.pointee.height = params.pointee.height
         }
-        // nv12 and p010 are what VideoToolbox wants natively and what
-        // VTPixelTransferSession produces, so the encoder is pinned to them
-        // rather than to yuv420p.
         encCtx.pointee.pix_fmt = tenBit ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12
-        encCtx.pointee.sample_aspect_ratio = params.pointee.sample_aspect_ratio
+        if sdr, let renderSDR, let device = decCtx.pointee.hw_device_ctx {
+            guard let pool = av_hwframe_ctx_alloc(device) else { return nil }
+            encCtx.pointee.hw_frames_ctx = pool
+            let frames = UnsafeMutableRawPointer(pool.pointee.data).assumingMemoryBound(to: AVHWFramesContext.self)
+            frames.pointee.format = AV_PIX_FMT_VIDEOTOOLBOX
+            frames.pointee.sw_format = encCtx.pointee.pix_fmt
+            frames.pointee.width = encCtx.pointee.width
+            frames.pointee.height = encCtx.pointee.height
+            guard av_hwframe_ctx_init(pool) >= 0 else { return nil }
+            encCtx.pointee.pix_fmt = AV_PIX_FMT_VIDEOTOOLBOX
+            self.renderSDR = renderSDR
+            streamTransfer = params.pointee.color_trc
+        }
+        encCtx.pointee.sample_aspect_ratio = sdrSettings?.sampleAspectRatio ?? params.pointee.sample_aspect_ratio
 
         // The encoder runs on the input stream's clock (see encoderTimeBase).
         encCtx.pointee.time_base = inputStream.pointee.time_base
         encoderTimeBase = inputStream.pointee.time_base
 
-        var guessed = av_guess_frame_rate(nil, inputStream, nil)
+        var guessed = sdrSettings.map { av_d2q($0.frameRate, 100_000) } ?? av_guess_frame_rate(nil, inputStream, nil)
         if maxFrameRate > 0, guessed.num <= 0 || guessed.den <= 0 || Double(guessed.num) / Double(guessed.den) > Double(maxFrameRate) {
             guessed = AVRational(num: maxFrameRate, den: 1)
             let tb = inputStream.pointee.time_base
@@ -318,18 +474,34 @@ final class VideoTranscoder {
         // B-frames complicate DTS across fragment boundaries for no real gain
         // at these bitrates.
         encCtx.pointee.max_b_frames = 0
-        encCtx.pointee.bit_rate = min(params.pointee.bit_rate > 0 ? params.pointee.bit_rate : maxBitrate, maxBitrate)
+        if let maxBitrate {
+            // Clips and scrub previews have their own output budgets.
+            encCtx.pointee.bit_rate = min(params.pointee.bit_rate > 0 ? params.pointee.bit_rate : maxBitrate, maxBitrate)
+        } else {
+            encCtx.pointee.bit_rate = Int64(sdrSettings?.target ?? videoRate ?? InputProbe.streamBitrate(inputStream.pointee))
+        }
         encCtx.pointee.flags |= AV_CODEC_FLAG_GLOBAL_HEADER
         // Favour throughput over compression: this races playback.
         av_opt_set(encCtx.pointee.priv_data, "realtime", "1", 0)
         if sdr {
-            // Pinned so the I-frame line's CODECS (avc1.640028) is known before any frame is made.
-            av_opt_set(encCtx.pointee.priv_data, "profile", "high", 0)
-            av_opt_set(encCtx.pointee.priv_data, "level", "4.0", 0)
+            if let sdrSettings {
+                guard av_opt_set(encCtx.pointee.priv_data, "profile", sdrSettings.encoder.profile, 0) >= 0 else { return nil }
+            } else {
+                // Pinned so the I-frame line's CODECS (avc1.640028) is known before any frame is made.
+                av_opt_set(encCtx.pointee.priv_data, "profile", "high", 0)
+                av_opt_set(encCtx.pointee.priv_data, "level", "4.0", 0)
+            }
             encCtx.pointee.color_primaries = AVCOL_PRI_BT709
             encCtx.pointee.color_trc = AVCOL_TRC_BT709
             encCtx.pointee.colorspace = AVCOL_SPC_BT709
             encCtx.pointee.color_range = AVCOL_RANGE_MPEG
+        } else if tenBit && Self.matchesSupportedHdrInput(stream: inputStream) {
+            // AV1 on a device without AV1 decode can reach the local reader as
+            // Main 10 HEVC. Its map must still describe the source transfer.
+            encCtx.pointee.color_primaries = params.pointee.color_primaries
+            encCtx.pointee.color_trc = params.pointee.color_trc
+            encCtx.pointee.colorspace = params.pointee.color_space
+            encCtx.pointee.color_range = params.pointee.color_range
         }
 
         guard avcodec_open2(encCtx, encCodec, nil) >= 0 else {
@@ -345,6 +517,11 @@ final class VideoTranscoder {
     }
 
     deinit {
+        if let pending {
+            try? pending.render.wait()
+            var frame: UnsafeMutablePointer<AVFrame>? = pending.frame
+            av_frame_free(&frame)
+        }
         avcodec_free_context(&decoder)
         avcodec_free_context(&encoder)
         av_frame_free(&frame)
@@ -363,7 +540,7 @@ final class VideoTranscoder {
         avcodec_parameters_free(&encoderParameters)
     }
 
-    /// The next frame sent to the encoder becomes an IDR.
+    /// The next frame submitted for conversion becomes an IDR.
     func forceKeyframeNext() {
         keyframeRequested = true
     }
@@ -413,7 +590,8 @@ final class VideoTranscoder {
                 _ = av_buffersrc_add_frame(filterSrc, nil)
                 drainFilter(emit: emit)
             }
-            drainEncoder(sending: nil, emit: emit)
+            finishPending(emit: emit)
+            if !failed { drainEncoder(sending: nil, emit: emit) }
         }
     }
 
@@ -424,7 +602,8 @@ final class VideoTranscoder {
             if let last = lastEncodedPts, pts < last + minFrameTicks { return }
             lastEncodedPts = pts
         }
-        guard let input = converted(from: source) else {
+        var render: Render?
+        guard let input = converted(from: source, render: &render) else {
             failed = true
             return
         }
@@ -437,7 +616,42 @@ final class VideoTranscoder {
         lastSentSeconds = seconds
         input.pointee.pict_type = keyframeRequested || opensSegment ? AV_PICTURE_TYPE_I : AV_PICTURE_TYPE_NONE
         keyframeRequested = false
+        finishPending(emit: emit)
+        if let render {
+            // Transfer ownership of the pool frame so destinationBuffer cannot reuse it.
+            converted = nil
+            pending = (input, render)
+        } else if !failed {
+            drainEncoder(sending: input, emit: emit)
+        }
+    }
+
+    private func finishPending(emit: (UnsafeMutablePointer<AVPacket>) -> Void) {
+        guard let (input, render) = pending else { return }
+        pending = nil
+        var owned: UnsafeMutablePointer<AVFrame>? = input
+        defer { av_frame_free(&owned) }
+        do {
+            try render.wait()
+            if toneMapReport == nil {
+                let report = "Metal \(render.transferName) -> bt709"
+                toneMapReport = report
+                NSLog("[VideoTranscoder] %@", report)
+            }
+        } catch {
+            disableMetal(error)
+            guard transferPixels(from: render.source, to: render.destination) else {
+                failed = true
+                return
+            }
+        }
         drainEncoder(sending: input, emit: emit)
+    }
+
+    private func disableMetal(_ error: Error) {
+        renderSDR = nil
+        toneMapReport = nil
+        NSLog("[VideoTranscoder] Metal render failed, using pixel transfer: %@", String(describing: error))
     }
 
     /// Encode every frame bwdif has ready. In send_frame mode the filter owes
@@ -510,7 +724,7 @@ final class VideoTranscoder {
 
     /// `decoded` itself when it is already what the encoder opened with,
     /// otherwise a converted copy produced by VideoToolbox.
-    private func converted(from decoded: UnsafeMutablePointer<AVFrame>) -> UnsafeMutablePointer<AVFrame>? {
+    private func converted(from decoded: UnsafeMutablePointer<AVFrame>, render: inout Render?) -> UnsafeMutablePointer<AVFrame>? {
         guard let encoder else { return nil }
         if !sdr, decoded.pointee.format == encoder.pointee.pix_fmt.rawValue
             && decoded.pointee.width == encoder.pointee.width
@@ -534,13 +748,32 @@ final class VideoTranscoder {
         // The transfer converts from the source's tags to the destination keys; untagged it only reformats.
         if sdr { _ = av_vt_pixbuf_set_attachments(nil, source, decoded) }
         guard let dst = destinationBuffer() else { return nil }
+        if let renderSDR, decoded.pointee.format == AV_PIX_FMT_VIDEOTOOLBOX.rawValue,
+           decoded.pointee.color_primaries == AVCOL_PRI_BT2020 || decoded.pointee.color_primaries == AVCOL_PRI_UNSPECIFIED,
+           CVPixelBufferGetPixelFormatType(source) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange {
+            let trc = decoded.pointee.color_trc == AVCOL_TRC_UNSPECIFIED ? streamTransfer : decoded.pointee.color_trc
+            if let space = Self.hdrSpace(trc), let input = trc == AVCOL_TRC_SMPTE2084 ? Self.pq : Self.hlg {
+                do {
+                    let wait = try renderSDR(source, dst, input)
+                    render = Render(source: source, destination: dst, transferName: space.name, wait: wait)
+                    return converted
+                } catch {
+                    disableMetal(error)
+                }
+            }
+        }
 
+        guard transferPixels(from: source, to: dst) else { return nil }
+        return encoder.pointee.hw_frames_ctx == nil ? copyOut(dst) : converted
+    }
+
+    private func transferPixels(from source: CVPixelBuffer, to dst: CVPixelBuffer) -> Bool {
         if transfer == nil {
             var session: VTPixelTransferSession?
             let status = VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &session)
             guard status == noErr, let session else {
                 NSLog("[VideoTranscoder] VTPixelTransferSessionCreate failed (%d)", status)
-                return nil
+                return false
             }
             if sdr {
                 VTSessionSetProperty(session, key: kVTPixelTransferPropertyKey_DestinationColorPrimaries, value: kCVImageBufferColorPrimaries_ITU_R_709_2)
@@ -549,7 +782,7 @@ final class VideoTranscoder {
             }
             transfer = session
         }
-        guard let session = transfer else { return nil }
+        guard let session = transfer else { return false }
 
         let status = VTPixelTransferSessionTransferImage(session, from: source, to: dst)
         if sdr, toneMapReport == nil {
@@ -562,9 +795,9 @@ final class VideoTranscoder {
         }
         guard status == noErr else {
             NSLog("[VideoTranscoder] pixel transfer failed (%d)", status)
-            return nil
+            return false
         }
-        return copyOut(dst)
+        return true
     }
 
     /// A VideoToolbox-decoded frame carries its CVPixelBuffer in data[3].
@@ -623,7 +856,7 @@ final class VideoTranscoder {
         conversion = "swscale"
         let srcFormat = AVPixelFormat(rawValue: frame.pointee.format)
         // The SDR path tone-maps in the transfer after this, so a deep source keeps its 10 bits until then.
-        let dstFormat = sdr && sourceDeep ? AV_PIX_FMT_P010LE : encoder.pointee.pix_fmt
+        let dstFormat = sdr ? (sourceDeep ? AV_PIX_FMT_P010LE : AV_PIX_FMT_NV12) : encoder.pointee.pix_fmt
         let deep = dstFormat == AV_PIX_FMT_P010LE
         let cvFormat = deep ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
 
@@ -679,10 +912,24 @@ final class VideoTranscoder {
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     }
 
-    /// The transfer target, in the encoder's format, allocated once.
+    /// The encoder may retain earlier surfaces. Only the copy path may reuse a single buffer.
     private func destinationBuffer() -> CVPixelBuffer? {
         if let destination { return destination }
         guard let encoder else { return nil }
+        if let pool = encoder.pointee.hw_frames_ctx {
+            if converted == nil { converted = av_frame_alloc() }
+            guard let frame = converted else { return nil }
+            av_frame_unref(frame)
+            guard av_hwframe_get_buffer(pool, frame, 0) >= 0, let dst = hardwareBuffer(frame) else { return nil }
+            frame.pointee.color_primaries = AVCOL_PRI_BT709
+            frame.pointee.color_trc = AVCOL_TRC_BT709
+            frame.pointee.colorspace = AVCOL_SPC_BT709
+            frame.pointee.color_range = AVCOL_RANGE_MPEG
+            CVBufferSetAttachment(dst, kCVImageBufferColorPrimariesKey, kCVImageBufferColorPrimaries_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(dst, kCVImageBufferTransferFunctionKey, kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+            CVBufferSetAttachment(dst, kCVImageBufferYCbCrMatrixKey, kCVImageBufferYCbCrMatrix_ITU_R_709_2, .shouldPropagate)
+            return dst
+        }
         let format = Self.encoderCVFormat(encoder)
         var pb: CVPixelBuffer?
         let attrs: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary]
@@ -698,11 +945,6 @@ final class VideoTranscoder {
     }
 
     /// Copies the converted pixels into the AVFrame the encoder is fed.
-    ///
-    /// E2 proved a zero-copy route as well (AV_PIX_FMT_VIDEOTOOLBOX with a
-    /// hw_frames_ctx), which is the optimisation to take if profiling ever shows
-    /// this copy mattering. Correctness first: this route needs no hardware
-    /// frame pool and no change to how encoderParameters are derived.
     private func copyOut(_ pb: CVPixelBuffer) -> UnsafeMutablePointer<AVFrame>? {
         guard let encoder else { return nil }
         if converted == nil {
