@@ -303,13 +303,22 @@ async function assertAppOnSameServer(env) {
   );
 }
 
+/** The device id one target signs in under: no two targets share one. */
+export function harnessDeviceId(target) {
+  const key = createHash("sha256")
+    .update(String(target.udid ?? target.name))
+    .digest("hex")
+    .slice(0, 12);
+  return `tomotv-playback-harness-${key}`;
+}
+
 /**
  * Signs the app into JELLYFIN_URL through the dev-session deep link when the env names a
  * user; otherwise the app keeps its own account and assertAppOnSameServer checks it.
  */
 export async function signInApp(env, target) {
   if (!env.JELLYFIN_USER || !env.JELLYFIN_PASSWORD) return false;
-  const deviceId = "tomotv-playback-harness";
+  const deviceId = harnessDeviceId(target);
   const authHeader = `MediaBrowser Client="Tomo TV", Device="Playback harness", DeviceId="${deviceId}", Version="0"`;
   const authRes = await fetch(`${env.JELLYFIN_URL}/Users/AuthenticateByName`, {
     method: "POST",
@@ -1197,6 +1206,10 @@ export function av1PlaybackProblem(events) {
   return null;
 }
 
+export function subtitleOnProblem(events) {
+  return events.some((e) => e.event === "textTracks" && e.selected >= 0) ? null : "no subtitle track was on in the player";
+}
+
 async function runItem(env, target, item, resolved, updateBaselines, probe, platform) {
   const { id: itemId, path: sourcePath } = resolved;
   const result = { id: item.id, expected: item.mode, actual: "-", position: 0, validation: "-", problems: [] };
@@ -1287,6 +1300,10 @@ async function runItem(env, target, item, resolved, updateBaselines, probe, plat
   }
   if (item.requiresHardwareAV1) {
     const problem = av1PlaybackProblem(events);
+    if (problem) result.problems.push(problem);
+  }
+  if (item.subtitleOn) {
+    const problem = subtitleOnProblem(events);
     if (problem) result.problems.push(problem);
   }
   if (item.expect?.localSdr || item.expect?.primaryEncode) {
@@ -1607,6 +1624,8 @@ async function main() {
   const results = [];
   const skipped = [];
   let restorePreferences;
+  // An interrupted run still puts the target's Server transcoding level back.
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => (restorePreferences?.() ?? Promise.resolve()).finally(() => process.exit(130)));
 
   try {
     await waitUntilUp(rig.urlBase);
@@ -1672,17 +1691,22 @@ async function main() {
     const probe = { listener, url: `http://${host}:${listener.port}/probe` };
     console.log(`Probe:     port ${listener.port}`);
 
-    // The run assumes the default Server transcoding level; a device carries its
-    // owner's. dev-prefs sets it and answers the previous value, restored below.
-    const initial = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
-    const priorTranscoding = initial?.previous?.serverTranscoding;
-    if (priorTranscoding) {
+    // The run assumes the default Server transcoding level; the target's own is read before any level is set.
+    const transcoding = transcodingKeeper((level) => devPrefs(rigEnv, target, probe, level));
+    const initial = await transcoding.read();
+    const priorTranscoding = transcoding.prior();
+    if (!priorTranscoding) console.warn("dev-prefs answered nothing (release build?); the target's Server transcoding setting is not touched");
+    else {
       restorePreferences = async () => {
-        const reply = await applyServerTranscoding(rigEnv, target, probe, priorTranscoding);
-        if (reply?.applied !== priorTranscoding) console.warn(`Could not confirm restoration of ${priorTranscoding}`);
+        const changed = transcoding.changed();
+        if (!(await transcoding.restore())) console.error(`\n✗ Server transcoding is not confirmed back at ${priorTranscoding} on the target: check Settings > Streaming > Server transcoding`);
+        else if (changed) console.log(`Server transcoding: back at ${priorTranscoding}`);
       };
+      if (priorTranscoding !== "linkOrFile") {
+        await transcoding.set("linkOrFile");
+        console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
+      }
     }
-    if (priorTranscoding && priorTranscoding !== "linkOrFile") console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
 
     // Check before starting any playback so an outdated app cannot invalidate a long run.
     const runnable = items.filter((item) => {
@@ -1698,11 +1722,11 @@ async function main() {
       const itemWork = fs.mkdtempSync(path.join(work, `${item.id}-`));
       // An item that pins its own Server transcoding level runs under it; the run's level returns after.
       if (item.serverTranscoding) {
-        const reply = await applyServerTranscoding(rigEnv, target, probe, item.serverTranscoding);
+        const reply = await transcoding.set(item.serverTranscoding);
         if (item.requiresHardwareAV1 && reply?.applied !== "never") throw new Error(`${item.id}: server transcoding off was not confirmed`);
       }
       let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe, initial?.platform);
-      // Read before the level is restored: applyServerTranscoding resets the listener.
+      // Read before the level is restored: a dev-prefs link resets the listener.
       let received = listener.events(ids.get(item.title).id);
       const deniedSince = Date.now();
       while (item.live && providerRefused(received) && Date.now() - deniedSince < PROVIDER_RETRY_MS) {
@@ -1712,7 +1736,7 @@ async function main() {
         received = listener.events(ids.get(item.title).id);
       }
       if (item.serverTranscoding) {
-        const restored = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+        const restored = await transcoding.set("linkOrFile");
         if (item.requiresHardwareAV1 && restored?.applied !== "linkOrFile") throw new Error(`${item.id}: could not confirm server preference restoration`);
       }
       if (received.length) {
@@ -1722,11 +1746,9 @@ async function main() {
       results.push(r);
       console.log(r.problems.length ? `  ✗ ${r.problems.join("\n    ")}` : `  ✓ mode=${r.actual} pos=${r.position}s validation=${r.validation}`);
       if (r.problems.some((p) => p.includes("Server transcoding is off"))) {
-        fail(`${item.id}: the app's Server transcoding setting blocks this run and dev-prefs could not set it; set Settings > Streaming > Server transcoding to "When needed" and rerun`);
+        throw new Error(`${item.id}: the app's Server transcoding setting blocks this run and dev-prefs could not set it; set Settings > Streaming > Server transcoding to "When needed" and rerun`);
       }
     }
-
-    if (priorTranscoding === "linkOrFile") restorePreferences = undefined;
   } finally {
     await restorePreferences?.().catch((error) => console.warn(error.message));
     // Put the app back on your server, then tear the rig and channels down whatever happened.
@@ -1753,7 +1775,7 @@ async function main() {
     console.log(`Wrote ${jsonPath}`);
   }
 
-  // The fixture inventory (docs/playback-fixtures.{md,html}) is rewritten after every run.
+  // The fixture inventory (docs/playback-fixtures.{md,html}) is rebuilt after every run and written when it changed.
   try {
     const { stdout } = await exec(process.execPath, [path.join(ROOT, "scripts", "playback-report.mjs"), "--fixtures"], { maxBuffer: 1e7 });
     process.stdout.write(stdout);
@@ -1765,12 +1787,49 @@ async function main() {
 }
 
 /**
- * Sets Settings > Streaming > Server transcoding through the dev-prefs deep link and
- * returns the previous preference and device capabilities.
+ * The target's Server transcoding level over a run. `send(level)` opens one dev-prefs link and answers the app's reply
+ * or null; without a level the link only reads. Nothing is set until the level to put back is known, and it is read back.
  */
-async function applyServerTranscoding(env, target, probe, level) {
+export function transcodingKeeper(send, attempts = 3) {
+  let prior;
+  let current;
+  let restoring;
+  let changed = false;
+  const set = async (level) => {
+    if (!prior) return null;
+    changed = true;
+    const reply = await send(level);
+    current = reply?.applied ?? null;
+    return reply;
+  };
+  return {
+    async read() {
+      let reply = null;
+      for (let n = 0; n < attempts && !reply?.previous?.serverTranscoding; n++) reply = await send();
+      prior = current = reply?.previous?.serverTranscoding;
+      return reply;
+    },
+    prior: () => prior,
+    changed: () => changed,
+    set,
+    restore: () =>
+      (restoring ??= (async () => {
+        for (let n = 0; n < attempts && prior && current !== prior; n++) {
+          await set(prior);
+          current = (await send())?.previous?.serverTranscoding ?? null;
+        }
+        return current === prior;
+      })()),
+  };
+}
+
+/**
+ * One dev-prefs deep link: sets Settings > Streaming > Server transcoding to `level`, or only reads without one.
+ * Returns the app's answer (the level before it and the device's capabilities), or null after 15 s.
+ */
+async function devPrefs(env, target, probe, level) {
   probe.listener.reset();
-  await openDeepLink(env, target, `tomotv://dev-prefs?serverTranscoding=${level}&probe=${encodeURIComponent(probe.url)}`);
+  await openDeepLink(env, target, `tomotv://dev-prefs?${level ? `serverTranscoding=${level}&` : ""}probe=${encodeURIComponent(probe.url)}`);
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     const reply = probe.listener.events("dev-prefs")[0];
@@ -1780,7 +1839,6 @@ async function applyServerTranscoding(env, target, probe, level) {
     }
     await probe.listener.next(500);
   }
-  console.warn("dev-prefs answered nothing (release build?); the run keeps the device's Server transcoding setting");
   return null;
 }
 

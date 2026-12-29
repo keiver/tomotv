@@ -54,6 +54,7 @@ All notable changes to Tomo TV are documented here.
 - Subtitle tracks that share a language each get a row in the player's menu, where they showed as one. With Closed Captions + SDH on, a language's SDH track is the one the system can pick by itself when the file marks no default in that language (`@keiver/tomo-engine@1.9.0`)
 - A track the file gives no name is called "Track" and its number, for audio and subtitles alike, where some audio tracks were called "Audio" and some subtitles "Subtitles" (`@keiver/tomo-engine@1.9.0`)
 - Subtitles on system: a forced track in the playing audio's language is selected when the file has no default subtitle
+- A video with a text subtitle track inside the file that has long stretches without lines, like a forced track, starts and stays paused, where it could fail to start or fail about a minute into a pause (`@keiver/tomo-engine@1.9.0`)
 - Two audio or subtitle tracks of one language no longer both read as selected: the player's selected track is found by the track itself, where it was matched by display name (a new hunk in the `react-native-video` patch)
 - Live TV: a channel's subtitle choice follows the language of the audio track that is playing, and its playback report carries no audio stream index, where both read the server's track list by position
 - Every segment of a video the engine re-encodes starts on a keyframe, where the keyframe sat a few frames before the segment's start (`@keiver/tomo-engine@1.8.2`)

@@ -4,7 +4,19 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { av1PlaybackProblem, hardwareAV1Skip, localSdrPlanProblem, localSdrProblem, primaryEncodeProblem, providerRefused, textSidecarBeside } from "../playback-regression.mjs";
+import { fixturesPage, undatedPage } from "../lib/fixtures-page.mjs";
+import {
+  av1PlaybackProblem,
+  hardwareAV1Skip,
+  harnessDeviceId,
+  localSdrPlanProblem,
+  localSdrProblem,
+  primaryEncodeProblem,
+  providerRefused,
+  subtitleOnProblem,
+  textSidecarBeside,
+  transcodingKeeper,
+} from "../playback-regression.mjs";
 
 test("primary ProRes playback requires compatible encoder output on device", () => {
   const source = { width: 1280, height: 720, bitRate: 43815844 };
@@ -127,4 +139,107 @@ test("AV1 hardware playback requires a copied AV1 source, display readiness and 
   ]) {
     assert.ok(av1PlaybackProblem(events));
   }
+});
+
+test("a subtitle item passes only with a track reported on, and T128 leaves its session to the player", () => {
+  const off = { event: "textTracks", subtitles: 1, selected: -1 };
+  assert.equal(subtitleOnProblem([off, { event: "textTracks", subtitles: 1, selected: 0 }]), null);
+  assert.ok(subtitleOnProblem([off]));
+  assert.ok(subtitleOnProblem([]));
+  const { items } = JSON.parse(fs.readFileSync(new URL("../../test/playback/manifest.json", import.meta.url), "utf8"));
+  const sparse = items.find((item) => item.id === "T128");
+  assert.equal(sparse.subtitleOn, true);
+  assert.equal(sparse.serverTranscoding, "never");
+  assert.equal(sparse.expect, undefined);
+});
+
+/** An app holding one Server transcoding level. `fate(n)` says what happens to link n: "ok", "lost" (applied, no answer) or "dropped" (never arrives). */
+function fakeApp(own, fate, answersApplied = true) {
+  const app = { level: own, sent: [] };
+  app.send = async (level) => {
+    app.sent.push(level ?? "read");
+    const outcome = fate(app.sent.length);
+    if (outcome === "dropped") return null;
+    const previous = app.level;
+    if (level) app.level = level;
+    return outcome === "lost" ? null : { ...(answersApplied && { applied: level }), previous: { serverTranscoding: previous } };
+  };
+  return app;
+}
+
+test("a target that never answers the read keeps its Server transcoding level, and no item sets one", async () => {
+  const app = fakeApp("fileOnly", () => "lost");
+  const keeper = transcodingKeeper(app.send);
+  assert.equal(await keeper.read(), null);
+  assert.equal(await keeper.set("never"), null);
+  assert.equal(keeper.changed(), false);
+  assert.equal(await keeper.restore(), true);
+  assert.deepEqual(app.sent, ["read", "read", "read"]);
+  assert.equal(app.level, "fileOnly");
+});
+
+test("the target's Server transcoding level is read before any is set, and put back when an answer was lost", async () => {
+  const app = fakeApp("fileOnly", (n) => (n === 1 || n === 5 ? "lost" : "ok"));
+  const keeper = transcodingKeeper(app.send);
+  await keeper.read();
+  assert.equal(keeper.prior(), "fileOnly");
+  assert.equal(keeper.changed(), false);
+  await keeper.set("linkOrFile");
+  assert.equal(keeper.changed(), true);
+  await keeper.set("never");
+  await keeper.set("linkOrFile");
+  assert.equal(await keeper.restore(), true);
+  assert.deepEqual(app.sent, ["read", "read", "linkOrFile", "never", "linkOrFile", "fileOnly", "read"]);
+  assert.equal(app.level, "fileOnly");
+});
+
+test("a pinned item whose level never returned is put back even on a target that was at the run's level", async () => {
+  const app = fakeApp("linkOrFile", (n) => (n === 3 ? "dropped" : "ok"));
+  const keeper = transcodingKeeper(app.send);
+  await keeper.read();
+  await keeper.set("never");
+  await keeper.set("linkOrFile");
+  assert.equal(app.level, "never");
+  assert.equal(await keeper.restore(), true);
+  assert.equal(app.level, "linkOrFile");
+});
+
+test("a level that cannot be confirmed back is reported, after three tries", async () => {
+  const app = fakeApp("fileOnly", (n) => (n > 2 ? "dropped" : "ok"));
+  const keeper = transcodingKeeper(app.send);
+  await keeper.read();
+  await keeper.set("linkOrFile");
+  assert.equal(await keeper.restore(), false);
+  assert.deepEqual(app.sent, ["read", "linkOrFile", "fileOnly", "read", "fileOnly", "read", "fileOnly", "read"]);
+});
+
+test("a build whose answers name no applied level is confirmed by reading the level back", async () => {
+  const app = fakeApp("fileOnly", () => "ok", false);
+  const keeper = transcodingKeeper(app.send);
+  await keeper.read();
+  await keeper.set("linkOrFile");
+  assert.equal(app.level, "linkOrFile");
+  assert.equal(await keeper.restore(), true);
+  assert.deepEqual(app.sent, ["read", "linkOrFile", "fileOnly", "read"]);
+  assert.equal(app.level, "fileOnly");
+});
+
+test("a fixture page that differs only by its date counts as unchanged", () => {
+  const page = (date, title) => fixturesPage({ lede: `Every file the playback suite plays, as ffprobe reads it, generated ${date}. Stream facts are ffprobe's.`, fixtures: [] }) + title;
+  assert.equal(undatedPage(page("2026-12-28", "")), undatedPage(page("2026-12-29", "")));
+  assert.notEqual(undatedPage(page("2026-12-28", "")), undatedPage(page("2026-12-28", "T128")));
+  for (const name of ["playback-fixtures.md", "playback-fixtures.html"]) {
+    const text = fs.readFileSync(new URL(`../../docs/${name}`, import.meta.url), "utf8");
+    assert.notEqual(undatedPage(text), text, `${name} carries no date the comparison knows`);
+  }
+});
+
+test("each target signs in under its own device id, the same one every run", () => {
+  const simulator = { kind: "sim", name: "Apple TV 4K", udid: "0000-AAAA" };
+  const other = { kind: "sim", name: "Apple TV 4K", udid: "0000-BBBB" };
+  const device = { kind: "device", name: "Living Room", udid: null };
+  const ids = [simulator, other, device].map(harnessDeviceId);
+  assert.equal(new Set(ids).size, 3);
+  assert.equal(harnessDeviceId({ ...simulator }), ids[0]);
+  for (const id of ids) assert.match(id, /^tomotv-playback-harness-[0-9a-f]{12}$/);
 });

@@ -1123,11 +1123,8 @@ extension RemuxSession {
         return out + renditionReportLines(reports)
     }
 
-    /// Subtitle playlist. An engine-decoded text track is cut on the session
-    /// grid: cues only exist as far as the read loop has got, and one full-length
-    /// segment is fetched once, at load. Measured on a paced link 2026-09-10,
-    /// AVFoundation takes four at load then one just ahead of each video segment,
-    /// which is where the demux already is. Everything else stays one segment.
+    /// Subtitle playlist. An engine-decoded text track is cut on the session grid, because its
+    /// cues exist only as far as the read loop has got. Every other VOD track is one segment.
     func subtitlePlaylist(streamIndex: Int) -> String? {
         awaitCopyGrid(deadline: Self.subtitleSegmentWaitSeconds)
         guard let sub = sessionSubtitles().first(where: { $0.index == streamIndex }) else { return nil }
@@ -1357,9 +1354,16 @@ extension RemuxSession {
         guard let decoder = window.decoder else { return nil }
 
         var out = "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n"
+        var cues = 0
         for cue in decoder.cues(from: start + window.anchor, to: end + window.anchor) where cue.end - window.anchor + shift > 0 {
             out += "\n" + webVTTTimestamp(cue.start - window.anchor + shift) + " --> " + webVTTTimestamp(cue.end - window.anchor + shift) + "\n"
             out += cue.text + "\n"
+            cues += 1
+        }
+        // A covered window always carries a cue: without lines, an empty tag spanning the window.
+        if cues == 0 {
+            let from = segmentStartSeconds(segment)
+            out += "\n" + webVTTTimestamp(from) + " --> " + webVTTTimestamp(from + segmentDurationSeconds(segment)) + "\n<c></c>\n"
         }
         return out
     }
@@ -1443,21 +1447,6 @@ extension RemuxSession {
         return sourceReleased || producerHeld
     }
 
-    /// The body a rendition with no bytes of its own resolves to: a structurally valid
-    /// WebVTT file with no cues at all.
-    ///
-    /// Step 0 of this feature measured all three ways of making a rendition
-    /// silent on a real Apple TV. Cues with a zero-width-space payload draw an
-    /// empty caption box; cues pushed off-screen with `line:-200%` get clamped
-    /// back into the title-safe area and draw their text. Only a track with no
-    /// active cue draws nothing, because AVKit paints a caption background for
-    /// any cue that is active. That is exactly the shape an image track needs.
-    ///
-    /// The X-TIMESTAMP-MAP is required of WebVTT segments by the authoring
-    /// specification (req 5.3). Identity mapping, because the engine's own
-    /// timeline starts at zero, unlike Jellyfin's WebVTT, which stamps
-    /// MPEGTS:900000 and displaced every cue by 10 seconds when a file went
-    /// through the server's HLS subtitle path.
     /// The bytes of a text track saved with a download, its ASS markup rendered and its cues shifted by the
     /// track's time offset, or nil when it has none on disk.
     func localSubtitleBody(streamIndex: Int) -> Data? {
@@ -1518,6 +1507,7 @@ extension RemuxSession {
         return Data(shiftWebVtt(cleaned, byMs: offsetMs).utf8)
     }
 
+    /// The body of a rendition or window with no cues to give: valid WebVTT with the header alone.
     func emptySubtitleBody() -> String {
         "WEBVTT\nX-TIMESTAMP-MAP=MPEGTS:0,LOCAL:00:00:00.000\n\n"
     }

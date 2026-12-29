@@ -1,6 +1,6 @@
 {
-  "note": "Per-fixture origin, from file tags, the generator source, and media-sources.json. Only origin \"generated\" may be redistributed as bytes.",
-  "generatedBy": "scripts/playback-report.mjs --provenance",
+  "note": "Per-fixture origin, from file tags, the generator source and media-sources.json. Only origin \"generated\" may be redistributed as bytes. Generated: never edit by hand, change those sources and run the command.",
+  "generatedBy": "npm run report:playback -- --provenance",
   "items": {
     "T01": {
       "origin": "unverified",
@@ -10,14 +10,12 @@
     "T05": {
       "origin": "unverified",
       "evidence": null,
-      "redistributable": false,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": false
     },
     "T06": {
       "origin": "unverified",
       "evidence": null,
-      "redistributable": false,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": false
     },
     "T07": {
       "origin": "blender-open-movie",
@@ -31,13 +29,18 @@
     },
     "T09": {
       "origin": "matroska-test-suite",
-      "evidence": "embedded title tag: ",
+      "evidence": "embedded title tag names the Matroska validation set",
       "redistributable": "license unverified"
     },
     "T10": {
       "origin": "blender-open-movie",
       "evidence": "embedded title tag: Cosmos Laundromat: First Cycle",
       "redistributable": "license version unverified"
+    },
+    "T127": {
+      "origin": "generated",
+      "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
+      "redistributable": true
     },
     "T11": {
       "origin": "blender-open-movie",
@@ -182,8 +185,7 @@
     "T45": {
       "origin": "unverified",
       "evidence": null,
-      "redistributable": false,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": false
     },
     "T50": {
       "origin": "unverified",
@@ -228,8 +230,7 @@
     "T61": {
       "origin": "generated",
       "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
-      "redistributable": true,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": true
     },
     "T62": {
       "origin": "generated",
@@ -239,14 +240,12 @@
     "T63": {
       "origin": "generated",
       "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
-      "redistributable": true,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": true
     },
     "T64": {
       "origin": "generated",
       "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
-      "redistributable": true,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": true
     },
     "T65": {
       "origin": "generated",
@@ -276,14 +275,12 @@
     "T80": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/AC3/eac3/7_pt_1.eac3",
-      "redistributable": false,
-      "demoServerFlag": "COMMERCIAL"
+      "redistributable": false
     },
     "T81": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/AC3/eac3/matrix2_english_5.1_640.eac3",
-      "redistributable": false,
-      "demoServerFlag": "COMMERCIAL"
+      "redistributable": false
     },
     "T82": {
       "origin": "third-party",
@@ -293,8 +290,7 @@
     "T83": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/AC3/eac3/channelcheck-ddplus_480.mp4",
-      "redistributable": false,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": false
     },
     "T89": {
       "origin": "unverified",
@@ -304,32 +300,27 @@
     "T84": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/AC3/eac3/sample-eac3.mkv",
-      "redistributable": false,
-      "demoServerFlag": "SUSPECT"
+      "redistributable": false
     },
     "T85": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/TrueHD/vc1-with-truehd.m2ts",
-      "redistributable": false,
-      "demoServerFlag": "COMMERCIAL"
+      "redistributable": false
     },
     "T86": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/DTS/bond_sample_dtshdma.m2ts",
-      "redistributable": false,
-      "demoServerFlag": "COMMERCIAL"
+      "redistributable": false
     },
     "T87": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/A-codecs/DTS/lotr_5.1_768.dts",
-      "redistributable": false,
-      "demoServerFlag": "COMMERCIAL"
+      "redistributable": false
     },
     "T88": {
       "origin": "third-party",
       "evidence": "https://devstreaming-cdn.apple.com/videos/streaming/examples/adv_dv_atmos/main.m3u8",
-      "redistributable": false,
-      "demoServerFlag": "COMMERCIAL"
+      "redistributable": false
     },
     "T70": {
       "origin": "generated",
@@ -369,6 +360,151 @@
     "T96": {
       "origin": "third-party",
       "evidence": "https://samples.ffmpeg.org/ogg/Theora/susie-exp.ogg",
+      "redistributable": false
+    },
+    "T97": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T98": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T99": {
+      "origin": "third-party",
+      "evidence": "https://samples.ffmpeg.org/sub/softrotor-fancy.mkv",
+      "redistributable": false
+    },
+    "T100": {
+      "origin": "third-party",
+      "evidence": "http://fate-suite.ffmpeg.org/sub/a9-misc.ssa",
+      "redistributable": false
+    },
+    "T101": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T102": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T103": {
+      "origin": "generated",
+      "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
+      "redistributable": true
+    },
+    "T104": {
+      "origin": "generated",
+      "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
+      "redistributable": true
+    },
+    "T106": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T107": {
+      "origin": "generated",
+      "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
+      "redistributable": true
+    },
+    "T128": {
+      "origin": "generated",
+      "evidence": "scripts/make-test-media.mjs, lavfi sine + testsrc2 only",
+      "redistributable": true
+    },
+    "T108": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T110": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T111": {
+      "origin": "blender-open-movie",
+      "evidence": "embedded title tag: Cosmos Laundromat: First Cycle",
+      "redistributable": "license version unverified"
+    },
+    "T112": {
+      "origin": "blender-open-movie",
+      "evidence": "embedded title tag: Cosmos Laundromat: First Cycle",
+      "redistributable": "license version unverified"
+    },
+    "T113": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T114": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T115": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T116": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T117": {
+      "origin": "unverified",
+      "evidence": null,
+      "redistributable": false
+    },
+    "T118": {
+      "origin": "third-party",
+      "evidence": "https://repo.jellyfin.org/test-videos/HDR/HDR10/AV1/Test%20Jellyfin%204K%20AV1%20HDR10%2040M.mp4",
+      "redistributable": false
+    },
+    "T119": {
+      "origin": "third-party",
+      "evidence": "https://repo.jellyfin.org/test-videos/SDR/AV1/Test%20Jellyfin%201080p%20AV1%2010bit%205M.mp4",
+      "redistributable": false
+    },
+    "T120": {
+      "origin": "third-party",
+      "evidence": "https://code.videolan.org/videolan/dav1d-test-data/-/raw/master/10-bit/data/00000671.ivf",
+      "redistributable": false
+    },
+    "T121": {
+      "origin": "third-party",
+      "evidence": "https://code.videolan.org/videolan/dav1d-test-data/-/raw/master/10-bit/data/00000730.ivf",
+      "redistributable": false
+    },
+    "T122": {
+      "origin": "third-party",
+      "evidence": "https://code.videolan.org/videolan/dav1d-test-data/-/raw/master/12-bit/data/00000686.ivf",
+      "redistributable": false
+    },
+    "T123": {
+      "origin": "third-party",
+      "evidence": "https://code.videolan.org/videolan/dav1d-test-data/-/raw/master/12-bit/data/00000700.ivf",
+      "redistributable": false
+    },
+    "T124": {
+      "origin": "third-party",
+      "evidence": "https://code.videolan.org/videolan/dav1d-test-data/-/raw/master/8-bit/features/rgb.ivf",
+      "redistributable": false
+    },
+    "T125": {
+      "origin": "third-party",
+      "evidence": "https://storage.googleapis.com/aom-test-data/av1-1-b8-24-monochrome.ivf",
+      "redistributable": false
+    },
+    "T126": {
+      "origin": "third-party",
+      "evidence": "https://repo.jellyfin.org/test-videos/HDR/HDR10/AV1/Test%20Jellyfin%208K%20AV1%20HDR10%20100M.mp4",
       "redistributable": false
     }
   }

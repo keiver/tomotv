@@ -677,10 +677,11 @@ const SLIPSTREAM = [
 ];
 const SLIPSTREAM_SUBS = ["eng", "spa", "fra"];
 
+const srtStamp = (s) => `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")},000`;
+
 function srtScript(seconds, lang) {
-  const stamp = (s) => `${String(Math.floor(s / 3600)).padStart(2, "0")}:${String(Math.floor(s / 60) % 60).padStart(2, "0")}:${String(s % 60).padStart(2, "0")},000`;
   const cues = [];
-  for (let s = 0, n = 1; s < seconds; s += 6, n++) cues.push(`${n}\n${stamp(s)} --> ${stamp(s + 5)}\n${lang} cue at ${s}s\n`);
+  for (let s = 0, n = 1; s < seconds; s += 6, n++) cues.push(`${n}\n${srtStamp(s)} --> ${srtStamp(s + 5)}\n${lang} cue at ${s}s\n`);
   return cues.join("\n");
 }
 
@@ -927,6 +928,57 @@ async function buildForcedSdh() {
     return [];
   }
   return [{ ...FORCED_SDH, out }];
+}
+
+/**
+ * One forced text track with four lines in 24 minutes: none before 8:00, none from 8:55 to 19:55.
+ * Each line names its time and the stretch without lines after it. Keyframes sit every 2s.
+ */
+const SPARSE_FORCED = { id: "T128", title: "T128 REMUX H264 AAC forced sparse", seconds: 1440, lines: [480, 495, 530, 1195], lineSeconds: 5 };
+
+function sparseSrt({ seconds, lines, lineSeconds }) {
+  const clock = (s) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  const count = (n, unit) => (n ? `${n} ${unit}${n === 1 ? "" : "s"}` : "");
+  const span = (s) => [count(Math.floor(s / 60), "minute"), count(s % 60, "second")].filter(Boolean).join(" ");
+  return lines
+    .map((start, n) => {
+      const end = start + lineSeconds;
+      return `${n + 1}\n${srtStamp(start)} --> ${srtStamp(end)}\n${clock(start)} Next ${span((lines[n + 1] ?? seconds) - end)} are empty\n`;
+    })
+    .join("\n");
+}
+
+async function buildSparseForced() {
+  if (!wanted(SPARSE_FORCED.id)) return [];
+  const out = path.join(VIDEO_DIR, `${SPARSE_FORCED.title}.mkv`);
+  if (exists(out) && !FORCE) {
+    log(`  = ${SPARSE_FORCED.title}`);
+    return [{ ...SPARSE_FORCED, out }];
+  }
+  log(`  + ${SPARSE_FORCED.title}`);
+  fs.mkdirSync(CACHE_DIR, { recursive: true });
+  const { seconds } = SPARSE_FORCED;
+  const script = path.join(CACHE_DIR, "sparse-forced.srt");
+  fs.writeFileSync(script, sparseSrt(SPARSE_FORCED));
+  const clock = `drawtext=fontfile=${FONT}:text='%{pts\\:hms}':fontsize=96:fontcolor=white:box=1:boxcolor=black@0.75:boxborderw=14:x=(w-text_w)/2:y=230`;
+  const argv = [
+    "-y",
+    ...["-f", "lavfi", "-i", `testsrc2=size=1920x1080:rate=24:duration=${seconds}`],
+    ...["-f", "lavfi", "-i", `sine=frequency=440:duration=${seconds}:sample_rate=${RATE}`],
+    ...["-i", script],
+    ...["-filter_complex", `[0:v]${legend("T128 sparse forced subs", "no lines before 8 min")},${clock}[v]`],
+    ...["-map", "[v]", "-map", "1:a", "-map", "2:s"],
+    ...["-c:v", "libx264", "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p", "-preset", "veryfast", "-b:v", "4M", "-maxrate", "4M", "-bufsize", "8M"],
+    ...["-g", "48", "-keyint_min", "48", "-sc_threshold", "0"],
+    ...["-c:a", "aac", "-b:a", "128k", "-c:s", "subrip"],
+    ...["-metadata:s:a:0", "language=eng", "-metadata:s:s:0", "language=eng", "-disposition:s:0", "default+forced"],
+    out,
+  ];
+  if (!(await ff(argv, SPARSE_FORCED.title))) {
+    failures.push(`${SPARSE_FORCED.id} encode failed`);
+    return [];
+  }
+  return [{ ...SPARSE_FORCED, out }];
 }
 
 async function buildSlipstream() {
@@ -1450,6 +1502,9 @@ async function main() {
 
   log("\nForced + SDH PGS item");
   await buildForcedSdh();
+
+  log("\nSparse forced text item");
+  await buildSparseForced();
 
   log("\nSpoken item");
   const spoken = await buildSpoken();

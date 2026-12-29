@@ -1025,6 +1025,15 @@
       "comment": "Two English PGS tracks, forced (Index 2, two images) before SDH (Index 3, one every 6s): listed in the file's order, the SDH rendition carries the accessibility CHARACTERISTICS."
     },
     {
+      "id": "T128",
+      "title": "T128 REMUX H264 AAC forced sparse",
+      "mode": "localRemux",
+      "validate": "none",
+      "subtitleOn": true,
+      "serverTranscoding": "never",
+      "comment": "24 minutes, one forced SUBRIP track of four lines: none before 8:00, none from 8:55 to 19:55. No expect block: the host's probe would ask the session under test for media."
+    },
+    {
       "id": "T108",
       "title": "T108 DEVTC AVC interlaced",
       "mode": "localRemux",
