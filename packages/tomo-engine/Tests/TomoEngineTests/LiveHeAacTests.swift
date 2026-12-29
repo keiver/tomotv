@@ -7,7 +7,7 @@ import XCTest
 /// An ADTS HE-AAC source stream-copied: the audio init has to carry the explicit SBR signaling Apple's
 /// own encoder writes, or AVFoundation plays the track silent (issue 110). The feeds are the host ffmpeg's
 /// AudioToolbox encoder; TOMO_LIVE_SOURCE_HEAAC names a real channel (HE-AAC v1, 48 kHz, stereo).
-final class LiveHeAacTests: XCTestCase {
+final class LiveHeAacTests: PlayerTestCase {
     private struct Expected {
         let profile: String
         let extradataBytes: String

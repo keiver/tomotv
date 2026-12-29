@@ -28,6 +28,16 @@ ffmpeg -f lavfi -i "testsrc2=size=128x96:rate=12:duration=2" -f lavfi -i "sine=f
   -c:a aac -b:a 32k -ac 2 -f mpegts tier-segment.mpegts
 ```
 
+`tier-source.mpegts` is the higher-bitrate original for the two fallback tests in
+`TierProbeTests`. Its keyframes are two seconds apart. The track targets total 416 kbps
+and the transport stream measures 464 kbps.
+
+```
+ffmpeg -f lavfi -i "testsrc2=size=384x288:rate=12:duration=4" -f lavfi -i "sine=frequency=440:duration=4" \
+  -c:v libx264 -preset veryfast -profile:v baseline -pix_fmt yuv420p -g 24 -sc_threshold 0 -b:v 320k \
+  -c:a aac -b:a 96k -ac 2 -f mpegts tier-source.mpegts
+```
+
 `two-audio.mkv` is generated: one second of `testsrc2` as baseline H.264 with an AAC track and a
 FLAC track. AAC copies into MP4 and FLAC does not, so `DownloadRepackagerTests` can check the
 rewrap declines rather than writing a file that has lost a track.
@@ -102,14 +112,25 @@ curves, colour metadata and extension blocks all carry across untouched.
 headers, and enables the `dovi_rpu` bitstream filter for the object it drags in
 (`dovi_rpuenc.o`, which defines the writer).
 
+## teletext-subtitles.mpegts
+
+The teletext stream alone, copied out of FFmpeg's sample for
+[ticket 2086](https://samples.ffmpeg.org/ffmpeg-bugs/trac/ticket2086/teletextsubtitles.ts): Italian and English subtitle
+pages, 54 seconds, no picture or sound. No FFmpeg encoder writes teletext.
+
+```
+ffmpeg -i teletextsubtitles.ts -map 0:3 -c copy -f mpegts teletext-subtitles.mpegts
+```
+
 ## The whole-file test
 
 `DolbyVisionEndToEndTests` demuxes a real profile 7 file, runs every video packet through the
-production converter, muxes, and re-opens the result. The sample is a 4K disc rip and far too
-large to commit, so it skips unless `TOMO_DV_P7_SAMPLE` points at one; `TOMO_DV_P7_OUT` keeps
-the converted file instead of writing it to a temporary path.
+production converter, muxes, and re-opens the result. `npm run test:engine` hands it a file made
+from the two fixtures above: `dolbyvision-p7-dual-layer.hevc` with `fel_orig.bin` as every RPU, in an
+MP4 whose sample entry declares profile 7. `TOMO_DV_P7_SAMPLE` points it at another file, and
+`TOMO_DV_P7_OUT` keeps the converted one.
 
-    TOMO_DV_P7_SAMPLE=/path/to/profile7.mkv swift test --package-path packages/tomo-engine
+    TOMO_DV_P7_SAMPLE=/path/to/profile7.mkv npm run test:engine -- --filter DolbyVisionEndToEndTests
 
 Measured on the Color Accuracy sample, ffprobe reading both files:
 

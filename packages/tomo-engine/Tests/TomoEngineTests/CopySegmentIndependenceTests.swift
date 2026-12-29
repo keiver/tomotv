@@ -8,7 +8,7 @@ import XCTest
 /// Issue 115: a copied VOD segment has to decode on its own, the init then that one fragment, as a
 /// player decodes the segment a far seek lands on. Sources with a keyframe every 10 s against 6 s
 /// segments, the shape the report measured (H.264 Main, 24 fps, AC-3).
-final class CopySegmentIndependenceTests: XCTestCase {
+final class CopySegmentIndependenceTests: PlayerTestCase {
     private static let ffmpeg = "/opt/homebrew/bin/ffmpeg"
     private static let seconds = 120.0
     /// Far jumps that land mid-GOP on a 6 s grid with keyframes every 10 s.

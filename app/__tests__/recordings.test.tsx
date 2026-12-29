@@ -62,6 +62,7 @@ jest.mock("@/components/live-tv/recording-schedule", () => ({ RecordingSchedule:
 
 import RecordingsScreen from "@/app/recordings";
 import { RecordingSchedule } from "@/components/live-tv/recording-schedule";
+import { notifyRemoteUserData } from "@/services/jellyfin/events";
 import { t } from "@/services/i18n";
 import { fetchRecordingFolderIds, fetchRecordings, subscribeRecordingsChange } from "@/services/jellyfinApi";
 
@@ -162,5 +163,14 @@ test("shows the finalized file on the open screen when the first stop refresh re
   (fetchRecordings as jest.Mock).mockResolvedValueOnce({ items: [recording] });
   await act(async () => changed());
   expect(lastGrid()?.items).toEqual([recording]);
+  tree.unmount();
+});
+
+test("a recording played on another device moves to its progress without a reload", async () => {
+  (fetchRecordings as jest.Mock).mockClear().mockResolvedValueOnce({ items: [{ Id: "r1", Name: "News", Type: "Recording" }] });
+  const tree = await mount();
+  act(() => notifyRemoteUserData("r1", { PlaybackPositionTicks: 700, Played: false }));
+  expect(lastGrid()?.items).toEqual([expect.objectContaining({ Id: "r1", UserData: { PlaybackPositionTicks: 700, Played: false } })]);
+  expect(fetchRecordings).toHaveBeenCalledTimes(1);
   tree.unmount();
 });

@@ -1,0 +1,126 @@
+{
+  "$schema": "../whats-new.schema.json",
+  "version": "3.0.1",
+  "notes": {
+    "en-US": {
+      "iOS": [
+        "- HDR movies play on screens set to SDR",
+        "- Progress from your other devices shows up without a refresh",
+        "- Leaving during the credits marks an episode as watched",
+        "- Subtitle tracks in the same language each appear in the menu",
+        "- Videos with forced subtitles no longer fail to start"
+      ],
+      "macOS": [
+        "- HDR movies play on screens set to SDR",
+        "- Progress from your other devices shows up without a refresh",
+        "- Leaving during the credits marks an episode as watched",
+        "- Subtitle tracks in the same language each appear in the menu",
+        "- Videos with forced subtitles no longer fail to start"
+      ],
+      "tvOS": [
+        "- HDR movies play on screens set to SDR",
+        "- Progress from your other devices shows up without a refresh",
+        "- Leaving during the credits marks an episode as watched",
+        "- Subtitle tracks in the same language each appear in the menu",
+        "- Videos with forced subtitles no longer fail to start",
+        "- The video that just ended no longer replays when Up Next closes"
+      ]
+    },
+    "de-DE": {
+      "iOS": [
+        "- HDR-Filme laufen auf Bildschirmen, die auf SDR eingestellt sind",
+        "- Der Fortschritt von deinen anderen Geräten erscheint ohne Aktualisieren",
+        "- Wenn du im Abspann aufhörst, wird die Folge als gesehen markiert",
+        "- Untertitelspuren derselben Sprache erscheinen einzeln im Menü",
+        "- Videos mit erzwungenen Untertiteln schlagen beim Start nicht mehr fehl"
+      ],
+      "macOS": [
+        "- HDR-Filme laufen auf Bildschirmen, die auf SDR eingestellt sind",
+        "- Der Fortschritt von deinen anderen Geräten erscheint ohne Aktualisieren",
+        "- Wenn du im Abspann aufhörst, wird die Folge als gesehen markiert",
+        "- Untertitelspuren derselben Sprache erscheinen einzeln im Menü",
+        "- Videos mit erzwungenen Untertiteln schlagen beim Start nicht mehr fehl"
+      ],
+      "tvOS": [
+        "- HDR-Filme laufen auf Bildschirmen, die auf SDR eingestellt sind",
+        "- Der Fortschritt von deinen anderen Geräten erscheint ohne Aktualisieren",
+        "- Wenn du im Abspann aufhörst, wird die Folge als gesehen markiert",
+        "- Untertitelspuren derselben Sprache erscheinen einzeln im Menü",
+        "- Videos mit erzwungenen Untertiteln schlagen beim Start nicht mehr fehl",
+        "- Das gerade beendete Video wird nicht mehr erneut abgespielt, wenn sich „Als Nächstes“ schließt"
+      ]
+    },
+    "fr-FR": {
+      "iOS": [
+        "- Les films HDR sont lus sur les écrans réglés en SDR",
+        "- La progression de tes autres appareils apparaît sans actualiser",
+        "- Quitter pendant le générique marque un épisode comme regardé",
+        "- Les pistes de sous-titres d'une même langue apparaissent chacune dans le menu",
+        "- Les vidéos avec sous-titres forcés n'échouent plus au démarrage"
+      ],
+      "macOS": [
+        "- Les films HDR sont lus sur les écrans réglés en SDR",
+        "- La progression de tes autres appareils apparaît sans actualiser",
+        "- Quitter pendant le générique marque un épisode comme regardé",
+        "- Les pistes de sous-titres d'une même langue apparaissent chacune dans le menu",
+        "- Les vidéos avec sous-titres forcés n'échouent plus au démarrage"
+      ],
+      "tvOS": [
+        "- Les films HDR sont lus sur les écrans réglés en SDR",
+        "- La progression de tes autres appareils apparaît sans actualiser",
+        "- Quitter pendant le générique marque un épisode comme regardé",
+        "- Les pistes de sous-titres d'une même langue apparaissent chacune dans le menu",
+        "- Les vidéos avec sous-titres forcés n'échouent plus au démarrage",
+        "- La vidéo qui vient de se terminer ne se relance plus quand « À suivre » se ferme"
+      ]
+    },
+    "es-ES": {
+      "iOS": [
+        "- Las películas HDR se reproducen en pantallas configuradas en SDR",
+        "- El progreso de tus otros dispositivos aparece sin actualizar",
+        "- Salir durante los créditos marca un episodio como visto",
+        "- Las pistas de subtítulos del mismo idioma aparecen cada una en el menú",
+        "- Los videos con subtítulos forzados ya no fallan al iniciar"
+      ],
+      "macOS": [
+        "- Las películas HDR se reproducen en pantallas configuradas en SDR",
+        "- El progreso de tus otros dispositivos aparece sin actualizar",
+        "- Salir durante los créditos marca un episodio como visto",
+        "- Las pistas de subtítulos del mismo idioma aparecen cada una en el menú",
+        "- Los videos con subtítulos forzados ya no fallan al iniciar"
+      ],
+      "tvOS": [
+        "- Las películas HDR se reproducen en pantallas configuradas en SDR",
+        "- El progreso de tus otros dispositivos aparece sin actualizar",
+        "- Salir durante los créditos marca un episodio como visto",
+        "- Las pistas de subtítulos del mismo idioma aparecen cada una en el menú",
+        "- Los videos con subtítulos forzados ya no fallan al iniciar",
+        "- El video que acaba de terminar ya no se repite cuando se cierra \"A continuación\""
+      ]
+    },
+    "ru": {
+      "iOS": [
+        "- HDR-фильмы воспроизводятся на экранах, настроенных на SDR",
+        "- Прогресс с других ваших устройств появляется без обновления",
+        "- Выход во время титров отмечает эпизод как просмотренный",
+        "- Дорожки субтитров на одном языке показаны в меню по отдельности",
+        "- Видео с форсированными субтитрами больше не дают сбой при запуске"
+      ],
+      "macOS": [
+        "- HDR-фильмы воспроизводятся на экранах, настроенных на SDR",
+        "- Прогресс с других ваших устройств появляется без обновления",
+        "- Выход во время титров отмечает эпизод как просмотренный",
+        "- Дорожки субтитров на одном языке показаны в меню по отдельности",
+        "- Видео с форсированными субтитрами больше не дают сбой при запуске"
+      ],
+      "tvOS": [
+        "- HDR-фильмы воспроизводятся на экранах, настроенных на SDR",
+        "- Прогресс с других ваших устройств появляется без обновления",
+        "- Выход во время титров отмечает эпизод как просмотренный",
+        "- Дорожки субтитров на одном языке показаны в меню по отдельности",
+        "- Видео с форсированными субтитрами больше не дают сбой при запуске",
+        "- Только что закончившееся видео больше не запускается заново, когда закрывается «Далее»"
+      ]
+    }
+  }
+}

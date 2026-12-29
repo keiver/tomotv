@@ -151,7 +151,8 @@ export function profileRates(records, epochMs) {
 export function copyBitrates(config) {
   if (config.serverVideoOnly) return [];
   const audio = Math.max(0, ...(config.audioTracks ?? []).map((track) => (track.usesServerAudio ? 120_000 : Math.max(0, track.bandwidth ?? 0))));
-  const primary = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + audio : config.bandwidth || 20_000_000;
+  const primary = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + audio : config.bandwidth;
+  if (!(primary > 0)) return [];
   const bridge = config.primaryVideoBandwidth > 0 ? config.primaryVideoBandwidth + 120_000 : Math.max(primary, 120_000);
   return [...new Set([primary, ...(config.tiers?.length && config.audioTracks?.length ? [bridge] : [])])];
 }

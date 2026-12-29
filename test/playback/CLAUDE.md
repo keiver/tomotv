@@ -9,13 +9,13 @@ before anything else is worth reading.
 
 ## The three fixture roots
 
-| Root                           | Holds                                                                       |
-| ------------------------------ | --------------------------------------------------------------------------- |
-| `~/Movies/development-videos`  | every video fixture (T01-T45, T60-T102) and the bench ladder (B01-B09, B12) |
-| `~/Music/Development Audio`    | stereo audio-only (T50-T55) and the lyric songs (T113-T117)                 |
-| `~/Music/Development Surround` | surround audio-only (T56, T70-T73)                                          |
+| Root                           | Holds                                                                                  |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| `~/Movies/development-videos`  | every video fixture (T01-T45, T60-T112, T118-T128) and the bench ladder (B01-B09, B12) |
+| `~/Music/Development Audio`    | stereo audio-only (T50-T55) and the lyric songs (T113-T117)                            |
+| `~/Music/Development Surround` | surround audio-only (T56, T70-T73)                                                     |
 
-96 file items resolve out of these, and five Live TV channels (L01-L05) out of
+101 file items resolve out of these, and five Live TV channels (L01-L05) out of
 `scripts/playback-live-channels.mjs`. `resolveItems` matches a title only when the
 item's own directory is one of the roots.
 Override the roots with `JELLYFIN_FIXTURE_ROOTS` in `.env.playback-test`.
@@ -69,8 +69,19 @@ Never pipe the run through `tail`: it eats the per-item detail and the exit code
 
 ## Baselines
 
-33 committed under `baselines/`: stream-copy packet hashes for five items (T05, T07,
+34 committed under `baselines/`: stream-copy packet hashes for five items (T05, T07,
 T08, T09, T11; T10 is skipped on the simulator) and tolerant layout checks for the
-28 device-transcode items. `--update-baselines` records them again, and it
+29 device-transcode items. `--update-baselines` records them again, and it
 erases whatever an engine change did to the copy path, so it runs only on a build
 someone has confirmed is good.
+
+## Generated files
+
+Never edit these by hand, a rewrite erases the edit. Change the source, then run the command.
+
+| File                               | Source                                                      | Command                                                |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------ |
+| `test/playback/provenance.json`    | `media-sources.json`, the generator's tables, the file tags | `npm run report:playback -- --provenance`              |
+| `docs/playback-fixtures.{md,html}` | the fixture files and `provenance.json`                     | `npm run report:playback -- --fixtures`, and every run |
+
+A run writes the two pages only when something other than their date changed.

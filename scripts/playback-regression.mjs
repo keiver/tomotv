@@ -25,7 +25,7 @@
  *   npm run test:playback -- --device "Main Bedroom"  a paired device, by devicectl name
  *   npm run test:playback -- --release           build Release for the simulator's platform, install it, run
  *   npm run test:playback -- --app <path.app>    install a simulator build first (npm run build:sim-release)
- *   npm run test:playback -- --list              print manifest and exit
+ *   npm run test:playback -- --list              print selected tests and exit
  *   npm run test:playback -- --preflight         check prerequisites only, play nothing
  *   npm run test:playback -- --verify-manifest   manifest/baseline agreement, no device needed
  *   npm run test:playback -- --json out.json     write the run record for CI
@@ -303,13 +303,22 @@ async function assertAppOnSameServer(env) {
   );
 }
 
+/** The device id one target signs in under: no two targets share one. */
+export function harnessDeviceId(target) {
+  const key = createHash("sha256")
+    .update(String(target.udid ?? target.name))
+    .digest("hex")
+    .slice(0, 12);
+  return `tomotv-playback-harness-${key}`;
+}
+
 /**
  * Signs the app into JELLYFIN_URL through the dev-session deep link when the env names a
  * user; otherwise the app keeps its own account and assertAppOnSameServer checks it.
  */
 export async function signInApp(env, target) {
   if (!env.JELLYFIN_USER || !env.JELLYFIN_PASSWORD) return false;
-  const deviceId = "tomotv-playback-harness";
+  const deviceId = harnessDeviceId(target);
   const authHeader = `MediaBrowser Client="Tomo TV", Device="Playback harness", DeviceId="${deviceId}", Version="0"`;
   const authRes = await fetch(`${env.JELLYFIN_URL}/Users/AuthenticateByName`, {
     method: "POST",
@@ -675,6 +684,61 @@ export function inSourceOrder(record) {
   return { ...record, streams, enginePlan: plan };
 }
 
+// Match VideoCodecDeclaration.validateLevel for the binary running the probe.
+const avcLevelLimits = new Map([
+  ["Mac Catalyst", 50],
+  ["tvOS", 51],
+  ["iOS", 52],
+  ["iPadOS", 52],
+  ["iPad on Mac", 52],
+]);
+
+export function primaryEncodeProblem(plan, platform) {
+  const { primaryCodecs, video } = plan ?? {};
+  const output = video?.output;
+  if (typeof primaryCodecs !== "string" || !primaryCodecs || !output) return "missing primary encoder declaration";
+  if (!(output.width > 0 && output.height > 0) || output.width !== video.source?.width || output.height !== video.source?.height) return "primary encode changed dimensions";
+  if (!(output.bitRate > 0 && output.bitRate <= video.source?.bitRate)) return "invalid primary encoder bitrate";
+  if (output.codec === "hevc") {
+    const hevc = /^hvc1\.2\.[\da-fA-F]{1,8}\.([LH])(\d{1,3})(?:\.[\da-fA-F]{1,2}){0,6}$/.exec(primaryCodecs);
+    if (hevc) {
+      const level = Number(hevc[2]);
+      if (level >= (hevc[1] === "H" ? 120 : 1) && level <= 153) return null;
+    }
+  } else if (output.codec === "h264") {
+    const limit = avcLevelLimits.get(platform);
+    if (!limit) return `missing or unknown dev-prefs platform for H.264: ${platform}`;
+    const avc = /^avc1\.(?:42|4[dD]|64)[\da-fA-F]{2}([\da-fA-F]{2})$/.exec(primaryCodecs);
+    if (avc) {
+      const level = parseInt(avc[1], 16);
+      if (level > 0 && level <= limit) return null;
+      return `unexpected primary encoder declaration ${primaryCodecs} for ${platform} (H.264 limit ${limit / 10})`;
+    }
+  }
+  return `unexpected primary encoder declaration ${primaryCodecs} for ${output.codec}`;
+}
+
+export function localSdrPlanProblem(plan) {
+  if (!plan) return "missing engine plan for local SDR";
+  const { localSdr, sdrRejections, video } = plan;
+  if (!localSdr) return "no local SDR encoder selected" + (sdrRejections?.length ? ` (${sdrRejections.join(", ")})` : "");
+  if (!/^(hvc1|avc1)\./.test(localSdr.codecs)) return `unexpected local SDR codec ${localSdr.codecs}`;
+  if (!(localSdr.width > 0 && localSdr.height > 0) || localSdr.width !== video?.source?.width || localSdr.height !== video?.source?.height) {
+    return "local SDR dimensions missing or different from source";
+  }
+  return null;
+}
+
+export function localSdrProblem(codecs, served) {
+  const expected = codecs?.startsWith("hvc1.") ? "hevc" : codecs?.startsWith("avc1.") ? "h264" : null;
+  if (!expected) return `Unexpected local SDR declaration: ${codecs || "missing CODECS"}`;
+  if (served?.codec_name !== expected) return `SDR variant serves ${served?.codec_name ?? "no video"}, expected ${expected}`;
+  for (const key of ["color_transfer", "color_primaries", "color_space"]) {
+    if (served[key] !== "bt709") return `SDR ${key} is ${served[key] ?? "unknown"}, expected bt709`;
+  }
+  return null;
+}
+
 async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath, events = []) {
   const problems = [];
   const streams = await ffprobeStreams(masterUrl);
@@ -740,7 +804,7 @@ async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath,
     problems.push("no enginePlan event: the remux engine did not report its decisions (native emitter or its JS listener is broken)");
   }
 
-  if (expect.videoRange || expect.subtitles !== undefined || expect.tier !== undefined || expect.imageSubtitleSets !== undefined) {
+  if (expect.localSdr || expect.videoRange || expect.subtitles !== undefined || expect.tier !== undefined || expect.imageSubtitleSets !== undefined) {
     const master = await (await fetch(masterUrl, { signal: AbortSignal.timeout(10000) })).text();
     if (expect.videoRange && !master.includes(`VIDEO-RANGE=${expect.videoRange}`)) problems.push(`master playlist missing VIDEO-RANGE=${expect.videoRange}`);
 
@@ -761,7 +825,35 @@ async function validateRemuxOutput(item, masterUrl, updateBaselines, sourcePath,
         });
       }
     }
-    if (expect.tier === "copy") {
+    if (expect.localSdr) {
+      const copy = variants.find((v) => v.uri === "media.m3u8");
+      const sdr = variants.find((v) => v.uri === "sdr.m3u8");
+      const size = (variant) => /RESOLUTION=(\d+x\d+)/.exec(variant.line)?.[1];
+      const range = /,VIDEO-RANGE=(PQ|HLG)(?:,|$)/.exec(copy?.line)?.[1];
+      if (!range || (expect.videoRange && range !== expect.videoRange) || !sdr?.line.includes("VIDEO-RANGE=SDR")) {
+        problems.push("expected both the original HDR stream and local SDR video in the master");
+      } else if (copy.audio !== sdr.audio || copy.subs !== sdr.subs) {
+        problems.push("HDR and SDR versions use different rendition groups");
+      } else if (!size(copy) || size(copy) !== size(sdr)) {
+        problems.push(`SDR video is ${size(sdr)}, the original ${size(copy)}`);
+      }
+      try {
+        const { stdout } = await exec(
+          "ffprobe",
+          ["-v", "error", "-select_streams", "v:0", "-show_entries", "stream=codec_name,color_transfer,color_primaries,color_space,width,height", "-of", "json", new URL("sdr.m3u8", masterUrl).href],
+          {
+            timeout: 90000,
+          },
+        );
+        const served = JSON.parse(stdout).streams?.[0];
+        const problem = localSdrProblem(sdr?.codecs, served);
+        if (problem) problems.push(problem);
+        else if (size(sdr) !== `${served.width}x${served.height}`) problems.push("SDR video dimensions differ from its declaration");
+      } catch (e) {
+        problems.push(`SDR variant did not open: ${e.message}`);
+      }
+    }
+    if (expect.tier === "copy" || expect.localSdr) {
       const rungs = variants.filter((v) => /^t\d+\.m3u8$/.test(v.uri));
       if (rungs.length > 0) problems.push(`master playlist lists ${rungs.length} server rungs on a link that carries the copy`);
       if (master.includes('GROUP-ID="audio-lo"')) problems.push("master playlist declares the server audio group on a link that carries the copy");
@@ -1100,7 +1192,25 @@ export function providerRefused(events) {
   return events.some((e) => e.event === "errorCode" && String(e.code).startsWith("PB-LIVE-LIMIT"));
 }
 
-async function runItem(env, target, item, resolved, updateBaselines, probe) {
+export function hardwareAV1Skip(item, av1) {
+  if (!item.requiresHardwareAV1) return null;
+  if (typeof av1 !== "boolean") throw new Error(`${item.id}: missing hardware AV1 capability from dev-prefs`);
+  return av1 ? null : "No hardware AV1 decoder";
+}
+
+export function av1PlaybackProblem(events) {
+  const plans = events.filter((e) => e.event === "enginePlan");
+  if (!plans.length || plans.some((e) => e.video?.source?.codec !== "av1" || e.video?.action !== "copy")) return "expected copied AV1 video";
+  if (!events.some((e) => e.event === "displayReady")) return "AV1 video never reached displayReady";
+  if (!events.some((e) => e.event === "playing")) return "AV1 video never reached playing";
+  return null;
+}
+
+export function subtitleOnProblem(events) {
+  return events.some((e) => e.event === "textTracks" && e.selected >= 0) ? null : "no subtitle track was on in the player";
+}
+
+async function runItem(env, target, item, resolved, updateBaselines, probe, platform) {
   const { id: itemId, path: sourcePath } = resolved;
   const result = { id: item.id, expected: item.mode, actual: "-", position: 0, validation: "-", problems: [] };
   await terminateApp(env, target);
@@ -1127,7 +1237,8 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
   // long before the poll loop ends, so probing afterwards hits a dead port. Start their
   // probe as soon as the engine has published its plan and let it run beside playback.
   // The hash lanes stay post-loop: they compare a filled 30s window against a baseline.
-  const probeWhileLive = target.kind === "sim" && item.mode === "localRemux" && item.validate === "none" && Boolean(item.expect);
+  // A probe of both versions requests SDR media itself. Let the player choose first.
+  const probeWhileLive = !item.expect?.localSdr && target.kind === "sim" && item.mode === "localRemux" && item.validate === "none" && Boolean(item.expect);
   let liveValidation = null;
   while (Date.now() < deadline) {
     await probe.listener.next(deadline - Date.now());
@@ -1186,6 +1297,21 @@ async function runItem(env, target, item, resolved, updateBaselines, probe) {
     const lastMode = events.filter((e) => e.event === "stream").at(-1) ?? events.filter((e) => e.event === "mode").at(-1);
     if (lastMode?.mode !== item.finalMode) result.problems.push(`final mode ${lastMode?.mode}, expected ${item.finalMode}`);
     result.actual = `${modeEvent.mode}->${lastMode?.mode}`;
+  }
+  if (item.requiresHardwareAV1) {
+    const problem = av1PlaybackProblem(events);
+    if (problem) result.problems.push(problem);
+  }
+  if (item.subtitleOn) {
+    const problem = subtitleOnProblem(events);
+    if (problem) result.problems.push(problem);
+  }
+  if (item.expect?.localSdr || item.expect?.primaryEncode) {
+    const plan = events.filter((e) => e.event === "enginePlan").at(-1);
+    const problem = item.expect.localSdr ? localSdrPlanProblem(plan) : primaryEncodeProblem(plan, platform);
+    if (problem) result.problems.push(problem);
+    if (!events.some((e) => e.event === "displayReady")) result.problems.push("video never reached displayReady");
+    if (events.filter((e) => e.event === "stream").length !== 1) result.problems.push("expected one stream without a restart");
   }
   const fallback = events.find((e) => e.event === "fallback");
   if (fallback && !item.allowRetry) result.problems.push(`silently fell back ${fallback.from} -> ${fallback.to}: ${fallback.reason}`);
@@ -1431,11 +1557,6 @@ async function main() {
     item.progressMin = item.progressMin ?? manifest.defaults.progressMin;
   }
 
-  if (flag("--list")) {
-    for (const i of manifest.items) console.log(`${i.id}  ${i.mode.padEnd(10)} validate=${i.validate.padEnd(5)} ${i.title}`);
-    return;
-  }
-
   if (flag("--verify-manifest")) {
     if (!verifyManifest(manifest)) process.exit(1);
     return;
@@ -1448,9 +1569,17 @@ async function main() {
 
   const only = opt("--only")?.split(",");
   const skip = opt("--skip")?.split(",") ?? [];
+  const unknown = only?.filter((id) => !manifest.items.some((item) => item.id === id));
+  if (unknown?.length) fail(`Unknown playback IDs in --only: ${unknown.join(", ")}`);
   // Manifest-level skips are simulator limitations: a device runs them, and --only names them anywhere.
   const onDevice = Boolean(opt("--device"));
   const items = manifest.items.filter((i) => (!only || only.includes(i.id)) && !skip.includes(i.id) && (!i.skip || onDevice || only?.includes(i.id)));
+  if (flag("--list")) {
+    const listed = !onDevice && !only && !skip.length ? manifest.items : items;
+    for (const i of listed) console.log(`${i.id}  ${i.mode.padEnd(10)} validate=${i.validate.padEnd(5)} ${i.title}`);
+    return;
+  }
+
   if (!onDevice) for (const i of manifest.items.filter((x) => x.skip && !only && !skip.includes(x.id))) console.log(`SKIP ${i.id}: ${i.skip}`);
   if (!items.length) fail("No manifest items match --only/--skip");
   const updateBaselines = flag("--update-baselines");
@@ -1493,7 +1622,10 @@ async function main() {
   process.once("exit", () => stopJellyfin(rigName));
   const listener = await startProbeListener();
   const results = [];
-  let priorTranscoding = null;
+  const skipped = [];
+  let restorePreferences;
+  // An interrupted run still puts the target's Server transcoding level back.
+  for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, () => (restorePreferences?.() ?? Promise.resolve()).finally(() => process.exit(130)));
 
   try {
     await waitUntilUp(rig.urlBase);
@@ -1559,27 +1691,54 @@ async function main() {
     const probe = { listener, url: `http://${host}:${listener.port}/probe` };
     console.log(`Probe:     port ${listener.port}`);
 
-    // The run assumes the default Server transcoding level; a device carries its
-    // owner's. dev-prefs sets it and answers the previous value, restored below.
-    priorTranscoding = await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
-    if (priorTranscoding && priorTranscoding !== "linkOrFile") console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
+    // The run assumes the default Server transcoding level; the target's own is read before any level is set.
+    const transcoding = transcodingKeeper((level) => devPrefs(rigEnv, target, probe, level));
+    const initial = await transcoding.read();
+    const priorTranscoding = transcoding.prior();
+    if (!priorTranscoding) console.warn("dev-prefs answered nothing (release build?); the target's Server transcoding setting is not touched");
+    else {
+      restorePreferences = async () => {
+        const changed = transcoding.changed();
+        if (!(await transcoding.restore())) console.error(`\n✗ Server transcoding is not confirmed back at ${priorTranscoding} on the target: check Settings > Streaming > Server transcoding`);
+        else if (changed) console.log(`Server transcoding: back at ${priorTranscoding}`);
+      };
+      if (priorTranscoding !== "linkOrFile") {
+        await transcoding.set("linkOrFile");
+        console.log(`Server transcoding: linkOrFile for the run (device had ${priorTranscoding})`);
+      }
+    }
 
-    for (const item of items) {
+    // Check before starting any playback so an outdated app cannot invalidate a long run.
+    const runnable = items.filter((item) => {
+      const reason = hardwareAV1Skip(item, initial?.av1);
+      if (reason) {
+        skipped.push({ id: item.id, reason });
+        console.log(`SKIP ${item.id}: ${reason}`);
+      }
+      return !reason;
+    });
+    for (const item of runnable) {
       console.log(`\n▶ ${item.id} ${item.title} (expect ${item.mode}, play ${item.playSeconds}s)`);
       const itemWork = fs.mkdtempSync(path.join(work, `${item.id}-`));
       // An item that pins its own Server transcoding level runs under it; the run's level returns after.
-      if (item.serverTranscoding) await applyServerTranscoding(rigEnv, target, probe, item.serverTranscoding);
-      let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
-      // Read before the level is restored: applyServerTranscoding resets the listener.
+      if (item.serverTranscoding) {
+        const reply = await transcoding.set(item.serverTranscoding);
+        if (item.requiresHardwareAV1 && reply?.applied !== "never") throw new Error(`${item.id}: server transcoding off was not confirmed`);
+      }
+      let r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe, initial?.platform);
+      // Read before the level is restored: a dev-prefs link resets the listener.
       let received = listener.events(ids.get(item.title).id);
       const deniedSince = Date.now();
       while (item.live && providerRefused(received) && Date.now() - deniedSince < PROVIDER_RETRY_MS) {
         console.log("    (provider refused the open, a connection is still held; trying again in 5s)");
         await sleep(5000);
-        r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe);
+        r = await runItem(rigEnv, target, item, ids.get(item.title), updateBaselines, probe, initial?.platform);
         received = listener.events(ids.get(item.title).id);
       }
-      if (item.serverTranscoding) await applyServerTranscoding(rigEnv, target, probe, "linkOrFile");
+      if (item.serverTranscoding) {
+        const restored = await transcoding.set("linkOrFile");
+        if (item.requiresHardwareAV1 && restored?.applied !== "linkOrFile") throw new Error(`${item.id}: could not confirm server preference restoration`);
+      }
       if (received.length) {
         r.probePath = path.join(itemWork, PROBE_FILENAME);
         fs.writeFileSync(r.probePath, received.map((e) => JSON.stringify(e)).join("\n") + "\n");
@@ -1587,15 +1746,11 @@ async function main() {
       results.push(r);
       console.log(r.problems.length ? `  ✗ ${r.problems.join("\n    ")}` : `  ✓ mode=${r.actual} pos=${r.position}s validation=${r.validation}`);
       if (r.problems.some((p) => p.includes("Server transcoding is off"))) {
-        fail(`${item.id}: the app's Server transcoding setting blocks this run and dev-prefs could not set it; set Settings > Streaming > Server transcoding to "When needed" and rerun`);
+        throw new Error(`${item.id}: the app's Server transcoding setting blocks this run and dev-prefs could not set it; set Settings > Streaming > Server transcoding to "When needed" and rerun`);
       }
     }
-
-    if (priorTranscoding && priorTranscoding !== "linkOrFile") {
-      await applyServerTranscoding(rigEnv, target, probe, priorTranscoding).catch(() => {});
-      console.log(`Server transcoding restored: ${priorTranscoding}`);
-    }
   } finally {
+    await restorePreferences?.().catch((error) => console.warn(error.message));
     // Put the app back on your server, then tear the rig and channels down whatever happened.
     if (env.JELLYFIN_USER && env.JELLYFIN_PASSWORD) await signInApp(env, target).catch(() => {});
     else console.warn(`app is left signed into the torn-down rig; reconnect it to your server in the app (set JELLYFIN_USER/PASSWORD to restore it automatically)`);
@@ -1613,13 +1768,14 @@ async function main() {
   console.log(`\n${results.length - failed.length}/${results.length} passed${updateBaselines ? " (baselines updated)" : ""}`);
 
   // Machine-readable run record, for a CI job to publish or a bisect to diff.
+  if (skipped.length) console.log(`${skipped.length} skipped`);
   const jsonPath = opt("--json");
   if (jsonPath) {
-    fs.writeFileSync(jsonPath, JSON.stringify({ total: results.length, passed: results.length - failed.length, target: describeTarget(target), server: rig.urlBase, results }, null, 2));
+    fs.writeFileSync(jsonPath, JSON.stringify({ total: results.length, passed: results.length - failed.length, target: describeTarget(target), server: rig.urlBase, results, skipped }, null, 2));
     console.log(`Wrote ${jsonPath}`);
   }
 
-  // The fixture inventory (docs/playback-fixtures.{md,html}) is rewritten after every run.
+  // The fixture inventory (docs/playback-fixtures.{md,html}) is rebuilt after every run and written when it changed.
   try {
     const { stdout } = await exec(process.execPath, [path.join(ROOT, "scripts", "playback-report.mjs"), "--fixtures"], { maxBuffer: 1e7 });
     process.stdout.write(stdout);
@@ -1631,22 +1787,58 @@ async function main() {
 }
 
 /**
- * Sets Settings > Streaming > Server transcoding through the dev-prefs deep link and
- * answers the level the app had; null on a build without dev routes.
+ * The target's Server transcoding level over a run. `send(level)` opens one dev-prefs link and answers the app's reply
+ * or null; without a level the link only reads. Nothing is set until the level to put back is known, and it is read back.
  */
-async function applyServerTranscoding(env, target, probe, level) {
+export function transcodingKeeper(send, attempts = 3) {
+  let prior;
+  let current;
+  let restoring;
+  let changed = false;
+  const set = async (level) => {
+    if (!prior) return null;
+    changed = true;
+    const reply = await send(level);
+    current = reply?.applied ?? null;
+    return reply;
+  };
+  return {
+    async read() {
+      let reply = null;
+      for (let n = 0; n < attempts && !reply?.previous?.serverTranscoding; n++) reply = await send();
+      prior = current = reply?.previous?.serverTranscoding;
+      return reply;
+    },
+    prior: () => prior,
+    changed: () => changed,
+    set,
+    restore: () =>
+      (restoring ??= (async () => {
+        for (let n = 0; n < attempts && prior && current !== prior; n++) {
+          await set(prior);
+          current = (await send())?.previous?.serverTranscoding ?? null;
+        }
+        return current === prior;
+      })()),
+  };
+}
+
+/**
+ * One dev-prefs deep link: sets Settings > Streaming > Server transcoding to `level`, or only reads without one.
+ * Returns the app's answer (the level before it and the device's capabilities), or null after 15 s.
+ */
+async function devPrefs(env, target, probe, level) {
   probe.listener.reset();
-  await openDeepLink(env, target, `tomotv://dev-prefs?serverTranscoding=${level}&probe=${encodeURIComponent(probe.url)}`);
+  await openDeepLink(env, target, `tomotv://dev-prefs?${level ? `serverTranscoding=${level}&` : ""}probe=${encodeURIComponent(probe.url)}`);
   const deadline = Date.now() + 15000;
   while (Date.now() < deadline) {
     const reply = probe.listener.events("dev-prefs")[0];
     if (reply) {
       probe.listener.reset();
-      return reply.previous?.serverTranscoding ?? null;
+      return reply;
     }
     await probe.listener.next(500);
   }
-  console.warn("dev-prefs answered nothing (release build?); the run keeps the device's Server transcoding setting");
   return null;
 }
 

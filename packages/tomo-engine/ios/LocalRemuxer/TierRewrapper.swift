@@ -34,21 +34,56 @@ private func tierErr(_ code: Int32) -> String {
 }
 
 /// In-memory byte sources/sinks for the FFmpeg custom-IO callbacks.
-private final class TierBuffer {
-    var input: Data
+final class FragmentBuffer {
+    let input: Data
+    let media: Data
     var readOffset = 0
     var output = Data()
-    init(input: Data) { self.input = input }
+    init(input: Data, media: Data = Data()) {
+        self.input = input
+        self.media = media
+    }
+
+    /// Open a header and optional mapped fragment as one demuxer input without concatenating them.
+    func withInput<T>(_ body: (UnsafeMutablePointer<AVFormatContext>) throws -> T?) rethrows -> T? {
+        let opaque = Unmanaged.passUnretained(self).toOpaque()
+        defer { withExtendedLifetime(self) {} }
+        let inBufSize = 1 << 16
+        guard let inBuf = av_malloc(inBufSize) else { return nil }
+        guard let inAvio = avio_alloc_context(inBuf.assumingMemoryBound(to: UInt8.self), Int32(inBufSize), 0, opaque, tierReadCallback, nil, nil) else {
+            av_free(inBuf)
+            return nil
+        }
+        defer {
+            var freeing: UnsafeMutablePointer<AVIOContext>? = inAvio
+            av_free(inAvio.pointee.buffer)
+            avio_context_free(&freeing)
+        }
+        EngineLog.configure()
+        var inputCtx = avformat_alloc_context()
+        guard let context = inputCtx else { return nil }
+        context.pointee.pb = inAvio
+        let ret = avformat_open_input(&inputCtx, nil, nil, nil)
+        guard ret >= 0, let input = inputCtx else {
+            NSLog("[FragmentBuffer] open_input: %@", tierErr(ret))
+            return nil
+        }
+        defer { avformat_close_input(&inputCtx) }
+        return try body(input)
+    }
 }
 
 private let tierReadCallback: @convention(c) (UnsafeMutableRawPointer?, UnsafeMutablePointer<UInt8>?, Int32) -> Int32 = { opaque, buf, size in
     guard let opaque, let buf, size > 0 else { return SWIFT_AVERROR_EOF }
-    let holder = Unmanaged<TierBuffer>.fromOpaque(opaque).takeUnretainedValue()
-    let remaining = holder.input.count - holder.readOffset
+    let holder = Unmanaged<FragmentBuffer>.fromOpaque(opaque).takeUnretainedValue()
+    let header = holder.readOffset < holder.input.count
+    let bytes = header ? holder.input : holder.media
+    let offset = header ? holder.readOffset : holder.readOffset - holder.input.count
+    let remaining = bytes.count - offset
     guard remaining > 0 else { return SWIFT_AVERROR_EOF }
     let n = min(Int(size), remaining)
-    holder.input.withUnsafeBytes { raw in
-        buf.update(from: raw.baseAddress!.advanced(by: holder.readOffset).assumingMemoryBound(to: UInt8.self), count: n)
+    bytes.withUnsafeBytes { raw in
+        buf.update(from: raw.baseAddress!.advanced(by: offset).assumingMemoryBound(to: UInt8.self), count: n)
     }
     holder.readOffset += n
     return Int32(n)
@@ -56,7 +91,7 @@ private let tierReadCallback: @convention(c) (UnsafeMutableRawPointer?, UnsafeMu
 
 private let tierWriteCallback: @convention(c) (UnsafeMutableRawPointer?, UnsafePointer<UInt8>?, Int32) -> Int32 = { opaque, buf, size in
     guard let opaque, let buf, size > 0 else { return size }
-    let holder = Unmanaged<TierBuffer>.fromOpaque(opaque).takeUnretainedValue()
+    let holder = Unmanaged<FragmentBuffer>.fromOpaque(opaque).takeUnretainedValue()
     holder.output.append(buf, count: Int(size))
     return size
 }
@@ -93,41 +128,16 @@ enum TierRewrapper {
     /// and dies inside the call, so concurrent segment requests need no
     /// shared state.
     private static func rewrapCore(inputData: Data, targetStartSeconds: Double, audio: Bool) -> TierRewrapped? {
-        let holder = TierBuffer(input: inputData)
-        let opaque = Unmanaged.passUnretained(holder).toOpaque()
+        let holder = FragmentBuffer(input: inputData)
+        return holder.withInput { input in
+            rewrap(input: input, holder: holder, targetStartSeconds: targetStartSeconds, audio: audio)
+        }
+    }
 
-        // ---- Input: the TS segment from memory ----
+    private static func rewrap(input: UnsafeMutablePointer<AVFormatContext>, holder: FragmentBuffer,
+                               targetStartSeconds: Double, audio: Bool) -> TierRewrapped? {
         let inBufSize = 1 << 16
-        guard let inBuf = av_malloc(inBufSize) else { return nil }
-        guard let inAvio = avio_alloc_context(inBuf.assumingMemoryBound(to: UInt8.self), Int32(inBufSize), 0, opaque, tierReadCallback, nil, nil) else {
-            av_free(inBuf)
-            return nil
-        }
-        EngineLog.configure()
-        var inputCtx: UnsafeMutablePointer<AVFormatContext>? = avformat_alloc_context()
-        guard inputCtx != nil else {
-            var freeing: UnsafeMutablePointer<AVIOContext>? = inAvio
-            av_free(inAvio.pointee.buffer)
-            avio_context_free(&freeing)
-            return nil
-        }
-        inputCtx!.pointee.pb = inAvio
-        var ret = avformat_open_input(&inputCtx, nil, nil, nil)
-        guard ret >= 0, let input = inputCtx else {
-            NSLog("[TierRewrapper] open_input: %@", tierErr(ret))
-            var freeing: UnsafeMutablePointer<AVIOContext>? = inAvio
-            av_free(inAvio.pointee.buffer)
-            avio_context_free(&freeing)
-            return nil
-        }
-        defer {
-            var closing: UnsafeMutablePointer<AVFormatContext>? = input
-            avformat_close_input(&closing)
-            var freeing: UnsafeMutablePointer<AVIOContext>? = inAvio
-            av_free(inAvio.pointee.buffer)
-            avio_context_free(&freeing)
-        }
-        ret = avformat_find_stream_info(input, nil)
+        var ret = avformat_find_stream_info(input, nil)
         guard ret >= 0 else {
             NSLog("[TierRewrapper] find_stream_info: %@", tierErr(ret))
             return nil
@@ -146,6 +156,7 @@ enum TierRewrapper {
             avformat_free_context(output)
             return nil
         }
+        let opaque = Unmanaged.passUnretained(holder).toOpaque()
         guard let outAvio = avio_alloc_context(outBufRaw.assumingMemoryBound(to: UInt8.self), Int32(inBufSize), 1, opaque, nil, tierWriteCallback, nil) else {
             av_free(outBufRaw)
             avformat_free_context(output)

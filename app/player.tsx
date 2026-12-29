@@ -369,6 +369,8 @@ function VideoPlayerBody({ sessionKey, videoId }: { sessionKey: string; videoId:
   // can cover dialogue before the credits.
   const proposalAt = proposalTime(segments?.outro?.startSeconds);
 
+  const creditsStart = useMemo(() => (proposalAt !== null ? { itemId: videoId, startSeconds: proposalAt } : undefined), [videoId, proposalAt]);
+
   /** A card is what covers the credits — when one is coming, the pill stays off. */
   const cardWillPresent = Platform.isTV && isQueueMode && !!nextVideo && proposalAt !== null;
 
@@ -740,8 +742,8 @@ function VideoPlayerBody({ sessionKey, videoId }: { sessionKey: string; videoId:
   // The AVKit surfaces are computed here, from the queue and this item's
   // segments, and handed to the host to attach to its player.
   useEffect(() => {
-    setTvConfig({ contentProposal, contextualActions, infoPanelItems, infoPanelTitle, liveChannelFlip, transportBarButtons, skipWindows });
-  }, [setTvConfig, contentProposal, contextualActions, infoPanelItems, infoPanelTitle, liveChannelFlip, transportBarButtons, skipWindows]);
+    setTvConfig({ contentProposal, contextualActions, infoPanelItems, infoPanelTitle, liveChannelFlip, transportBarButtons, skipWindows, creditsStart });
+  }, [setTvConfig, contentProposal, contextualActions, infoPanelItems, infoPanelTitle, liveChannelFlip, transportBarButtons, skipWindows, creditsStart]);
 
   // Disarm on unmount, while the player is still alive to receive it: a PiP window outlives this route.
   useEffect(() => () => setTvConfig({}), [setTvConfig]);

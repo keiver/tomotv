@@ -7,6 +7,7 @@
  */
 import { clearResumePosition, refreshConfig, reportPlaybackStopped, subscribeResumeChange, updateUserItemData } from "../jellyfinApi";
 import { getFolderCache, setFolderCache } from "../folderContentsCache";
+import { clearPlayedCache, markPlayed, playedOverride } from "../playedCache";
 import { cachedRequest } from "../requestCache";
 import { JellyfinItem } from "@/types/jellyfin";
 
@@ -102,6 +103,14 @@ describe("resume-change signal", () => {
     expect((global.fetch as jest.Mock).mock.calls[0][1].method).toBe("DELETE");
     expect(listener).toHaveBeenCalledWith("item-1", 0);
     unsubscribe();
+  });
+
+  it("clearing progress takes the watched mark off, as the server does", async () => {
+    markPlayed("item-1", true);
+    (global.fetch as jest.Mock).mockResolvedValueOnce({ ok: true, status: 200 });
+    await clearResumePosition("item-1");
+    expect(playedOverride({ Id: "item-1" })).toBe(false);
+    clearPlayedCache();
   });
 
   it("evicts cached listings and patches the folder cache on a write", async () => {

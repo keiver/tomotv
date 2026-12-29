@@ -27,6 +27,7 @@ import {
   TRANSCODABLE_VIDEO_CODECS,
   configureEngine,
   dolbyVisionSupplementalCodecs as engineDolbyVisionSupplementalCodecs,
+  fallbackTrackName,
   fittedIFrameSize,
   IFRAME_ENCODED,
   type IFrameLine,
@@ -219,18 +220,19 @@ export function sourceBandwidthForItem(videoItem: JellyfinVideoItem): number {
   return positiveBandwidth(streams.reduce((total, stream) => total + positiveBandwidth(stream.BitRate), 0));
 }
 
-function primaryBandwidths(videoItem: JellyfinVideoItem, audioBandwidth: number): { sourceBandwidth: number; primaryVideoBandwidth: number; bandwidth: number } {
+function primaryBandwidths(videoItem: JellyfinVideoItem, audioBandwidth: number) {
   const streams = playbackMediaStreams(videoItem);
   const video = streams.find((stream) => stream.Type === "Video");
   const sourceBandwidth = sourceBandwidthForItem(videoItem);
-  let primaryVideoBandwidth = positiveBandwidth(video?.BitRate);
+  const reported = positiveBandwidth(video?.BitRate);
+  let primaryVideoBandwidth = reported;
   if (video && primaryVideoBandwidth === 0 && sourceBandwidth > 0) {
     const otherStreams = streams.filter((stream) => stream !== video && stream.IsExternal !== true);
     const otherBandwidth = otherStreams.reduce((total, stream) => total + positiveBandwidth(stream.BitRate), 0);
-    primaryVideoBandwidth = otherBandwidth < sourceBandwidth ? sourceBandwidth - otherBandwidth : sourceBandwidth;
+    primaryVideoBandwidth = Math.max(0, sourceBandwidth - otherBandwidth);
   }
   const bandwidth = video && primaryVideoBandwidth === 0 ? 0 : primaryVideoBandwidth + audioBandwidth;
-  return { sourceBandwidth, primaryVideoBandwidth, bandwidth };
+  return { sourceBandwidth, primaryVideoBandwidth, bandwidth, videoRateEstimated: !reported && primaryVideoBandwidth > 0 };
 }
 
 function audioOutput(stream: JellyfinMediaStream): { usesServerAudio: boolean; codecs: string; bandwidth: number } {
@@ -512,8 +514,8 @@ function subtitleLabels(streams: JellyfinMediaStream[]): string[] {
   const labels = streams.map((stream, position) => {
     const language = stream.Language?.trim() ?? "";
     const named = Boolean(stream.Title?.trim()) || (language !== "" && language !== "und");
-    if (!named) return `Track ${position + 1}`;
-    return manifestName(stream.DisplayTitle?.trim() || stream.Title?.trim() || language) || `Track ${position + 1}`;
+    if (!named) return fallbackTrackName(position + 1);
+    return manifestName(stream.DisplayTitle?.trim() || stream.Title?.trim() || language) || fallbackTrackName(position + 1);
   });
 
   // Anything still repeated after that (two tracks genuinely both called
@@ -644,10 +646,6 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
     vttUrl: entry.vttUrl,
     localVtt: entry.localVtt,
     isDefault: position === firstDefault,
-    // Forced tracks used to be burned into the picture. They are renditions
-    // now, and the flag reaches the playlist as AUTOSELECT=YES so the track
-    // presents itself without being asked for. Never as FORCED=YES: AVKit
-    // withholds one of those from the picker and does not apply it either.
     isForced: entry.stream.IsForced === true,
     isHearingImpaired: entry.stream.IsHearingImpaired === true,
     isImage: entry.isImage,
@@ -669,7 +667,7 @@ function timeOffset(itemId: string, streamIndex: number): Pick<SubtitleRendition
 /** Subtitles found by this app and kept on the device, published after the file's own; the engine serves each file. */
 export function deviceSubtitleRenditions(videoItem: Pick<JellyfinVideoItem, "Id">, position: number): SubtitleRendition[] {
   const kept = deviceSubtitles(getCachedConfig().server, videoItem.Id);
-  const names = publishedRenditionNames(kept.map((entry) => ({ name: manifestName(entry.name) || `Track ${position + entry.ordinal + 1}`, index: deviceSubtitleIndex(entry.ordinal) })));
+  const names = publishedRenditionNames(kept.map((entry) => ({ name: manifestName(entry.name) || fallbackTrackName(position + entry.ordinal + 1), index: deviceSubtitleIndex(entry.ordinal) })));
   return kept.map((entry, at) => ({
     index: deviceSubtitleIndex(entry.ordinal),
     name: names[at],
@@ -840,7 +838,7 @@ export async function startLocalRemux(
   const height = videoStreamMeta?.Height ?? 0;
   const frameRate = videoStreamMeta?.RealFrameRate ?? videoStreamMeta?.AverageFrameRate ?? 0;
 
-  const { primaryVideoBandwidth, bandwidth, sourceBandwidth } = primaryBandwidths(videoItem, Math.max(0, ...audioTracks.map((track) => track.bandwidth)));
+  const { primaryVideoBandwidth, bandwidth, sourceBandwidth, videoRateEstimated } = primaryBandwidths(videoItem, Math.max(0, ...audioTracks.map((track) => track.bandwidth)));
 
   // Slipstream ladder: always offered for a streamable source with audio. The engine orders the
   // master by the link it measures and AVPlayer's own ABR moves between the variants. A held
@@ -900,6 +898,7 @@ export async function startLocalRemux(
       codecs,
       primaryVideoCodecs: videoTag,
       primaryVideoBandwidth,
+      videoRateEstimated,
       sourceBandwidth,
       serverVideoOnly,
       supplementalCodecs,

@@ -33,6 +33,9 @@ interface LibraryHeaderProps {
   secondaryAction?: HeaderAction;
   /** A control leading the bar's right cluster (the wall's Live TV search reveal). */
   trailing?: React.ReactNode;
+  onLeadingButtonRef?: (node: ViewInstance | null) => void;
+  leadingNextFocusDown?: number;
+  leadingHasPreferredFocus?: boolean;
 }
 
 export interface HeaderAction {
@@ -65,6 +68,9 @@ function LibraryHeaderComponent({
   action,
   secondaryAction,
   trailing,
+  onLeadingButtonRef,
+  leadingNextFocusDown,
+  leadingHasPreferredFocus = false,
 }: LibraryHeaderProps) {
   const filtersButtonRef = useCallback(
     (node: ViewInstance | null) => {
@@ -83,7 +89,14 @@ function LibraryHeaderComponent({
   return (
     <View style={styles.container}>
       {onGoHome ? (
-        <GlassButton onPress={onGoHome} accessibilityLabel={homeAsBack ? t("common.back") : t("tab.home")} icon={<Ionicons name={homeAsBack ? "chevron-back" : "home"} size={24} color={accent} />} />
+        <GlassButton
+          ref={onLeadingButtonRef}
+          onPress={onGoHome}
+          hasTVPreferredFocus={leadingHasPreferredFocus}
+          nextFocusDown={leadingNextFocusDown}
+          accessibilityLabel={homeAsBack ? t("common.back") : t("tab.home")}
+          icon={<Ionicons name={homeAsBack ? "chevron-back" : "home"} size={24} color={accent} />}
+        />
       ) : null}
       <View style={styles.path} pointerEvents="none">
         {stack.map((entry, index) => {

@@ -45,6 +45,24 @@ describe("multiAudioLoader", () => {
     jest.resetModules();
   });
 
+  it("subscribes to native item failures and releases the listener", () => {
+    const remove = jest.fn();
+    const addListener = jest.fn(() => ({ remove }));
+    const hasFailedItem = jest.fn().mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("unavailable"));
+    jest.doMock("react-native", () => ({
+      Platform: jest.requireActual("react-native").Platform,
+      NativeModules: { MultiAudioResourceLoader: { hasFailedItem } },
+      NativeEventEmitter: jest.fn(() => ({ addListener })),
+    }));
+    const loader = jest.requireActual<typeof import("../multiAudioLoader")>("../multiAudioLoader");
+    const listener = jest.fn();
+    const stop = loader.observeFailedItems(listener);
+    expect(addListener).toHaveBeenCalledWith("onRemuxItemFailed", listener);
+    stop?.();
+    expect(remove).toHaveBeenCalledTimes(1);
+    return Promise.all([expect(loader.hasFailedItem("first")).resolves.toBe(true), expect(loader.hasFailedItem("second")).resolves.toBe(false)]);
+  });
+
   describe("getAudioTracks (no native module dependency)", () => {
     // These tests don't need native module mocking
     let getAudioTracks: any;
@@ -472,8 +490,8 @@ describe("multiAudioLoader", () => {
       });
       const tracks = getAudioTracks(channel);
       expect(tracks.map((track: AudioTrackInfo) => [track.Index, track.Identity, track.DisplayTitle])).toEqual([
-        [-1, "c1:live0", "Audio 1"],
-        [-1, "c1:live1", "Audio 2"],
+        [-1, "c1:live0", "Track 1"],
+        [-1, "c1:live1", "Track 2"],
       ]);
     });
 

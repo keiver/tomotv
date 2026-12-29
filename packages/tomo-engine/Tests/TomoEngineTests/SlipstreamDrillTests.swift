@@ -13,7 +13,7 @@ import XCTest
 /// TOMO_DRILL_LINK (stands in for the measured link, bps),
 /// TOMO_DRILL_BUFFER (preferredForwardBufferDuration, seconds), TOMO_DRILL_WINDOW=1 (render into a 1080p window),
 /// TOMO_DRILL_CAP=1 (cap the variant choice to the measured link, as the app does).
-final class SlipstreamDrillTests: XCTestCase {
+final class SlipstreamDrillTests: PlayerTestCase {
     private var out: FileHandle?
     private let started = Date()
     private let outLock = NSLock()

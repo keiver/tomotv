@@ -8,8 +8,8 @@
  */
 import { patchFolderCacheItem } from "@/services/folderContentsCache";
 import { invalidateByPrefix } from "@/services/requestCache";
-import { LibraryFilters } from "@/types/jellyfin";
-import { notifyItemRemoved, notifyRecordingsChange, notifyResumeChange } from "./events";
+import { JellyfinItem, LibraryFilters } from "@/types/jellyfin";
+import { notifyItemRemoved, notifyRecordingsChange, notifyRemoteUserData, notifyResumeChange } from "./events";
 
 /**
  * Stable cache-key fragment for a LibraryFilters selection. Read functions cache their mapped
@@ -46,8 +46,29 @@ export function invalidateResumeAndItem(userId: string, itemId: string, position
   invalidateByPrefix(`folder:${userId}:`);
   invalidateByPrefix(`playlist:${userId}:`);
   invalidateByPrefix(`filtered:${userId}:`);
+  invalidateByPrefix(`search:${userId}:`);
   patchFolderCacheItem(itemId, positionTicks == null ? null : { PlaybackPositionTicks: positionTicks });
   notifyResumeChange(itemId, positionTicks);
+}
+
+/** Evict the reads holding an item's old position, then send the announced one to every card of it. */
+export function applyRemoteUserData(userId: string, itemId: string, userData: NonNullable<JellyfinItem["UserData"]>): void {
+  if (!userId) return;
+  invalidateByPrefix(`resume:${userId}:`);
+  invalidateByPrefix(`details:${userId}:${itemId}`);
+  invalidateByPrefix(`filtered:${userId}:`);
+  invalidateByPrefix(`search:${userId}:`);
+  notifyRemoteUserData(itemId, userData);
+}
+
+/** Evict what another device's start or finish changed, then tell the Continue Watching row to reload. */
+export function invalidateRemotePlayback(userId: string): void {
+  if (!userId) return;
+  invalidateByPrefix(`resume:${userId}:`);
+  invalidateByPrefix(`recentPlayed:${userId}:`);
+  invalidateByPrefix(`filtered:${userId}:`);
+  invalidateByPrefix(`playedIds:${userId}`);
+  notifyResumeChange();
 }
 
 /**

@@ -73,7 +73,7 @@ process.env.EXPO_ROUTER_IMPORT_MODE = "sync";
 require("expo-router/build/testing-library/mocks");
 const { ExpoRoot } = require("expo-router/build/ExpoRoot");
 const { inMemoryContext } = require("expo-router/build/testing-library/context-stubs");
-const { Slot } = require("expo-router");
+const { Slot, router } = require("expo-router");
 const rootLayout = require("../_layout");
 
 async function launch(): Promise<TestRenderer.ReactTestRenderer> {
@@ -116,5 +116,16 @@ describe("the root stack", () => {
     await act(async () => mockSession.changed());
     await act(async () => {});
     expect(drawn(tree)).toEqual(["(tabs)/index"]);
+  });
+
+  it("leaves a folder pushed over the tabs for Who's watching on a sign-out", async () => {
+    mockSession.signedIn = true;
+    tree = await launch();
+    await act(async () => router.push("/library-1"));
+    expect(drawn(tree)).toContain("[folderId]");
+    mockSession.signedIn = false;
+    await act(async () => mockSession.changed());
+    await act(async () => {});
+    expect(drawn(tree)).toEqual(["who-is-watching"]);
   });
 });

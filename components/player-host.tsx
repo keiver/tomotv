@@ -271,6 +271,7 @@ export function PlayerHost() {
     onPlaybackEnd: handlePlaybackEnd,
     probe: session?.probe,
     skipWindows: tvConfig.skipWindows,
+    creditsStart: tvConfig.creditsStart,
   });
 
   // Disarm a teardown that is waiting on a presentation. Called wherever a session is

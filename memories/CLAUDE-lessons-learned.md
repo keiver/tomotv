@@ -900,16 +900,16 @@ Every Sessions report routes through `UserDataManager.UpdatePlayState` on the se
 2. Position > `MaxResumePct` (default 90%) or within 1s of end → position zeroed, item marked **Played**.
 3. **Item runtime < `MinResumeDurationSeconds` (default 300s) → position zeroed, item marked Played.** A half-listened 4-minute song ends up Played with no resume point — this also pollutes IsPlayed/IsUnplayed filters.
 
-The gates are server config a non-admin client cannot read (`/System/Configuration` is admin-only), so client-side threshold mirroring is not viable.
+The gates are server config. Any signed-in user can read them: `GET /System/Configuration` carries a plain `[Authorize]` in the 10.10.7 and 10.11.0 source, and only the POST requires an admin.
 
 ### Solution
 
-`POST /Users/{userId}/Items/{itemId}/UserData` (`UpdateUserItemDataDto`) writes `PlaybackPositionTicks`/`Played` **verbatim with no gates** (confirmed in `SaveUserData`'s DTO overload). The resume list filter `IsResumable` is literally `PlaybackPositionTicks > 0`, so written positions surface in `/Items/Resume` and resume-on-play with no further changes. TomoTV follows each position-bearing Sessions report with a UserData write applying its own policy (≥ 2s, < 95% of duration), restoring the `Played` flag captured at session start (a blanket `Played: false` would clear legit watched flags on partial rewatches).
+`POST /Users/{userId}/Items/{itemId}/UserData` (`UpdateUserItemDataDto`) writes `PlaybackPositionTicks`/`Played` **verbatim with no gates** (confirmed in `SaveUserData`'s DTO overload). The resume list filter `IsResumable` is literally `PlaybackPositionTicks > 0`, so written positions surface in `/Items/Resume` and resume-on-play with no further changes. TomoTV follows each position-bearing Sessions report with a UserData write applying its own policy (from 2s up to the credits marker or the server's `MaxResumePct`, 90% when it cannot be read, whichever comes first; past that it writes watched with no position), restoring the `Played` flag captured at session start (a blanket `Played: false` would clear legit watched flags on partial rewatches).
 
 ### Key Takeaways
 
 1. Jellyfin's Sessions pipeline is not a raw persistence API — it applies server policy. For client-owned resume semantics, write UserData directly.
-2. Never hardcode mirrors of server config values the client cannot read; design so behavior is identical regardless of server settings.
+2. Read a server config value from the server and hardcode its default only as the fallback.
 3. When capturing pre-session state (e.g. `Played`) for later restore, capture it on the FIRST metadata fetch only — mid-session re-fetches can return state the gates already polluted during the same session.
 4. The `/Users/{userId}/...` routes are `[Obsolete]` legacy aliases on 10.11 (modern: `/UserItems/...`); functional but a future migration candidate app-wide.
 5. Verify server behavior in the release branch source (`release-10.11.z`), not master and not the API docs — the gates are documented nowhere.
@@ -3258,10 +3258,16 @@ The engine emitted every non-default, non-forced subtitle as `AUTOSELECT=NO`
 (RemuxSession+Playlists.swift), and RFC 8216 makes AUTOSELECT=YES the permission to choose a
 rendition without an explicit pick; on macOS AVFoundation an AUTOSELECT=NO option was never
 selected automatically. An explicit pick worked throughout: a tagged English track had its
-playlist and segments fetched within 1s of `select` and drew. Every subtitle rendition is
-`AUTOSELECT=YES` now (`testEverySubtitleRenditionIsAutoselectable`), as the multi-audio loader
-already emitted (HLSManifestGenerator.swift); DEFAULT=YES stays on the first default only, and
-the app's explicit `select` path is unchanged. An `und` track the system picks is never stored
+playlist and segments fetched within 1s of `select` and drew. The fix made every subtitle
+rendition `AUTOSELECT=YES`, which left one menu row per language (tvOS 26.0, 26.4 and 27.0
+simulators, 2026-12-26). Each language keeps one `AUTOSELECT=YES` rendition: the default, else an SDH
+track when the viewer's Closed Captions + SDH setting prefers one, else the first plain one
+(`testALanguagesAutoselectableSubtitleFollowsTheViewersSdhSetting`); the multi-audio loader keeps
+the first of each language (HLSManifestGenerator.swift). An untagged (`und`) rendition is
+`AUTOSELECT=YES` only as the default (`testAnUntaggedSubtitleIsAutoselectableOnlyAsTheDefault`),
+never in the loader. DEFAULT=YES stays on the first default
+only, and the app's explicit `select`
+path is unchanged. An `und` track the system picks is never stored
 as the viewer's preference (`nextPreference` refuses it). The AVKit menu's
 "On" is display state, not a selection: whether a track was loaded shows only in the engine's
 `GET sub*.m3u8` lines (release/2.2.9, 2026-10-03).

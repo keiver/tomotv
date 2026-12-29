@@ -133,13 +133,36 @@ final class TrackActivationTests: XCTestCase {
         while Date() < end, !done() { usleep(50_000) }
     }
 
+    /// The end is reached with the last cut only queued: its files and reports land on the writer after.
+    private func settleAtEnd(_ session: RemuxSession, seconds: Double = 10) {
+        settle(seconds) { session.reachedEnd }
+        session.segmentWriter.sync {}
+    }
+
+    func testSplitAudioStartsAtTheFirstOutputPacketOnOrAfterEachBoundary() throws {
+        let session = try threeAudioSession(seconds: 21, name: "split-audio-grid")
+        defer { session.stop() }
+        XCTAssertNotNil(session.segmentURL(0))
+        XCTAssertGreaterThan(session.segmentCount, 2)
+        for prefix in ["a0", "a1", "a2"] {
+            let header = try Data(contentsOf: XCTUnwrap(session.initSegmentURL(prefix: prefix)))
+            for n in 1..<session.segmentCount {
+                let fragment = try Data(contentsOf: XCTUnwrap(session.segmentURL(n, prefix: prefix)))
+                let timing = try XCTUnwrap(IFrameOracle.timing(initSegment: header, fragment: fragment))
+                let start = session.segmentStartSeconds(n)
+                XCTAssertGreaterThanOrEqual(timing.tfdt, start, "\(prefix) segment \(n)")
+                XCTAssertLessThan(timing.tfdt, start + timing.duration + 0.001, "\(prefix) segment \(n)")
+            }
+        }
+    }
+
     func testOnlyThePlayingAndCopiedAudioTracksAreFedAtStart() throws {
         let session = try threeAudioSession()
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
         XCTAssertNotNil(session.segmentURL(0, prefix: "a0"))
         XCTAssertNotNil(session.segmentURL(0, prefix: "a1"))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertTrue(exists(session, "a0-seg0.m4s"), "the playing track converts from the start")
         XCTAssertTrue(exists(session, "a1-seg0.m4s"), "a copied track is fed from the start")
         XCTAssertFalse(exists(session, "a2-seg0.m4s"), "a converted track nobody picked writes nothing")
@@ -153,7 +176,7 @@ final class TrackActivationTests: XCTestCase {
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
         XCTAssertNotNil(session.segmentURL(0, prefix: "a2"))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertTrue(exists(session, "a2-seg0.m4s"), "the track that opens converts from the start where it sits")
         XCTAssertTrue(exists(session, "a1-seg0.m4s"), "a copied track is fed from the start")
         XCTAssertFalse(exists(session, "a0-seg0.m4s"), "a converted track nobody picked writes nothing")
@@ -167,7 +190,7 @@ final class TrackActivationTests: XCTestCase {
         let session = try threeAudioSession()
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertFalse(exists(session, "a2-seg1.m4s"))
         let primaryBefore = try Data(contentsOf: session.dir.appendingPathComponent("seg1.m4s"))
         let copiedBefore = try Data(contentsOf: session.dir.appendingPathComponent("a1-seg1.m4s"))
@@ -179,7 +202,7 @@ final class TrackActivationTests: XCTestCase {
         let restarts = session.seekRestarts
         session.stateLock.unlock()
         XCTAssertEqual(restarts, 1, "one restart at the segment asked for")
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertEqual(try Data(contentsOf: session.dir.appendingPathComponent("seg1.m4s")), primaryBefore, "the primary's segment is not rewritten by the pick's generation")
         XCTAssertEqual(try Data(contentsOf: session.dir.appendingPathComponent("a1-seg1.m4s")), copiedBefore, "nor a copied track's")
         let picked = try tfdtSeconds(session, init: "a2-init.mp4", fragment: "a2-seg1.m4s")
@@ -219,7 +242,7 @@ final class TrackActivationTests: XCTestCase {
         let session = try threeAudioSession()
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         session.stateLock.lock()
         defer { session.stateLock.unlock() }
         session.activationGeneration = true
@@ -268,7 +291,7 @@ final class TrackActivationTests: XCTestCase {
         session.start()
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertEqual(isActive(session, "a1"), true)
         XCTAssertTrue(exists(session, "a1-init.mp4"), "a Dolby copy's header comes with its first cut")
         XCTAssertTrue(exists(session, "a1-seg0.m4s"))
@@ -294,7 +317,7 @@ final class TrackActivationTests: XCTestCase {
         session.start()
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
 
         XCTAssertFalse(exists(session, "a1-seg0.m4s"), "nothing comes up inside the segment the ramp was armed in")
         XCTAssertTrue(exists(session, "a1-seg1.m4s"), "the first inactive track comes up at the first cut")
@@ -323,7 +346,7 @@ final class TrackActivationTests: XCTestCase {
         let session = try threeAudioSession(subtitles: [text(4, isDefault: true), text(5)], name: "three-audio-two-text")
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertNotNil(session.subtitlePlaylist(streamIndex: 5))
         let body = try XCTUnwrap(session.subtitleSegment(streamIndex: 5, segment: 1))
         XCTAssertTrue(body.contains("TEXT 5 again"), "the picked track's cues at the window asked for:\n\(body)")
@@ -338,9 +361,9 @@ final class TrackActivationTests: XCTestCase {
         let session = try threeAudioSession(subtitles: [text(4, isDefault: true), text(5)], name: "three-audio-two-text")
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertNotNil(session.subtitleSegment(streamIndex: 5, segment: 1))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         session.stateLock.lock()
         let picked = session.readSpansLocked(streamIndex: 5)
         let fromStart = session.readSpansLocked(streamIndex: 4)
@@ -354,7 +377,7 @@ final class TrackActivationTests: XCTestCase {
         let session = try threeAudioSession(subtitles: [image(4)], pgs: true, name: "three-audio-pgs")
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         session.stateLock.lock()
         let before = session.imageSubtitles[4]
         session.stateLock.unlock()
@@ -379,7 +402,7 @@ final class TrackActivationTests: XCTestCase {
         session.start()
         defer { session.stop() }
         XCTAssertNotNil(session.segmentURL(0))
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         XCTAssertTrue(exists(session, "a2-seg0.m4s"), "a held file keeps every track fed")
         XCTAssertEqual(isActive(session, "a2"), true)
     }
@@ -390,7 +413,7 @@ final class TrackActivationTests: XCTestCase {
         let session = try threeAudioSession(subtitles: [text(4, isDefault: true), text(5)], name: "three-audio-two-text", startOffsetSeconds: 7)
         defer { session.stop() }
         XCTAssertNotNil(session.subtitlePlaylist(streamIndex: 5), "the pick before any media request")
-        settle { session.reachedEnd }
+        settleAtEnd(session)
         let later = try XCTUnwrap(session.subtitleSegment(streamIndex: 5, segment: 1))
         XCTAssertTrue(later.contains("TEXT 5 again"), "the cue past the resume point:\n\(later)")
         session.stateLock.lock()
@@ -478,9 +501,7 @@ final class TrackActivationTests: XCTestCase {
         }
         // Far enough ahead of the producer for a seek restart while earlier files may still be landing.
         XCTAssertNotNil(session.segmentURL(4))
-        settle(20) { session.reachedEnd }
-        // The end is reached once the last cut is queued; its files land on the writer after.
-        session.segmentWriter.sync {}
+        settleAtEnd(session, seconds: 20)
         let names = try FileManager.default.contentsOfDirectory(atPath: session.dir.path)
         XCTAssertTrue(names.filter { $0.hasPrefix(".") }.isEmpty, "temporary files left in \(names)")
         XCTAssertTrue(names.contains("seg4.m4s"))

@@ -82,17 +82,32 @@
     {
       "id": "T10",
       "title": "T10 REMUX HEVC HDR10 PQ",
-      "playSeconds": 14,
-      "progressMin": 8,
+      "playSeconds": 32,
+      "progressMin": 25,
       "mode": "localRemux",
-      "validate": "copy",
-      "skip": "tvOS SIMULATOR rejects the PQ master (NSURLError -1002) and the server HDR transcode too; the PQ path was built against real-device behavior (-12927). Run with --only T10 on a device build to verify.",
+      "validate": "none",
+      "serverTranscoding": "never",
       "expect": {
+        "localSdr": true,
         "video": "hevc",
         "audio": "aac",
         "videoRange": "PQ",
-        "codecs": "hvc1.2.4.L120.B0,mp4a.40.2",
-        "tier": "copy"
+        "codecs": "hvc1.2.4.L120.90,mp4a.40.2"
+      }
+    },
+    {
+      "id": "T127",
+      "title": "T127 REMUX HEVC HLG",
+      "playSeconds": 32,
+      "progressMin": 25,
+      "mode": "localRemux",
+      "validate": "none",
+      "serverTranscoding": "never",
+      "expect": {
+        "localSdr": true,
+        "video": "hevc",
+        "audio": "aac",
+        "videoRange": "HLG"
       }
     },
     {
@@ -255,9 +270,10 @@
       "playSeconds": 14,
       "progressMin": 8,
       "expect": {
-        "video": "h264"
+        "videoAction": "encode",
+        "primaryEncode": true
       },
-      "comment": "ProRes decodes to yuv422p10le, which h264_videotoolbox does not take. Refused outright before libswscale was vendored, so this was a server transcode of camera footage. Expects h264 because the source is 10-bit only in chroma sampling terms; the depth gate reads the container's declared format.",
+      "comment": "ProRes 422 HQ requires local conversion. Check the negotiated primary codec and level, source dimensions and first picture.",
       "skip": "10-bit plan opens hevc_videotoolbox and the tvOS SIMULATOR has no HEVC encode; same class as T10. Verified playing on device 2026-08-17. Run with --only T32 on a device build."
     },
     {
@@ -867,6 +883,32 @@
       "comment": "Theora, the fourth codec MPVKit's --disable-decoders allowlist switched off, and kept as a real sample: Jellyfin's ffmpeg can encode Theora through libtheora, Homebrew's cannot. Real sample from samples.ffmpeg.org, video stream copied untouched into Matroska. Shorter window than the other coverage fixtures because the source is ~10.5s. Carries no audio, so it doubles as the video-only session path."
     },
     {
+      "id": "T97",
+      "title": "T97 REMUX DolbyVision P81",
+      "playSeconds": 8,
+      "progressMin": 5,
+      "mode": "localRemux",
+      "validate": "none",
+      "serverTranscoding": "never",
+      "expect": {
+        "localSdr": true
+      },
+      "skip": "Physical Apple TV coverage. Requires the local T97 fixture in development-videos."
+    },
+    {
+      "id": "T98",
+      "title": "T98 REMUX DolbyVision P7",
+      "playSeconds": 8,
+      "progressMin": 5,
+      "mode": "localRemux",
+      "validate": "none",
+      "serverTranscoding": "never",
+      "expect": {
+        "localSdr": true
+      },
+      "skip": "Physical Apple TV coverage. Requires the local T98 fixture in development-videos."
+    },
+    {
       "id": "T99",
       "title": "T99 REMUX H264 ASS real",
       "mode": "localRemux",
@@ -953,6 +995,19 @@
       "comment": "Issue 84: a sidecar makes Jellyfin 12 list it first and renumber, so the embedded Index is one past the file position. audioCopy proves the default rendition holds the file's first audio stream. Two renditions: both tracks in the engine group, and no server audio group on a link that carries the copy."
     },
     {
+      "id": "T106",
+      "title": "T106 REMUX HDR10 T105 without DolbyVision 10min",
+      "playSeconds": 120,
+      "progressMin": 25,
+      "mode": "localRemux",
+      "validate": "none",
+      "serverTranscoding": "never",
+      "expect": {
+        "localSdr": true
+      },
+      "skip": "Physical Apple TV coverage. Requires the local T106 fixture in development-videos."
+    },
+    {
       "id": "T107",
       "title": "T107 REMUX H264 PGS forced SDH",
       "mode": "localRemux",
@@ -968,6 +1023,15 @@
         "imageSubtitleSets": 4
       },
       "comment": "Two English PGS tracks, forced (Index 2, two images) before SDH (Index 3, one every 6s): listed in the file's order, the SDH rendition carries the accessibility CHARACTERISTICS."
+    },
+    {
+      "id": "T128",
+      "title": "T128 REMUX H264 AAC forced sparse",
+      "mode": "localRemux",
+      "validate": "none",
+      "subtitleOn": true,
+      "serverTranscoding": "never",
+      "comment": "24 minutes, one forced SUBRIP track of four lines: none before 8:00, none from 8:55 to 19:55. No expect block: the host's probe would ask the session under test for media."
     },
     {
       "id": "T108",
@@ -1063,7 +1127,10 @@
       "validate": "none",
       "playSeconds": 14,
       "progressMin": 8,
-      "skip": "The SIMULATOR has no AV1 decoder and re-encodes below real time: no segment in 80s (measured 2026-12-13). Run with --only T118 on a device that decodes AV1."
+      "requiresHardwareAV1": true,
+      "expect": {
+        "videoAction": "copy"
+      }
     },
     {
       "id": "T119",
@@ -1081,7 +1148,19 @@
     { "id": "T123", "title": "T123 REMUX AV1 12bit 444 conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8, "expect": { "videoAction": "encode" } },
     { "id": "T124", "title": "T124 REMUX AV1 8bit RGB conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8, "expect": { "videoAction": "encode" } },
     { "id": "T125", "title": "T125 REMUX AV1 monochrome conformance", "mode": "localRemux", "validate": "none", "playSeconds": 14, "progressMin": 8 },
-    { "id": "T126", "title": "T126 REMUX AV1 8K HDR10 real", "mode": "transcode", "validate": "none", "playSeconds": 14, "progressMin": 8 },
+    {
+      "id": "T126",
+      "title": "T126 REMUX AV1 8K HDR10 real",
+      "mode": "localRemux",
+      "validate": "none",
+      "playSeconds": 14,
+      "progressMin": 8,
+      "serverTranscoding": "never",
+      "requiresHardwareAV1": true,
+      "expect": {
+        "videoAction": "copy"
+      }
+    },
     {
       "id": "L01",
       "title": "Tomo HEVC 1080p",

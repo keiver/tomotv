@@ -321,6 +321,26 @@ final class TextSubtitleTests: XCTestCase {
         XCTAssertTrue(body.contains(" --> "))
     }
 
+    /// A covered window without lines carries one empty cue spanning exactly that window.
+    func testAWindowWithoutCuesCarriesAnUnseenOne() throws {
+        let session = try coveredSession()
+        defer { session.stop() }
+        var empty = 0
+        for segment in 0..<session.segmentCount {
+            let start = session.segmentStartSeconds(segment)
+            let end = start + session.segmentDurationSeconds(segment)
+            guard end <= 18 else { break }
+            let body = try XCTUnwrap(session.subtitleSegment(streamIndex: 2, segment: segment))
+            XCTAssertTrue(body.contains(" --> "), "segment \(segment)")
+            if body.contains("<c></c>") {
+                empty += 1
+                XCTAssertEqual(body.components(separatedBy: " --> ").count, 2, "the unseen cue stands alone")
+                XCTAssertTrue(body.hasSuffix("\n" + webVTTTimestamp(start) + " --> " + webVTTTimestamp(end) + "\n<c></c>\n"), "segment \(segment)")
+            }
+        }
+        XCTAssertGreaterThan(empty, 0, "the fixture has no window without cues")
+    }
+
     func testSegmentOutsideTheGridIsRefused() throws {
         let session = try RemuxSession(config: makeConfig(durationSeconds: 30, subtitles: [engineSub(2)]))
         defer { session.stop() }
@@ -1033,10 +1053,8 @@ final class TextSubtitleTests: XCTestCase {
     }
 }
 
-/// The same decoder against the real ASS and SSA the playback suite plays (T99,
-/// T100), which the generator builds into ~/Movies/development-videos. Skipped
-/// until then: those samples are fetched, never rehosted, so nothing here is a
-/// committed fixture.
+/// The same decoder against the real ASS and SSA the playback suite plays (T99, T100).
+/// Those samples are fetched, never rehosted, so nothing here is a committed fixture.
 final class RealTextSubtitleSampleTests: XCTestCase {
     private func fixture(_ title: String) throws -> URL {
         let dir = ProcessInfo.processInfo.environment["TOMO_FIXTURE_DIR"]

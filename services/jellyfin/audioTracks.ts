@@ -1,4 +1,4 @@
-import type { SourcePosition } from "@keiver/tomo-engine";
+import { fallbackTrackName, type SourcePosition } from "@keiver/tomo-engine";
 
 import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { isLiveSource } from "./media";
@@ -49,7 +49,7 @@ export function audioCatalogue(videoItem: JellyfinVideoItem): AudioCatalogueTrac
     if (identities.has(identity)) throw new Error(`Duplicate audio track identity ${identity}`);
     identities.add(identity);
     const label = indexed ? index : ordinal + 1;
-    const name = (stream.DisplayTitle || stream.Language || `Audio ${label}`).replace(/["\r\n]/g, "").trim() || `Audio ${label}`;
+    const name = (stream.DisplayTitle || stream.Language || fallbackTrackName(label)).replace(/["\r\n]/g, "").trim() || fallbackTrackName(label);
     return { identity, mediaSourceId, index: indexed ? index : -1, name, label, stream, source: sourcePosition(mediaStreams, stream) };
   });
   const labelCounts = new Map<string, number>();

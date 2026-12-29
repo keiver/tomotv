@@ -2,6 +2,13 @@ import Foundation
 
 @testable import TomoEngine
 
+func makeSdrSelection(width: Int32 = 1920, height: Int32 = 1080, videoRate: Int = 0, codecs: String = "hvc1.2.4.L120.B0") -> VideoTranscoder.SDRSelection {
+    var settings = VideoTranscoder.SDRSettings(width: width, height: height, frameRate: 30, sourceVideoRate: videoRate)
+    settings.encoder = .hevcMain10
+    let output = VideoCodecDeclaration.Configuration(codecs: codecs, width: width, height: height, isBT709VideoRange: true)
+    return .init(settings: settings, configuration: output)
+}
+
 /// A minimal SDR video session. Every field is required by RemuxConfig; the ones
 /// that matter to a given test are passed, the rest are inert defaults.
 func makeConfig(

@@ -1,9 +1,9 @@
 import { COLORS } from "@/constants/colors";
 import { Image } from "expo-image";
 import * as Linking from "expo-linking";
-import { DarkTheme, Stack, ThemeProvider, useNavigationContainerRef } from "expo-router";
+import { DarkTheme, router, Stack, ThemeProvider, useNavigationContainerRef } from "expo-router";
 import { LogBox, Platform } from "react-native";
-import React, { useCallback, useEffect, useMemo, useSyncExternalStore } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import "react-native-reanimated";
 
 import { preloadAmbientBackgrounds } from "@/components/ambient-background";
@@ -192,6 +192,16 @@ function RootLayoutInner() {
   const hydrated = useSyncExternalStore(subscribeDownloads, downloadsHydrated);
   const readyCount = useSyncExternalStore(subscribeDownloads, readyDownloads);
   const showTabs = tabsAvailable({ isReady, isConnected }, { hydrated, readyCount });
+
+  // The tabs count as shown only once both reads are in, so a route a link opened at launch stays.
+  const hadTabsRef = useRef(false);
+  useEffect(() => {
+    if (hadTabsRef.current && !showTabs) {
+      if (router.canDismiss()) router.dismissAll();
+      router.dismissTo("/who-is-watching");
+    }
+    hadTabsRef.current = isReady && hydrated && showTabs;
+  }, [isReady, hydrated, showTabs]);
 
   return (
     <LoadingProvider>

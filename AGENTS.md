@@ -1,5 +1,15 @@
 # Repository Guidelines
 
+## Communication
+
+Keep replies short. Lead with the answer, give the evidence that matters, and skip repeated background.
+
+Avoid listicles in answers. Use concise prose and minimal Markdown.
+
+When reporting remaining code work, list only actionable code changes. Keep pending validation out of the issue list and mention it briefly at the end as a reminder.
+
+Always respond directly to the user before making changes, including when a new message arrives during ongoing work. Answer their questions and address their concerns or corrections first, even when the same message also requests an action. A progress update alone does not count as an answer. Treat discussion as discussion unless the user also authorizes changes.
+
 ## Project Structure & Module Organization
 
 Tomotv is an Expo Router app for iOS, tvOS and Mac Catalyst. Generated Apple projects live in `ios/`, `macos/` and `tvos/`; native sources live in `native/` and `packages/*/ios`, with project configuration in `plugins/` and `scripts/`. Routed screens sit in `app/`. Shared UI primitives belong in `components/`, hooks in `hooks/`, and global state in `contexts/`. Playback and catalog clients live in `services/`; helpers and types stay in `utils/` and `types/`. Tests mirror their targets (e.g., `services/__tests__/libraryManager.test.ts`). Media assets live in `assets/`, and docs in `docs/`.
@@ -11,6 +21,8 @@ Install dependencies with `npm install`. `npm run clear` prepares iOS, Mac and t
 ## Coding Style & Naming Conventions
 
 Choose the most robust solution across native and JavaScript code. Avoiding a native change or rebuild is never a reason to choose a less reliable fix. Keep review and readiness requests read-only. Explain proposed changes and wait for authorization before editing tested work.
+
+Keep conversation history, progress updates and test-run anecdotes out of source and test comments. Record decisions and validation results in the relevant tracker. Only comment on non-obvious behavior or constraints.
 
 The user handles prebuild and Xcode builds. Leave those steps to them unless they explicitly request otherwise.
 

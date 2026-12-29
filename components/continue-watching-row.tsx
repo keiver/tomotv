@@ -3,6 +3,7 @@ import { VideoGridItem } from "@/components/video-grid-item";
 import { ArtworkSlotShape, itemSlotShape } from "@/constants/app";
 import { queueableWith } from "@/hooks/useDownloadPlayback";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
+import { subscribeRemoteUserData } from "@/services/jellyfin/events";
 import { fetchResumeItems, fetchVideoDetails, subscribeResumeChange } from "@/services/jellyfinApi";
 import { groupDownloads, queueScopeOf } from "@/services/downloads/grouping";
 import { manifestEntries, type DownloadEntry } from "@/services/downloads/manifest";
@@ -265,11 +266,23 @@ export function ContinueWatchingRow({ onItemFocus, mediaTypes = "Video,Audio", n
         if (!cancelled) load(true);
       });
       const unsubscribe = subscribeResumeChange(scheduleReload);
+      const unsubscribeRemote = subscribeRemoteUserData((itemId, userData) => {
+        // Zero is a start, a finish or a clear: the reload shows those.
+        if (!userData.PlaybackPositionTicks) return;
+        const index = itemsRef.current.findIndex((entry) => entry.video.Id === itemId);
+        if (index < 0) return;
+        const next = [...itemsRef.current];
+        const video = { ...next[index].video, UserData: { ...next[index].video.UserData, ...userData } };
+        next[index] = { ...next[index], video, progressPercent: progressOf(video) };
+        itemsRef.current = next;
+        setItems(next);
+      });
 
       return () => {
         cancelled = true;
         clearImmediate(interaction);
         unsubscribe();
+        unsubscribeRemote();
         if (reloadTimer) clearTimeout(reloadTimer);
       };
     }, [show, mediaTypes, nextUp, onSettled]),

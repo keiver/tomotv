@@ -1,3 +1,4 @@
+import { useUserDataUpdates } from "@/hooks/useUserDataUpdates";
 import { subscribeItemRemoved } from "@/services/jellyfin/events";
 import type { SearchCursor } from "@/services/jellyfin/search";
 import { searchLiveTv, searchVideos, warmLiveTvSearch } from "@/services/jellyfinApi";
@@ -39,6 +40,7 @@ export function useServerSearch({ initialQuery, waitOnEveryChange = false, onRes
   const [query, setQuery] = useState(initialQuery ?? "");
   const [activeQuery, setActiveQuery] = useState("");
   const [results, setResults] = useState<JellyfinVideoItem[]>([]);
+  useUserDataUpdates(setResults);
   const [liveResults, setLiveResults] = useState<JellyfinVideoItem[]>([]);
   const [isSearching, setIsSearching] = useState(false);
   // True while the current term's live facet is still gathering (slow tiers, card details).

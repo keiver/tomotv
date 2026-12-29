@@ -1,3 +1,4 @@
+import { CACHE } from "@/constants/app";
 import { clearPlayedCache, getPlayedOverrides, markPlayed, playedOverride } from "@/services/playedCache";
 
 describe("playedCache", () => {
@@ -26,6 +27,15 @@ describe("playedCache", () => {
     markPlayed("a", true);
     clearPlayedCache();
     expect(getPlayedOverrides().size).toBe(0);
+  });
+
+  it("lets the server's answer win once every list cached before the mark has expired", () => {
+    const now = jest.spyOn(Date, "now").mockReturnValue(1_000);
+    markPlayed("x", true);
+    expect(playedOverride({ Id: "x" })).toBe(true);
+    now.mockReturnValue(1_000 + CACHE.DEFAULT_TTL_MS);
+    expect(playedOverride({ Id: "x" })).toBeUndefined();
+    now.mockRestore();
   });
 
   describe("playedOverride", () => {

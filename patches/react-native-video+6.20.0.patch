@@ -236,7 +236,7 @@ new file mode 100644
 index 0000000..97ede3f
 --- /dev/null
 +++ b/node_modules/react-native-video/ios/Video/Features/RCTContentProposalViewController.swift
-@@ -0,0 +1,267 @@
+@@ -0,0 +1,276 @@
 +#if os(tvOS)
 +
 +    import AVKit
@@ -492,6 +492,15 @@ index 0000000..97ede3f
 +            stopCountdown()
 +            dateOfAutomaticAcceptance = nil
 +            dismissContentProposal(for: action, animated: true, completion: nil)
++        }
++
++        /// Every way out of the card lands here, Menu included. As the card goes, AVKit sends a stopped
++        /// player back to its first frame, so the video leaves first. Defer means keep watching.
++        override func dismissContentProposal(for action: AVContentProposalAction, animated: Bool, completion block: (() -> Void)? = nil) {
++            if action != .defer, let player = playerViewController?.player, player.rate == 0 {
++                player.replaceCurrentItem(with: nil)
++            }
++            super.dismissContentProposal(for: action, animated: animated, completion: block)
 +        }
 +
 +        @objc private func acceptProposal() {

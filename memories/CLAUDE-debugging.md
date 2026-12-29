@@ -7,6 +7,7 @@
 - Device cannot reach Metro: check the macOS firewall for the current node binary (`scripts/check-firewall.sh`), then VPN on the phone.
 - AVPlayer -1001 on every LAN URL on the Apple TV while the engine plays: reboot the TV.
 - Top Shelf showing stale/static content after reinstall: fresh install and reboot before suspecting code.
+- A file's HLS playlists against Apple's validator: `scripts/hls-validate/README.md`.
 - Build failure: read the `.xcactivitylog` in DerivedData, not only the pasted errors.
 - `log` is aliased to `git log` in this shell: use `/usr/bin/log show`.
 - Link speed ground truth is the server NIC's tx_bytes or Cloudflare `__down`, never the Mac.

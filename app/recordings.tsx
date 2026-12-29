@@ -11,6 +11,7 @@ import { useCardPalette } from "@/hooks/useCardPalette";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
 import { useRecordingSchedule } from "@/hooks/useRecordingSchedule";
+import { useUserDataUpdates } from "@/hooks/useUserDataUpdates";
 import { t } from "@/services/i18n";
 import { fetchFilteredVideos, fetchRecordingFolderIds, fetchRecordings, subscribeRecordingsChange } from "@/services/jellyfinApi";
 import { countActiveFilters, EMPTY_FILTERS, type FolderStackEntry, type JellyfinItem } from "@/types/jellyfin";
@@ -44,6 +45,14 @@ export default function RecordingsScreen() {
   const openItem = useOpenShelfItem();
   const onItemLongPress = useItemLongPress();
   const [recordings, setRecordings] = useState<{ items: JellyfinItem[]; isLoading: boolean; error: string | null }>({ items: [], isLoading: true, error: null });
+  useUserDataUpdates(
+    useCallback((patch: (items: JellyfinItem[]) => JellyfinItem[]) => {
+      setRecordings((current) => {
+        const items = patch(current.items);
+        return items === current.items ? current : { ...current, items };
+      });
+    }, []),
+  );
   const [reloadKey, setReloadKey] = useState(0);
   const loadedFilterKey = useRef("");
 

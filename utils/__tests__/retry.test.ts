@@ -50,10 +50,14 @@ describe("retryWithBackoff", () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining("not retryable"), expect.any(Object));
   });
 
-  // Skip this test as it has timing issues with Jest fake timers
-  it.skip("should exhaust retries and throw last error", async () => {
-    // Test skipped due to Jest timer complications
-    // The retry logic is tested in other passing tests
+  it("should exhaust retries and throw last error", async () => {
+    const operation = jest.fn().mockRejectedValueOnce(new Error("Network timeout 1")).mockRejectedValueOnce(new Error("Network timeout 2")).mockRejectedValueOnce(new Error("Network timeout 3"));
+
+    const failure = expect(retryWithBackoff(operation, { maxAttempts: 3, initialDelayMs: 100 })).rejects.toThrow("Network timeout 3");
+    await jest.runAllTimersAsync();
+    await failure;
+
+    expect(operation).toHaveBeenCalledTimes(3);
   });
 
   it("should calculate exponential backoff delays correctly", () => {

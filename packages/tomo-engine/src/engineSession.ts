@@ -131,11 +131,12 @@ export function nextLinkCap(input: { bps: number; currentCap: number; floorBps: 
  * Forward buffer for the variant playing at `bps`: the byte budget in seconds, never under the
  * startup depth. Null (automatic) when the variant is unknown or the budget reaches automatic.
  */
-export function forwardBufferFor(bps: number): number | null {
+export function forwardBufferFor(bps: number, rate: "source" | "variant" = "variant"): number | null {
   if (!Number.isFinite(bps) || bps <= 0) return null;
   const seconds = (FORWARD_BUFFER_BYTES * 8) / bps;
   if (seconds >= FORWARD_BUFFER_AUTOMATIC_SECONDS) return null;
-  return Math.max(SLIPSTREAM_FORWARD_BUFFER_SECONDS, Math.round(seconds));
+  // The file rate precedes audio conversion and repackaging. Round that estimate down.
+  return Math.max(SLIPSTREAM_FORWARD_BUFFER_SECONDS, rate === "source" ? Math.floor(seconds) : Math.round(seconds));
 }
 
 /**

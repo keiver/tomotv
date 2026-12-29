@@ -58,7 +58,7 @@ final class LivePipelineTests: XCTestCase {
         }
         let master = session.masterPlaylist()
         XCTAssertEqual(master.components(separatedBy: "#EXT-X-MEDIA:TYPE=AUDIO").count - 1, 2, master)
-        XCTAssertTrue(master.contains("NAME=\"Stereo\""), master)
+        XCTAssertTrue(master.contains("NAME=\"Track 1\""), "the configured track matches no stream, so an untagged one takes its place in the list: \(master)")
         XCTAssertTrue(master.contains("LANGUAGE=\"eng\""), "the discovered track is named by its stream language: \(master)")
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("localremux").appendingPathComponent(session.token)
@@ -327,8 +327,7 @@ final class LivePipelineTests: XCTestCase {
 
     /// A copied H.264 source carrying CEA-608 in its SEI: the master declares the caption group
     /// (authoring spec 4.4), the STREAM-INF points at it, and the captions survive the copy into
-    /// the fMP4 segments. Opt in with TOMO_LIVE_SOURCE_CC (Apple's bipbop segments looped on the
-    /// loopback; see the rig README).
+    /// the fMP4 segments. Opt in with TOMO_LIVE_SOURCE_CC.
     func testACaptionedCopySourceDeclaresAndCarriesClosedCaptions() throws {
         guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_CC"] else {
             throw XCTSkip("set TOMO_LIVE_SOURCE_CC to a captioned live MPEG-TS URL")
@@ -488,7 +487,7 @@ final class LivePipelineTests: XCTestCase {
 
     /// A DASH origin opened whole: FFmpeg's dash demuxer (libxml2) reads the MPD, picks its
     /// representations and the copy forms a window like any other source. Opt in with
-    /// TOMO_LIVE_SOURCE_DASH (a live MPD; the rig README names a public one).
+    /// TOMO_LIVE_SOURCE_DASH (a live MPD).
     func testADashOriginCopiesIntoAWindow() throws {
         guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_DASH"] else {
             throw XCTSkip("set TOMO_LIVE_SOURCE_DASH to a live DASH MPD URL")
@@ -527,8 +526,7 @@ final class LivePipelineTests: XCTestCase {
 
     /// Teletext subtitles on a copied DVB capture: libzvbi draws the pages flagged as subtitles into
     /// timed bitmaps on the page's own canvas (492x250), served like DVB subtitles. Opt in with
-    /// TOMO_LIVE_SOURCE_TELETEXT (an MPEG-TS URL with a dvb_teletext stream at index 3; the rig
-    /// README names a public capture).
+    /// TOMO_LIVE_SOURCE_TELETEXT (an MPEG-TS URL with a dvb_teletext stream at index 3).
     func testATeletextCopySourceServesLiveSubtitlePages() throws {
         guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_TELETEXT"] else {
             throw XCTSkip("set TOMO_LIVE_SOURCE_TELETEXT to a live MPEG-TS URL with a dvb_teletext stream at index 3")
@@ -595,7 +593,7 @@ final class LivePipelineTests: XCTestCase {
     /// A copy source whose keyframe interval is far longer than the segment target: every live
     /// segment still opens on a keyframe (the cut waits for one), its EXTINF runs one GOP long
     /// rather than being force-cut mid-GOP, and TARGETDURATION accommodates it. Opt in with
-    /// TOMO_LIVE_SOURCE_LONGGOP (an ~10s-GOP H.264 MPEG-TS on the loopback; see the rig README).
+    /// TOMO_LIVE_SOURCE_LONGGOP (an H.264 MPEG-TS with a GOP of about 10 s).
     func testALongGopCopySourceCutsOnKeyframesNotAtTheTarget() throws {
         guard let source = ProcessInfo.processInfo.environment["TOMO_LIVE_SOURCE_LONGGOP"] else {
             throw XCTSkip("set TOMO_LIVE_SOURCE_LONGGOP to a long-GOP live MPEG-TS URL")

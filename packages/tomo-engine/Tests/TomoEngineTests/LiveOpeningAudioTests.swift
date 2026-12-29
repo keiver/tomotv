@@ -3,7 +3,7 @@ import XCTest
 
 @testable import TomoEngine
 
-final class LiveOpeningAudioTests: XCTestCase {
+final class LiveOpeningAudioTests: PlayerTestCase {
     private func splitSession(target: Int = 0) throws -> RemuxSession {
         var config = makeConfig(durationSeconds: 0, isLive: true, liveSegmentSeconds: 2)
         config.liveBufferSeconds = 2

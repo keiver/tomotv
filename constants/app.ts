@@ -38,12 +38,17 @@ export const APP_ABOUT_LINE = `${BRAND_NAME}, an Open Media Player`;
  */
 export const LIBRARY_ROOT_TITLE = "Home";
 
+/** Items a folder listing reads per page. */
+export const FOLDER_PAGE_SIZE = 60;
+
 // Cache settings
 export const CACHE = {
   /** Default TTL for cached data (5 minutes) */
   DEFAULT_TTL_MS: 5 * 60 * 1000,
   /** TTL for per-view item counts — the count walk can fan out on broken servers, so reuse long. */
   VIEW_COUNT_TTL_MS: 30 * 60 * 1000,
+  /** TTL for the server's own playback settings, which only an admin changes. */
+  SERVER_SETTINGS_TTL_MS: 30 * 60 * 1000,
   /** TTL for search results — short, so typos and back-navigation reuse without going stale. */
   SEARCH_TTL_MS: 30 * 1000,
   /** TTL for the resume list — short, and explicitly invalidated on playback stop. */

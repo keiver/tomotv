@@ -989,11 +989,8 @@ final class FrameGrabber {
 
     /// The colour space a frame's RGB is in when it is not SDR BT.709: by its transfer for PQ and HLG, else by BT.2020 primaries.
     private static func wideSpace(of frame: UnsafeMutablePointer<AVFrame>) -> (space: CFString, name: String)? {
-        switch frame.pointee.color_trc {
-        case AVCOL_TRC_SMPTE2084: return (CGColorSpace.itur_2100_PQ, "pq")
-        case AVCOL_TRC_ARIB_STD_B67: return (CGColorSpace.itur_2100_HLG, "hlg")
-        default: return frame.pointee.color_primaries == AVCOL_PRI_BT2020 ? (CGColorSpace.itur_2020, "bt2020") : nil
-        }
+        if let hdr = VideoTranscoder.hdrSpace(frame.pointee.color_trc) { return hdr }
+        return frame.pointee.color_primaries == AVCOL_PRI_BT2020 ? (CGColorSpace.itur_2020, "bt2020") : nil
     }
 
     /// `data[i]` and `linesize[i]` read out of the C tuples AVFrame imports as.

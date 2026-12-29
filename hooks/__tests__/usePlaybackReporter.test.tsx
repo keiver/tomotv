@@ -21,6 +21,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   reportPlaybackStopped: jest.fn().mockResolvedValue(undefined),
   updateUserItemData: jest.fn().mockResolvedValue(undefined),
   markItemPlayed: jest.fn(),
+  fetchPlayedThreshold: jest.fn().mockResolvedValue(null),
 }));
 jest.mock("@/services/downloads/offlineProgress", () => ({
   recordLocalPosition: jest.fn(),
@@ -55,6 +56,7 @@ interface HarnessProps {
   pendingSeekTargetRef: React.RefObject<number | null>;
   isLiveRef?: React.RefObject<boolean>;
   standInRef?: React.RefObject<boolean>;
+  creditsStart?: { itemId: string; startSeconds: number };
 }
 
 const Harness = forwardRef<HookRef, HarnessProps>((props, ref) => {
@@ -284,7 +286,7 @@ describe("usePlaybackReporter", () => {
       expect(mockUserData).toHaveBeenCalledWith("video-1", { PlaybackPositionTicks: 100 * TICKS, Played: true });
     });
 
-    it("does not persist at or past 95% of duration", async () => {
+    it("writes the item watched with no position past 90% of duration", async () => {
       const getCurrentPosition = jest.fn().mockResolvedValue(3500); // 3500/3600 ≈ 97%
       const { hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
       act(() => hook().markStarted());
@@ -292,7 +294,8 @@ describe("usePlaybackReporter", () => {
       await tickPoll();
 
       expect(mockProgress).toHaveBeenCalledTimes(1);
-      expect(mockUserData).not.toHaveBeenCalled();
+      expect(mockUserData).toHaveBeenCalledTimes(1);
+      expect(mockUserData).toHaveBeenCalledWith("video-1", { PlaybackPositionTicks: 0, Played: true });
     });
 
     it("does not persist positions under 2 seconds (unmount after an early sample)", async () => {
@@ -366,9 +369,9 @@ describe("usePlaybackReporter", () => {
       await act(async () => {});
     });
 
-    it("records the finish when the viewer leaves during the credits", async () => {
-      const { recordFinished } = jest.requireMock("@/services/downloads/offlineProgress") as { recordFinished: jest.Mock };
-      recordFinished.mockClear();
+    it("records a download watched when the viewer leaves during the credits", async () => {
+      const { recordLocalPosition } = jest.requireMock("@/services/downloads/offlineProgress") as { recordLocalPosition: jest.Mock };
+      recordLocalPosition.mockClear();
       const getCurrentPosition = jest.fn().mockResolvedValue(3500);
       const { renderer, hook } = renderReporter(makeProps({ videoRef: { current: { getCurrentPosition } as unknown as VideoRef } }));
       act(() => hook().markStarted());
@@ -377,7 +380,7 @@ describe("usePlaybackReporter", () => {
       act(() => renderer.unmount());
       await flushWrites();
 
-      expect(recordFinished).toHaveBeenCalledWith("video-1");
+      expect(recordLocalPosition).toHaveBeenLastCalledWith("video-1", 0, true);
     });
 
     it("records no finish when the viewer leaves mid-play", async () => {

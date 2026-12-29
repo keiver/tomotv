@@ -10,7 +10,7 @@
  */
 
 import { PlaybackErrorType, planErrorRecovery, type ErrorRecoveryInput } from "../useVideoPlayback";
-import { AUTOMATIC_RETRY_BUDGET_MS, automaticRetryDelay, isPermanentLiveError, reopensUntilAdmitted, shouldAutomaticallyRetry } from "../videoPlayback/errorRecovery";
+import { AUTOMATIC_RETRY_BUDGET_MS, automaticRetryDelay, boundsOpen, isPermanentLiveError, reopensUntilAdmitted, shouldAutomaticallyRetry } from "../videoPlayback/errorRecovery";
 import { classifyPlaybackError as classifyError } from "@/utils/errorClassification";
 import { LiveProviderFullError } from "@keiver/tomo-engine";
 
@@ -336,5 +336,25 @@ describe("isPermanentLiveError", () => {
     expect(reopensUntilAdmitted({ reopening: false, errorType: PlaybackErrorType.PROVIDER_LIMIT, admitting: false })).toBe(false);
     expect(reopensUntilAdmitted({ reopening: false, errorType: PlaybackErrorType.NOT_FOUND, admitting: true })).toBe(false);
     expect(reopensUntilAdmitted({ reopening: true, errorType: PlaybackErrorType.PROVIDER_LIMIT, admitting: true })).toBe(false);
+  });
+});
+
+describe("boundsOpen", () => {
+  const base = { live: false, gateway: false, mode: "localRemux" as const, linkHeld: true, engineProven: false };
+
+  it("waits out a slow open on the engine over a link the server cannot relieve", () => {
+    expect(boundsOpen(base)).toBe(false);
+  });
+
+  it("bounds it once the engine produced its first segment in realtime: the player is what did not open", () => {
+    expect(boundsOpen({ ...base, engineProven: true })).toBe(true);
+  });
+
+  it("keeps bounding what it always bounded", () => {
+    expect(boundsOpen({ ...base, linkHeld: false })).toBe(true);
+    expect(boundsOpen({ ...base, live: true })).toBe(true);
+    expect(boundsOpen({ ...base, mode: "direct", linkHeld: false })).toBe(true);
+    expect(boundsOpen({ ...base, mode: "transcode", linkHeld: false })).toBe(false);
+    expect(boundsOpen({ ...base, mode: "transcode", gateway: true, linkHeld: false })).toBe(true);
   });
 });

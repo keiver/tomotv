@@ -20,6 +20,7 @@ const mockReportProgress = jest.fn().mockResolvedValue(undefined);
 const mockReportStopped = jest.fn().mockResolvedValue(undefined);
 const mockUpdateUserItemData = jest.fn().mockResolvedValue(undefined);
 const mockMarkItemPlayed = jest.fn();
+const mockFetchPlayedThreshold = jest.fn().mockResolvedValue(null);
 
 jest.mock("@/services/jellyfinApi", () => ({
   JELLYFIN_TIME: { TICKS_PER_SECOND: 10_000_000 },
@@ -28,6 +29,7 @@ jest.mock("@/services/jellyfinApi", () => ({
   reportPlaybackStopped: (...args: unknown[]) => mockReportStopped(...args),
   updateUserItemData: (...args: unknown[]) => mockUpdateUserItemData(...args),
   markItemPlayed: (...args: unknown[]) => mockMarkItemPlayed(...args),
+  fetchPlayedThreshold: () => mockFetchPlayedThreshold(),
 }));
 
 type ReporterApi = ReturnType<typeof usePlaybackReporter>;
@@ -38,11 +40,15 @@ function Probe({
   duration,
   onApi,
   pendingSeekTarget,
+  videoId = "video-1",
+  creditsStart,
 }: {
   positionSeconds: React.RefObject<number>;
   duration: number;
   onApi: (api: ReporterApi) => void;
   pendingSeekTarget?: React.RefObject<number | null>;
+  videoId?: string;
+  creditsStart?: { itemId: string; startSeconds: number };
 }) {
   const videoRef = useRef(null);
   const durationRef = useRef(duration);
@@ -56,7 +62,7 @@ function Probe({
   const pendingSeekTargetRef = pendingSeekTarget ?? localPendingSeekTargetRef;
 
   const api = usePlaybackReporter({
-    videoId: "video-1",
+    videoId,
     videoRef,
     durationRef,
     mediaSourceIdRef,
@@ -67,6 +73,7 @@ function Probe({
     wasPlayedAtStartRef,
     positionSecondsRef: positionSeconds,
     pendingSeekTargetRef,
+    creditsStart,
   });
   onApi(api);
   return null;
@@ -195,14 +202,14 @@ describe("usePlaybackReporter positions", () => {
       expect(mockMarkItemPlayed).toHaveBeenCalledTimes(1);
     });
 
-    it("backing out past the 95% threshold signals played", async () => {
+    it("backing out past the 90% threshold signals played", async () => {
       const positionSeconds = { current: 0 };
       const { api, renderer } = mountReporter(positionSeconds, 100);
 
       act(() => {
         api.markStarted();
       });
-      positionSeconds.current = 96; // 96% of 100s
+      positionSeconds.current = 91; // 91% of 100s
 
       await act(async () => {
         renderer.unmount();
@@ -249,6 +256,92 @@ describe("usePlaybackReporter positions", () => {
       });
       expect(mockMarkItemPlayed).toHaveBeenCalledWith("video-1", true);
 
+      await act(async () => {
+        renderer.unmount();
+      });
+    });
+  });
+
+  describe("credits marker and played threshold", () => {
+    const WATCHED = { PlaybackPositionTicks: 0, Played: true };
+
+    async function leaveAt(position: number, creditsStart?: { itemId: string; startSeconds: number }) {
+      const positionSeconds = { current: 0 };
+      let api!: ReporterApi;
+      let renderer!: TestRenderer.ReactTestRenderer;
+      act(() => {
+        renderer = TestRenderer.create(<Probe positionSeconds={positionSeconds} duration={100} onApi={(a) => (api = a)} creditsStart={creditsStart} />);
+      });
+      await act(async () => api.markStarted());
+      positionSeconds.current = position;
+      await act(async () => {
+        renderer.unmount();
+      });
+    }
+
+    it("leaving after the credits start writes the item watched", async () => {
+      await leaveAt(86, { itemId: "video-1", startSeconds: 85 });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+      expect(mockMarkItemPlayed).toHaveBeenCalledWith("video-1", true);
+    });
+
+    it("leaving before the credits and under 90% keeps the resume point", async () => {
+      await leaveAt(84, { itemId: "video-1", startSeconds: 85 });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", { PlaybackPositionTicks: 84 * TICKS_PER_SECOND, Played: false });
+      expect(mockMarkItemPlayed).not.toHaveBeenCalled();
+    });
+
+    it("leaving past 90% but before a late marker writes the item watched", async () => {
+      await leaveAt(91, { itemId: "video-1", startSeconds: 96 });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+    });
+
+    it("uses the server's own threshold over 90%", async () => {
+      mockFetchPlayedThreshold.mockResolvedValueOnce(0.8);
+      await leaveAt(81);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+
+      mockFetchPlayedThreshold.mockResolvedValueOnce(0.95);
+      await leaveAt(92);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", { PlaybackPositionTicks: 92 * TICKS_PER_SECOND, Played: false });
+    });
+
+    it("falls back to 90% when the server's threshold cannot be read", async () => {
+      await leaveAt(89);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", { PlaybackPositionTicks: 89 * TICKS_PER_SECOND, Played: false });
+      await leaveAt(91);
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+    });
+
+    it("the credits marker wins over a higher server threshold", async () => {
+      mockFetchPlayedThreshold.mockResolvedValueOnce(0.95);
+      await leaveAt(86, { itemId: "video-1", startSeconds: 85 });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+    });
+
+    it("ignores another item's marker", async () => {
+      await leaveAt(50, { itemId: "video-2", startSeconds: 40 });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", { PlaybackPositionTicks: 50 * TICKS_PER_SECOND, Played: false });
+    });
+
+    it("a queue advance that clears the marker first still writes the old item watched", async () => {
+      const positionSeconds = { current: 0 };
+      let api!: ReporterApi;
+      let renderer!: TestRenderer.ReactTestRenderer;
+      const probe = (videoId: string, creditsStart?: { itemId: string; startSeconds: number }) => (
+        <Probe positionSeconds={positionSeconds} duration={100} onApi={(a) => (api = a)} videoId={videoId} creditsStart={creditsStart} />
+      );
+      act(() => {
+        renderer = TestRenderer.create(probe("video-1", { itemId: "video-1", startSeconds: 85 }));
+      });
+      act(() => api.markStarted());
+      positionSeconds.current = 86;
+      act(() => renderer.update(probe("video-1")));
+      await act(async () => {
+        renderer.update(probe("video-2"));
+      });
+      expect(mockUpdateUserItemData).toHaveBeenLastCalledWith("video-1", WATCHED);
+      expect(mockMarkItemPlayed).toHaveBeenCalledWith("video-1", true);
       await act(async () => {
         renderer.unmount();
       });

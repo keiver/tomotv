@@ -1,7 +1,7 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { CardZoomPinch } from "@/components/card-zoom-pinch";
 import { ContinueWatchingRow, type ResumeItem } from "@/components/continue-watching-row";
-import { FocusableButton } from "@/components/FocusableButton";
+import { LoadError } from "@/components/load-error";
 import { LoadingRow } from "@/components/loading-row";
 import { FolderGridItem } from "@/components/folder-grid-item";
 import { HomeItemRow } from "@/components/home-item-row";
@@ -11,7 +11,6 @@ import { sideInsets } from "@/components/settings/styles";
 import { ArtworkSlotShape, GRID, gridEdgePadding, itemSlotShape } from "@/constants/app";
 import { COLORS } from "@/constants/colors";
 import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
-import { useCardPalette } from "@/hooks/useCardPalette";
 import { useHomeSetup } from "@/hooks/useHomeSetup";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
 import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
@@ -19,13 +18,13 @@ import { useIsRecording } from "@/hooks/useRecordingStatus";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
 import { homeRowSeed, readHomeSnapshot, saveHomeRow, saveHomeViews } from "@/services/homeSnapshot";
-import { isFolder, signOut } from "@/services/jellyfinApi";
+import { isFolder } from "@/services/jellyfinApi";
 import { JellyfinItem } from "@/types/jellyfin";
 import { type HomeRow, homeRows, rowGate, rowKey } from "@/utils/homeRows";
 import { createNearRows, nearRowKeys } from "@/utils/nearRows";
 import { cardResumeProgress } from "@/utils/resumeProgress";
 import { Ionicons } from "@expo/vector-icons";
-import { useIsFocused, useRouter } from "expo-router";
+import { useIsFocused } from "expo-router";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FlatList, GestureResponderEvent, Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -65,8 +64,6 @@ interface HomeShelvesProps {
  * server, when it comes within a screen, and stays mounted from then on. Rows paint first from the Home kept on the device.
  */
 export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRetry, onLibraryPress }: HomeShelvesProps) {
-  const router = useRouter();
-  const palette = useCardPalette();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
   // iPadOS floats the tab bar at the TOP, below insets.top, so a tablet clears it at the top
@@ -87,13 +84,6 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
   // actions. A recovered connection refreshes the load via the auth-change subscription.
   const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>(getRecoveryStatus());
   useEffect(() => subscribeRecoveryStatus(setRecoveryStatus), []);
-
-  // Switching servers from the error state is an explicit choice to leave this server, so no
-  // extra confirmation. dismissTo, not navigate (see hooks/useFinishLogin.ts).
-  const handleSwitchServer = useCallback(async () => {
-    await signOut();
-    router.dismissTo("/");
-  }, [router]);
 
   const { homeLayout, homeFavorites } = useUiPreferences();
   const setup = useHomeSetup(homeLayout === "jellyfin");
@@ -231,46 +221,14 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
         </View>
       );
     }
-    if (error) {
-      if (recoveryStatus === "running") {
-        return (
-          <View style={centered}>
-            <LoadingRow label={t("common.lookingForServer")} />
-            <Text style={styles.errorText}>{t("common.checkingNetwork")}</Text>
-          </View>
-        );
-      }
-      return (
-        <View style={centered}>
-          <Ionicons name="alert-circle-outline" size={64} color={COLORS.DESTRUCTIVE} />
-          <Text style={styles.errorTitle}>{t("common.unableToLoad")}</Text>
-          <Text style={styles.errorText}>{error}</Text>
-
-          <View style={styles.buttonGroup}>
-            <FocusableButton
-              title={t("common.retry")}
-              variant="primary"
-              onPress={onRetry}
-              icon={<Ionicons name="refresh-outline" size={IS_TV ? 24 : 20} color={palette.onAccent} />}
-              hasTVPreferredFocus={true}
-            />
-            <FocusableButton
-              title={t("common.switchServer")}
-              variant="secondary"
-              onPress={handleSwitchServer}
-              icon={<Ionicons name="swap-horizontal-outline" size={IS_TV ? 24 : 20} color={palette.accent} />}
-            />
-          </View>
-        </View>
-      );
-    }
+    if (error) return <LoadError style={centered} message={error} recovering={recoveryStatus === "running"} onRetry={onRetry} />;
     return (
       <View style={centered}>
         <Ionicons name="folder-open-outline" size={64} color={COLORS.TEXT_SECONDARY} />
         <Text style={styles.emptyText}>{t("library.noLibraries")}</Text>
       </View>
     );
-  }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
+  }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry]);
 
   // keys.length anchors nothing at the top, so the launch scroll is not frozen under the bar.
   const heldRow = useMemo(() => {
@@ -374,31 +332,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     padding: CENTER_PAD,
   },
-  errorTitle: {
-    marginTop: 16,
-    fontSize: 24,
-    fontWeight: "700",
-    ...BACKDROP_HEADING_TEXT,
-    textAlign: "center",
-  },
-  errorText: {
-    marginTop: 18,
-    fontSize: 17,
-    ...BACKDROP_HEADING_TEXT,
-    textAlign: "center",
-    lineHeight: 24,
-  },
   emptyText: {
     marginTop: 16,
     fontSize: 20,
     ...BACKDROP_HEADING_TEXT,
     textAlign: "center",
-  },
-  buttonGroup: {
-    gap: IS_TV ? 16 : 12,
-    marginTop: IS_TV ? 32 : 24,
-    width: "100%",
-    maxWidth: 400,
-    alignItems: "center",
   },
 });

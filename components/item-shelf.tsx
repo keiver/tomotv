@@ -6,6 +6,7 @@ import { ArtworkSlotShape, itemSlotShape } from "@/constants/app";
 import { useItemLongPress } from "@/hooks/useItemLongPress";
 import { useLiveTvPreferences } from "@/hooks/useLiveTvPreferences";
 import { useOpenShelfItem } from "@/hooks/useOpenShelfItem";
+import { useUserDataUpdates } from "@/hooks/useUserDataUpdates";
 import { isFolder, subscribeFavoriteChange } from "@/services/jellyfinApi";
 import { isFavoriteChannel } from "@/services/liveTvPreferences";
 import { JellyfinItem } from "@/types/jellyfin";
@@ -61,6 +62,7 @@ export function ItemShelf({
   const onItemLongPress = useItemLongPress();
   const preferences = useLiveTvPreferences();
   const [items, setItems] = useState<JellyfinItem[]>(() => initialItems ?? []);
+  useUserDataUpdates(setItems);
   const shownCount = useRef(initialItems?.length ?? 0);
   const answered = useRef(false);
 

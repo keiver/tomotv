@@ -52,6 +52,8 @@ export interface EngineSessionConfig {
   codecs: string;
   primaryVideoCodecs: string;
   primaryVideoBandwidth: number;
+  /** The video rate was inferred from the whole source. */
+  videoRateEstimated?: boolean;
   sourceBandwidth: number;
   serverVideoOnly: boolean;
   supplementalCodecs: string;

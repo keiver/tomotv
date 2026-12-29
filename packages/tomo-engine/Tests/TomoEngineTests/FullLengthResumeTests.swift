@@ -8,7 +8,7 @@ import XCTest
 /// healthy stss, AAC and E-AC3 tracks, hvc1, PQ) resumed at 49:00 over the ranged reader. The
 /// fixture is too large for the repository, so the test reads its path from TOMO_FULL_REPLICA
 /// and skips when the variable is unset.
-final class FullLengthResumeTests: XCTestCase {
+final class FullLengthResumeTests: PlayerTestCase {
     func testAResumeAtFortyNineMinutesIntoASixtySixHundredSecondFileIsServedFromTheTarget() throws {
         guard let path = ProcessInfo.processInfo.environment["TOMO_FULL_REPLICA"] else {
             throw XCTSkip("TOMO_FULL_REPLICA unset")
@@ -131,10 +131,35 @@ final class FullLengthResumeTests: XCTestCase {
         return out + "#EXT-X-ENDLIST\n"
     }
 
+    /// The master without the copy's variant, which leaves a player the SDR version alone.
+    private static func sdrOnly(_ master: String) -> String {
+        var lines = master.components(separatedBy: "\n")
+        while let uri = lines.firstIndex(of: "media.m3u8"), uri > 0 { lines.removeSubrange(uri - 1...uri) }
+        return lines.joined(separator: "\n")
+    }
+
+    /// The N of "seg{N}.m4s", "sdr-seg{N}.m4s" and "a{K}-seg{N}.m4s".
+    private static func segmentIndex(_ name: String) -> Int? {
+        guard name.hasSuffix(".m4s"), let seg = name.range(of: "seg", options: .backwards) else { return nil }
+        return Int(name[seg.upperBound...].dropLast(4))
+    }
+
+    /// Each resume runs twice: on the master as served, where the player picks, and on the SDR version alone.
     private func assertAVPlayerResumes(splitAudio: Bool, file: StaticString = #filePath, line: UInt = #line,
                                        openEndedFirstByteDelay: TimeInterval = 0, observeSeconds: TimeInterval = 0,
                                        openEndedBytesPerSecond: Int? = nil,
                                        tierServer: ((String) -> LocalHTTPResponse)? = nil) throws {
+        for sdrOnly in [false, true] {
+            try assertAVPlayerResumes(sdrOnly: sdrOnly, splitAudio: splitAudio, file: file, line: line, openEndedFirstByteDelay: openEndedFirstByteDelay,
+                                      observeSeconds: observeSeconds, openEndedBytesPerSecond: openEndedBytesPerSecond, tierServer: tierServer)
+        }
+    }
+
+    private func assertAVPlayerResumes(sdrOnly: Bool, splitAudio: Bool, file: StaticString, line: UInt,
+                                       openEndedFirstByteDelay: TimeInterval, observeSeconds: TimeInterval,
+                                       openEndedBytesPerSecond: Int?,
+                                       tierServer: ((String) -> LocalHTTPResponse)?) throws {
+        let version = sdrOnly ? "SDR alone" : "as served"
         let env = ProcessInfo.processInfo.environment
         var server: RangedFileServer?
         let inputUrl: String
@@ -177,7 +202,7 @@ final class FullLengthResumeTests: XCTestCase {
         defer { session.stop() }
         let lock = NSLock()
         var requests: [String] = []
-        let (loopback, url) = try serveOverLoopback(session) { name in
+        let (loopback, url) = try serveOverLoopback(session, master: sdrOnly ? Self.sdrOnly : nil) { name in
             lock.lock()
             requests.append(name)
             lock.unlock()
@@ -186,11 +211,14 @@ final class FullLengthResumeTests: XCTestCase {
 
         let item = AVPlayerItem(url: url)
         let player = AVPlayer(playerItem: item)
-        XCTAssertTrue(spinMainRunLoop(seconds: 60) { item.status != .unknown }, "never ready", file: file, line: line)
-        XCTAssertEqual(item.status, .readyToPlay, "item failed: \(String(describing: item.error))", file: file, line: line)
+        defer { player.pause() }
+        XCTAssertTrue(spinMainRunLoop(seconds: 60) { item.status != .unknown }, "\(version): never ready", file: file, line: line)
+        guard item.status == .readyToPlay else {
+            return XCTFail("\(version): the item is not ready to play: \(String(describing: item.error))", file: file, line: line)
+        }
         player.play()
         XCTAssertTrue(spinMainRunLoop(seconds: 30) { player.currentTime().seconds > 1 && player.rate > 0 },
-                      "never played: clock at \(player.currentTime().seconds)s, error \(String(describing: item.error))", file: file, line: line)
+                      "\(version): never played: clock at \(player.currentTime().seconds)s, error \(String(describing: item.error))", file: file, line: line)
         if observeSeconds > 0 {
             spinMainRunLoop(seconds: observeSeconds) { false }
             rangeLock.lock()
@@ -204,12 +232,16 @@ final class FullLengthResumeTests: XCTestCase {
         }
         let at = player.currentTime().seconds
         lock.lock()
-        let segments = requests.filter { $0.hasPrefix("seg") || ($0.hasPrefix("a") && $0.contains("-seg")) }
+        let asked = requests
         lock.unlock()
-        NSLog("[Test] playing at %.1fs; requests: %@", at, requests.joined(separator: " "))
-        XCTAssertGreaterThan(at, 2900, "AVPlayer plays near the resume offset, not from the start", file: file, line: line)
-        let first = try XCTUnwrap(segments.first, "no media segment was requested", file: file, line: line)
-        let index = Int(first.drop { !$0.isNumber }.prefix { $0.isNumber }) ?? -1
-        XCTAssertGreaterThanOrEqual(index, 488, "the first media request honours EXT-X-START: \(first)", file: file, line: line)
+        NSLog("[Test] %@: playing at %.1fs; requests: %@", version, at, asked.joined(separator: " "))
+        XCTAssertGreaterThan(at, 2900, "\(version): AVPlayer plays near the resume offset, not from the start", file: file, line: line)
+        let video = asked.filter { ($0.hasPrefix("seg") || $0.hasPrefix("sdr-seg")) && Self.segmentIndex($0) != nil }
+        let firstVideo = try XCTUnwrap(video.first, "\(version): no video segment was requested", file: file, line: line)
+        if sdrOnly { XCTAssertTrue(video.allSatisfy { $0.hasPrefix("sdr-seg") }, "\(version): the copy was asked for: \(video)", file: file, line: line) }
+        let first = try XCTUnwrap(asked.first { Self.segmentIndex($0) != nil }, file: file, line: line)
+        for name in [first, firstVideo] {
+            XCTAssertGreaterThanOrEqual(Self.segmentIndex(name) ?? -1, 488, "\(version): the first media request honours EXT-X-START: \(name)", file: file, line: line)
+        }
     }
 }

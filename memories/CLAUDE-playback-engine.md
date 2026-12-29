@@ -337,6 +337,60 @@ generation. The master playlist omits `VIDEO-RANGE`, `RESOLUTION` and
 AVPlayer decodes Vorbis in nothing, and refuses an Ogg container whatever is
 inside it.
 
+## HDR on a screen that refuses it
+
+The engine copies an HDR source into a PQ or HLG variant. An Apple TV on an SDR-only screen does not
+play that copy. Measured 2026-12-17 on an Apple TV 4K (3rd gen), tvOS 27.3, a 1080p SDR television,
+Match Dynamic Range on, for HEVC Main 10 HDR10 and Dolby Vision 8.1 sources:
+
+- With the I-frame line, AVPlayer asks for `master.m3u8`, `iframes.m3u8` and `media.m3u8`, then nothing:
+  item status stays unknown, no error. Without the I-frame line it fails the open at once with
+  AVFoundation -11868 (CoreMedia -17223 under it). Declaring the variant SDR gets as far as segments,
+  then -12927 (PQ in a variant that says SDR).
+- Not the CODECS tag (tier L or H, `.90` or `.B0`, tested), not the RESOLUTION (1920x1080 declared, tested).
+- No display API tells the screens apart: EDR headroom current and potential 1.0, `availableHDRModes`
+  still HDR10, `eligibleForHDRPlayback` true, `displayGamut` 0, all identical while SDR content plays.
+
+François-Xavier Ousselin (@fxousselin) diagnosed this on his Apple TV and demonstrated local
+tone mapping in [PR #127](https://github.com/keiver/tomotv/pull/127). The engine now offers the
+original and a playable SDR alternative in one master. The I-frame playlist remains for scrubbing.
+
+For PQ or HLG HEVC and AV1 movies with a compatible HDR base layer, the local
+`sdr.m3u8` follows `media.m3u8` whenever the master has no SDR server rungs. This includes
+an AV1 picture the device re-encodes to Main 10 HEVC. Both variants share the segment grid,
+audio group and subtitles. The app stores no screen decision and performs no HDR restart.
+
+The SDR variant keeps the source dimensions and targets the source video rate when known.
+Startup probes HEVC Main 10 where supported, then HEVC Main and H.264. The master takes
+`CODECS` from the selected init segment and omits local SDR if all candidates fail.
+Later runs must match the declaration. The original peak is a floor for the SDR peak
+until the engine has measurements for the whole rendition.
+
+Movie conversion starts on demand. `RemuxSession` supplies completed local video
+fragments to `VideoRenditionPipeline`. One worker keeps the VideoToolbox decoder
+(where supported), tone mapper, selected encoder and muxer across consecutive fragments. It reads
+up to two local fragments ahead and cuts on encoded timestamps so delayed frames stay in the
+correct segment. A missing next fragment drains the codec immediately. A distant seek discards
+the old run. Requests for the original video suspend speculative conversion. Closing one socket
+leaves shared work available for a retry. Disk cleanup follows the original segment window.
+
+While the SDR variant is the one requested, the reader can hand a GOP's video packets from a
+copied length-prefixed HEVC source straight to the converter (`SDRPacketInput`), and the
+original fragment for that segment is not written. At most two such inputs wait, three while
+audio trails, under one 150 MiB budget. The reader parks until a slot frees, a seek arrives
+or the original is requested. A request for a skipped original fragment restarts the reader
+at that segment. A discarded input (a seek, a leading picture, an exhausted budget) falls
+back to the original fragment and the file decoder.
+
+The loopback server sends an initial styp and periodic free boxes for pending SDR video and
+shared local audio. The first picture uses the existing opening audio check. On-demand previews
+remain available, while speculative I-frame sampling is suppressed once the converter opens.
+
+The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
+server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the
+engine has produced its first segment in realtime (`engineProvenRef` in `useVideoPlayback`): the link is
+cleared by then, so a player that still does not open is what failed.
+
 ## Scrub previews: the I-frame rendition
 
 Every VOD session with video lists an `#EXT-X-I-FRAME-STREAM-INF` beside the

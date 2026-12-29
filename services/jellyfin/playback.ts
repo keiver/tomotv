@@ -5,12 +5,14 @@
  */
 import { JellyfinVideoItem } from "@/types/jellyfin";
 import { cachedRequest } from "@/services/requestCache";
+import { markPlayed } from "@/services/playedCache";
 import { withoutRefusedRecordings } from "@/services/refusedRecordings";
 import { CACHE } from "@/constants/app";
 import { logger } from "@/utils/logger";
 import { fetchWithTimeout } from "./http";
 import { API_TIMEOUTS, JELLYFIN_TIME } from "./constants";
-import { invalidateResumeAndItem } from "./cacheKeys";
+import { invalidatePlayedReads, invalidateResumeAndItem } from "./cacheKeys";
+import { notifyPlayedChange } from "./events";
 import { getAuthHeader, getCachedConfig, getConfig, throwRequestError } from "./session";
 
 /**
@@ -182,6 +184,31 @@ export async function updateUserItemData(itemId: string, data: { PlaybackPositio
   }
 }
 
+/** The fraction of an item's runtime past which the server counts it watched (MaxResumePct), or null when it cannot be read. */
+export async function fetchPlayedThreshold(): Promise<number | null> {
+  try {
+    const config = await getConfig();
+    if (!config.server || !config.apiKey) return null;
+    return await cachedRequest(
+      `playedThreshold:${config.server}`,
+      async () => {
+        const response = await fetchWithTimeout(
+          `${config.server}/System/Configuration`,
+          { headers: { Accept: "application/json", Authorization: getAuthHeader(config.deviceId, config.apiKey) } },
+          API_TIMEOUTS.QUICK,
+        );
+        if (!response.ok) throwRequestError(response, `Failed to read the server configuration: ${response.status}`);
+        const percent = ((await response.json()) as { MaxResumePct?: unknown }).MaxResumePct;
+        return typeof percent === "number" && percent > 0 && percent <= 100 ? percent / 100 : null;
+      },
+      CACHE.SERVER_SETTINGS_TTL_MS,
+    );
+  } catch (error) {
+    logger.debug("Played threshold read failed", { service: "JellyfinAPI", error: String(error) });
+    return null;
+  }
+}
+
 /**
  * Fetch the server-side resume list (items with a saved playback position) of the given
  * media types for a home row. Non-critical display data: never throws. Returns null on
@@ -346,6 +373,7 @@ export async function clearResumePosition(itemId: string): Promise<void> {
     throwRequestError(response, `Failed to clear resume position: ${response.status}`);
   }
 
-  // Item removed from Continue Watching — drop the stale resume list and item detail.
-  invalidateResumeAndItem(config.userId, itemId, 0);
+  markPlayed(itemId, false);
+  notifyPlayedChange(itemId, false);
+  invalidatePlayedReads(config.userId, itemId, false);
 }
