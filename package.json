@@ -79,6 +79,7 @@
     "cleartvos": "bash scripts/clear.sh --npm --tv",
     "clear": "bash scripts/clear.sh",
     "archive": "bash scripts/archive-both.sh",
+    "testflight": "bash scripts/testflight.sh",
     "build:sim-release": "bash scripts/build-sim-release.sh",
     "prepare": "husky",
     "probe:pixel-transfer": "node scripts/probe-pixel-transfer.mjs",

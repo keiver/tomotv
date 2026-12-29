@@ -82,7 +82,7 @@
 - Check for local changes before stashing, and never pop a stash that isn't mine.
 - Make one commit per concern.
 - Ask before changing node_modules, patches, lockfiles or caches.
-- Never run a prebuild, xcodebuild, `npm run clear`, `npm run clearmac` or `npm run archive`: Keiver builds.
+- Never run a prebuild, xcodebuild, `npm run clear`, `npm run clearmac`, `npm run archive` or `npm run testflight`: Keiver builds.
 - Never publish, tag or comment with `gh`, but PR body edits on request are fine.
 - Fix what a review comment raises before replying.
 - Keep PR bodies and changelogs short, with only measured facts.

@@ -19,6 +19,8 @@
 #                                               # upload without the external TestFlight submission
 #   npm run archive -- <buildNumber> --upload --no-shots
 #                                               # upload the binaries and the listing text, no screenshots
+#   npm run archive -- <buildNumber> --upload --no-listing
+#                                               # upload the binaries and run the TestFlight step only
 #   --nuke-node-modules                        # any mode: wipe node_modules and `npm ci`
 #                                               # (default `npm i` keeps the tested tree;
 #                                               #  the lockfile is never deleted)
@@ -63,6 +65,7 @@ UPLOAD=0
 NOTES=0
 TESTFLIGHT=1
 SHOTS=1
+LISTING=1
 NUKE_NODE_MODULES=0
 for arg in "${@:2}"; do
   case "$arg" in
@@ -70,13 +73,14 @@ for arg in "${@:2}"; do
     --notes) NOTES=1 ;;
     --no-testflight) TESTFLIGHT=0 ;;
     --no-shots) SHOTS=0 ;;
+    --no-listing) LISTING=0 ;;
     --nuke-node-modules) NUKE_NODE_MODULES=1 ;;
     *) echo "Unknown option: $arg" >&2; exit 1 ;;
   esac
 done
 
 if [[ ! "$BUILD_NUMBER" =~ ^[0-9]+$ ]]; then
-  echo "Usage: npm run archive -- <buildNumber> [--upload [--notes] [--no-testflight] [--no-shots]] [--nuke-node-modules]" >&2
+  echo "Usage: npm run archive -- <buildNumber> [--upload [--notes] [--no-testflight] [--no-shots] [--no-listing]] [--nuke-node-modules]" >&2
   echo "Build number must be a positive integer (check the last one in App Store Connect)." >&2
   exit 1
 fi
@@ -218,6 +222,16 @@ if [[ $SHOTS -eq 0 && $UPLOAD -eq 0 ]]; then
   exit 1
 fi
 
+if [[ $LISTING -eq 0 && $UPLOAD -eq 0 ]]; then
+  echo "--no-listing only runs with --upload." >&2
+  exit 1
+fi
+
+if [[ $LISTING -eq 0 && $NOTES -eq 1 ]]; then
+  echo "--notes does not run with --no-listing." >&2
+  exit 1
+fi
+
 if [[ $UPLOAD -eq 1 && $HAVE_CREDS -eq 0 ]]; then
   echo "--upload requires ASC_KEY_ID and ASC_ISSUER_ID (see .env.archive template in the script header)." >&2
   exit 1
@@ -225,7 +239,7 @@ fi
 
 # The listing text is checked before the build, not after the uploads it would follow.
 # --notes translates the other languages later, so only the English has to exist yet.
-if [[ $UPLOAD -eq 1 ]]; then
+if [[ $UPLOAD -eq 1 && $LISTING -eq 1 ]]; then
   echo "Checking the release notes and listing text before building"
   if [[ $NOTES -eq 1 ]]; then
     node scripts/appstore-upload-meta.mjs --check-online --locale en-US
@@ -245,7 +259,7 @@ mkdir -p "$ORGANIZER_DIR"
 
 echo "TomoTV release build"
 echo "  version:      $VERSION ($BUILD_NUMBER)"
-echo "  mode:         $([[ $UPLOAD -eq 1 ]] && echo 'archive + validate + UPLOAD' || echo 'archive + validate (no upload)')"
+echo "  mode:         $([[ $UPLOAD -eq 1 ]] && echo 'archive + validate + UPLOAD' || echo 'archive + validate (no upload)')$([[ $LISTING -eq 0 ]] && echo ', TestFlight only, no listing')"
 echo "  asc auth:     $([[ $HAVE_CREDS -eq 1 ]] && echo "key $ASC_KEY_ID" || echo 'none (ASC validation will be skipped)')"
 echo "  archives:     $ORGANIZER_DIR"
 echo "  ipas + logs:  $EXPORT_ROOT"
@@ -399,7 +413,8 @@ build_platform() {
 
 # ---------------------------------------------------------------- pipeline
 
-STEPS=$([[ $UPLOAD -eq 1 ]] && echo 10 || echo 5)
+STEPS=5
+if [[ $UPLOAD -eq 1 ]]; then STEPS=$([[ $LISTING -eq 1 ]] && echo 10 || echo 6); fi
 
 step() { # <number> <title>
   echo "[$1/$STEPS] $(date +%H:%M:%S) ${*:2}"
@@ -459,7 +474,7 @@ fi
 #
 # Captures are taken by hand. --render composes those staged files directly;
 # an archive must not import unrelated screenshots from the Desktop.
-if [[ $UPLOAD -eq 1 ]]; then
+if [[ $UPLOAD -eq 1 && $LISTING -eq 1 ]]; then
   if [[ $SHOTS -eq 1 ]]; then
     step 7 "Screenshots"
     npm run shots -- --render || { echo "Screenshot composition failed; the build is uploaded, the shots are not." >&2; exit 1; }
@@ -504,6 +519,8 @@ if [[ $UPLOAD -eq 1 ]]; then
     echo "Accessibility labels failed; everything else is uploaded. Run npm run meta:a11y -- --publish." >&2
     RESULTS+=("accessibility | FAILED, run npm run meta:a11y -- --publish")
   fi
+elif [[ $UPLOAD -eq 1 ]]; then
+  RESULTS+=("listing | not touched (--no-listing): no version, text, screenshots, build selection or accessibility labels")
 fi
 
 echo "Done $(date +%H:%M:%S). TomoTV $VERSION ($BUILD_NUMBER)"
