@@ -11,6 +11,7 @@
 - `EnginePlan` reports `primaryCodecs` (the codec of a re-encoded video), `localSdr` (codec and size of the SDR variant) and `sdrRejections` (the encoders turned down for it, with the reason). `EngineSessionConfig.videoRateEstimated` marks a video bitrate inferred from the whole file. The engine also reports the stages `media_playlist_served` and `first_media_request`.
 - Each language has one `AUTOSELECT=YES` subtitle rendition: the default, else an SDH track when the system's captioning preference asks for SDH, else the first that is not SDH. An untagged (`und`) rendition is `AUTOSELECT=YES` only as the default. The rest are `DEFAULT=NO,AUTOSELECT=NO`. With every rendition `AUTOSELECT=YES`, the player menu on the tvOS 26.0, 26.4 and 27.0 simulators showed one row per language. `MasterPlaylistTests`.
 - A track with no name is named `Track N` in one place, `TrackName.fallback` in Swift and `fallbackTrackName` in TypeScript. An audio track was `Audio N` and a subtitle `Subtitle N` or `Subtitles N`.
+- A text subtitle segment with no cue carries one empty cue that spans it. Before, a track with long stretches without lines could keep an item from starting, or fail it about a minute into a pause.
 
 ## 1.8.2
 
