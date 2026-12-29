@@ -1,13 +1,13 @@
 import { AmbientBackground } from "@/components/ambient-background";
 import { FolderBackdrop } from "@/components/folder-backdrop";
 import type { FolderBackdropSource } from "@/hooks/useFolderBackdrop";
-import { FocusableButton } from "@/components/FocusableButton";
 import { CardZoomPinch } from "@/components/card-zoom-pinch";
 import { FolderGridItem } from "@/components/folder-grid-item";
 import { LoadingRow } from "@/components/loading-row";
 // import { FiltersGhostTitle } from "@/components/filters-ghost-title";
 import { FolderLoadingBar } from "@/components/folder-loading-bar";
 import { LibraryHeader, type HeaderAction } from "@/components/library-header";
+import { LoadError } from "@/components/load-error";
 import { sideInsets } from "@/components/settings/styles";
 import { GuideChannelCard } from "@/components/live-tv/guide-channel-card";
 import { VideoGridItem } from "@/components/video-grid-item";
@@ -25,7 +25,6 @@ import {
   STAND_ROW_ROOM,
   tvGridColumns,
 } from "@/constants/app";
-import { useCardPalette } from "@/hooks/useCardPalette";
 import { useCardZoom } from "@/hooks/useCardZoom";
 import { useLiveFrameViewport } from "@/hooks/useLiveFrameViewport";
 import { miniPlayerPadding, useMiniPlayerInset } from "@/hooks/useMiniPlayerInset";
@@ -33,7 +32,7 @@ import { clearLiveFrameFocus, setLiveFrameFocus } from "@/services/liveFrames";
 import { COLORS } from "@/constants/colors";
 import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
 import { getRecoveryStatus, RecoveryStatus, subscribeRecoveryStatus } from "@/services/connectionRecovery";
-import { isFolder, signOut } from "@/services/jellyfinApi";
+import { isFolder } from "@/services/jellyfinApi";
 import { FolderStackEntry, JellyfinItem } from "@/types/jellyfin";
 import { heldLayout, isBarStrandedAboveRows, isStrandedAboveLastRow, packArtworkRows, packColumnRows, PackedRow } from "@/utils/artworkRows";
 import { cleanLabel } from "@/utils/cleanLabel";
@@ -168,7 +167,6 @@ export function LibraryGrid({
   leadContent,
 }: LibraryGridProps) {
   const router = useRouter();
-  const palette = useCardPalette();
   const insets = useSafeAreaInsets();
   const { width: windowWidth, height: windowHeight } = useWindowDimensions();
 
@@ -202,19 +200,6 @@ export function LibraryGrid({
   const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>(getRecoveryStatus());
   useEffect(() => subscribeRecoveryStatus(setRecoveryStatus), []);
 
-  // Switching servers from the error state is an explicit choice to leave this
-  // server, so no extra confirmation. Sign-out flips isConnected and the
-  // Library root swaps to the connect screen; pop home so a pushed folder
-  // route doesn't linger on a dead grid.
-  //
-  // dismissTo, not navigate: from inside a folder, navigate pushed a duplicate root onto the
-  // (library) stack and left the dead folder route underneath it, one Menu press away. Same
-  // router behaviour as the login unwind — see hooks/useFinishLogin.ts.
-  const handleSwitchServer = useCallback(async () => {
-    await signOut();
-    router.dismissTo("/");
-  }, [router]);
-
   // Home jump for viewers who don't reach for the Menu key. Folder routes are root-level and cover
   // the tabs, so dismissing the whole folder stack reveals the home shelves underneath — one press,
   // no per-level refocus a back button would force.
@@ -234,6 +219,8 @@ export function LibraryGrid({
     filtersNodeRef.current = node;
     setFiltersButtonHandle(getNativeHandle(node));
   }, []);
+  const [leadingButtonHandle, setLeadingButtonHandle] = useState<number | undefined>(undefined);
+  const handleLeadingButtonRef = useCallback((node: ViewInstance | null) => setLeadingButtonHandle(getNativeHandle(node)), []);
 
   // Native node of the card the post-load focus handoff targets (TV folder variant only): the
   // first card, or `focusItemId`'s card once that item has loaded.
@@ -818,42 +805,7 @@ export function LibraryGrid({
       );
     }
 
-    if (error) {
-      if (recoveryStatus === "running") {
-        return (
-          <View style={centered}>
-            <LoadingRow label={t("common.lookingForServer")} />
-            <Text style={styles.errorText}>{t("common.checkingNetwork")}</Text>
-          </View>
-        );
-      }
-      return (
-        <View style={centered}>
-          <Ionicons name="alert-circle-outline" size={64} color={COLORS.DESTRUCTIVE} />
-          <Text style={styles.errorTitle}>{t("common.unableToLoad")}</Text>
-          <Text style={styles.errorText}>{error}</Text>
-
-          <View style={styles.buttonGroup}>
-            {onRetry ? (
-              <FocusableButton
-                title={t("common.retry")}
-                variant="primary"
-                onPress={onRetry}
-                icon={<Ionicons name="refresh-outline" size={Platform.isTV ? 24 : 20} color={palette.onAccent} />}
-                hasTVPreferredFocus={true}
-              />
-            ) : null}
-            <FocusableButton
-              title={t("common.switchServer")}
-              variant="secondary"
-              onPress={handleSwitchServer}
-              icon={<Ionicons name="swap-horizontal-outline" size={Platform.isTV ? 24 : 20} color={palette.accent} />}
-              hasTVPreferredFocus={!onRetry}
-            />
-          </View>
-        </View>
-      );
-    }
+    if (error) return <LoadError style={centered} message={error} recovering={recoveryStatus === "running"} onRetry={onRetry} actionRef={handleLastCellRef} nextFocusUp={leadingButtonHandle} />;
 
     if (emptyContent) return <View style={centered}>{typeof emptyContent === "function" ? emptyContent({ ref: handleLastCellRef, nextFocusUp: filtersButtonHandle }) : emptyContent}</View>;
     return (
@@ -862,7 +814,7 @@ export function LibraryGrid({
         <Text style={styles.emptyText}>{activeFilterCount > 0 ? t("library.emptyNoMatch") : t("library.emptyFolder")}</Text>
       </View>
     );
-  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, handleSwitchServer, emptyContent, palette, handleLastCellRef, filtersButtonHandle]);
+  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, emptyContent, handleLastCellRef, filtersButtonHandle, leadingButtonHandle]);
 
   // TV only: the breadcrumb bar with the Filters suffix action. Phone gets the screen's native
   // navigation bar instead (app/(tabs)/(library)/[folderId].tsx). Rendered in the loaded-empty
@@ -870,6 +822,7 @@ export function LibraryGrid({
   // The bar waits for the folder content (hidden while isFolderLoading) because rendering it early
   // would flicker when the CTA lands and let Filters claim focus before the first card exists.
   const barNextFocusDown = (items.length === 0 || isBarStrandedAboveRows(packedRows.length)) && !leadContent ? lastCardHandle : undefined;
+  const isErrorState = !!error && !isLoading && items.length === 0;
   const folderHeader = hasListHeader ? (
     <View onLayout={handleHeaderLayout}>
       {hasFolderHeader ? (
@@ -877,10 +830,10 @@ export function LibraryGrid({
           stack={crumbs ?? []}
           onGoHome={handleGoHome}
           homeAsBack={homeAsBack}
-          onOpenFilters={onOpenFilters}
-          action={headerAction}
-          secondaryAction={headerSecondaryAction}
-          trailing={typeof headerTrailing === "function" ? headerTrailing(barNextFocusDown) : headerTrailing}
+          onOpenFilters={isErrorState && activeFilterCount === 0 ? undefined : onOpenFilters}
+          action={isErrorState ? undefined : headerAction}
+          secondaryAction={isErrorState ? undefined : headerSecondaryAction}
+          trailing={isErrorState ? undefined : typeof headerTrailing === "function" ? headerTrailing(barNextFocusDown) : headerTrailing}
           activeFilterCount={activeFilterCount}
           onFiltersButtonRef={handleFiltersButtonRef}
           onFiltersFocusChange={handleFiltersFocusChange}
@@ -888,7 +841,10 @@ export function LibraryGrid({
           // Loaded-empty only (the bar doesn't render while loading): keeps focus on a visible
           // control when there is no card to take it. Never from a covered screen: that claim is
           // app-wide, not screen-local (see isScreenFocused).
-          filtersButtonHasPreferredFocus={items.length === 0 && isScreenFocused}
+          filtersButtonHasPreferredFocus={items.length === 0 && isScreenFocused && !isErrorState}
+          onLeadingButtonRef={handleLeadingButtonRef}
+          leadingNextFocusDown={isErrorState ? barNextFocusDown : undefined}
+          leadingHasPreferredFocus={isErrorState && recoveryStatus === "running" && isScreenFocused}
         />
       ) : null}
       {leadContent}
@@ -1003,20 +959,6 @@ const styles = StyleSheet.create({
   loadingGlyph: {
     opacity: 0.4,
   },
-  errorTitle: {
-    marginTop: 16,
-    fontSize: 24,
-    fontWeight: "700",
-    ...BACKDROP_HEADING_TEXT,
-    textAlign: "center",
-  },
-  errorText: {
-    marginTop: 18,
-    fontSize: 17,
-    ...BACKDROP_HEADING_TEXT,
-    textAlign: "center",
-    lineHeight: 24,
-  },
   emptyText: {
     marginTop: 16,
     fontSize: 20,
@@ -1026,12 +968,5 @@ const styles = StyleSheet.create({
   footerLoading: {
     justifyContent: "center",
     paddingVertical: 30,
-  },
-  buttonGroup: {
-    gap: Platform.isTV ? 16 : 12,
-    marginTop: Platform.isTV ? 32 : 24,
-    width: "100%",
-    maxWidth: 400,
-    alignItems: "center",
   },
 });
