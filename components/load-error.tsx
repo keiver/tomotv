@@ -1,4 +1,5 @@
 import { FocusableButton } from "@/components/FocusableButton";
+import { GLASS_PILL_PARALLAX } from "@/components/glass-button";
 import { LoadingRow } from "@/components/loading-row";
 import { COLORS } from "@/constants/colors";
 import { BACKDROP_HEADING_TEXT } from "@/constants/textStyles";
@@ -43,6 +44,7 @@ export function LoadError({ message, recovering, onRetry, style, actionRef, next
     );
   }
   const claimsFocus = isScreenFocused && !focusLanded;
+  const parallax = actionRef ? GLASS_PILL_PARALLAX : undefined;
   return (
     <View style={style}>
       <Ionicons name="alert-circle-outline" size={64} color={COLORS.DESTRUCTIVE} />
@@ -60,6 +62,7 @@ export function LoadError({ message, recovering, onRetry, style, actionRef, next
             icon={<Ionicons name="refresh-outline" size={ICON_SIZE} color={palette.onAccent} />}
             hasTVPreferredFocus={claimsFocus}
             onFocus={handleFocus}
+            tvParallaxProperties={parallax}
           />
         ) : null}
         <FocusableButton
@@ -71,6 +74,7 @@ export function LoadError({ message, recovering, onRetry, style, actionRef, next
           icon={<Ionicons name="swap-horizontal-outline" size={ICON_SIZE} color={palette.accent} />}
           hasTVPreferredFocus={!onRetry && claimsFocus}
           onFocus={handleFocus}
+          tvParallaxProperties={parallax}
         />
       </View>
     </View>
