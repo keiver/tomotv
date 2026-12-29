@@ -321,19 +321,21 @@ final class TextSubtitleTests: XCTestCase {
         XCTAssertTrue(body.contains(" --> "))
     }
 
-    /// AVPlayer counts a window without a cue as nothing loaded and asks for the next one, to the end of the film.
+    /// A covered window without lines carries one empty cue spanning exactly that window.
     func testAWindowWithoutCuesCarriesAnUnseenOne() throws {
         let session = try coveredSession()
         defer { session.stop() }
         var empty = 0
         for segment in 0..<session.segmentCount {
             let start = session.segmentStartSeconds(segment)
-            guard start + session.segmentDurationSeconds(segment) <= 18 else { break }
+            let end = start + session.segmentDurationSeconds(segment)
+            guard end <= 18 else { break }
             let body = try XCTUnwrap(session.subtitleSegment(streamIndex: 2, segment: segment))
             XCTAssertTrue(body.contains(" --> "), "segment \(segment)")
-            if body.contains("\u{200B}") {
+            if body.contains("<c></c>") {
                 empty += 1
                 XCTAssertEqual(body.components(separatedBy: " --> ").count, 2, "the unseen cue stands alone")
+                XCTAssertTrue(body.hasSuffix("\n" + webVTTTimestamp(start) + " --> " + webVTTTimestamp(end) + "\n<c></c>\n"), "segment \(segment)")
             }
         }
         XCTAssertGreaterThan(empty, 0, "the fixture has no window without cues")
