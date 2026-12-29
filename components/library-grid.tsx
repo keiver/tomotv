@@ -234,6 +234,8 @@ export function LibraryGrid({
     filtersNodeRef.current = node;
     setFiltersButtonHandle(getNativeHandle(node));
   }, []);
+  const [leadingButtonHandle, setLeadingButtonHandle] = useState<number | undefined>(undefined);
+  const handleLeadingButtonRef = useCallback((node: ViewInstance | null) => setLeadingButtonHandle(getNativeHandle(node)), []);
 
   // Native node of the card the post-load focus handoff targets (TV folder variant only): the
   // first card, or `focusItemId`'s card once that item has loaded.
@@ -271,8 +273,22 @@ export function LibraryGrid({
   // handles it and no holder is needed. Released by the latch — EXCEPT for a loaded-empty folder
   // with no Filters button, which never latches and keeps the holder as its only focusable
   // (without one the focus engine bounces to the tab bar and pops the route).
-  const [holderStart] = useState(() => IS_TV && isLoading && items.length === 0);
-  const holderActive = holderStart && !handoffDone;
+  const [holderArmed, setHolderArmed] = useState(() => IS_TV && isLoading && items.length === 0);
+  const isErrorState = !!error && !isLoading && items.length === 0;
+  const hasErrorActions = isErrorState && recoveryStatus !== "running";
+  const [errorFocusLanded, setErrorFocusLanded] = useState(false);
+  if (errorFocusLanded && !hasErrorActions) setErrorFocusLanded(false);
+  const handleErrorFocus = useCallback(() => setErrorFocusLanded(true), []);
+  // TV: a load out of the error state renders nothing focusable, so the holder returns for it.
+  const [wasErrorState, setWasErrorState] = useState(false);
+  if (IS_TV && wasErrorState !== isErrorState) {
+    setWasErrorState(isErrorState);
+    if (wasErrorState && isLoading && items.length === 0) {
+      setHandoffDone(false);
+      setHolderArmed(true);
+    }
+  }
+  const holderActive = holderArmed && !handoffDone;
 
   // Which card holds tvOS focus right now (null = none), the last card that ever held it, and
   // whether the header's Filters button holds it. Focus fires before the outgoing card's blur,
@@ -836,19 +852,25 @@ export function LibraryGrid({
           <View style={styles.buttonGroup}>
             {onRetry ? (
               <FocusableButton
+                ref={handleLastCellRef}
+                nextFocusUp={leadingButtonHandle}
                 title={t("common.retry")}
                 variant="primary"
                 onPress={onRetry}
                 icon={<Ionicons name="refresh-outline" size={Platform.isTV ? 24 : 20} color={palette.onAccent} />}
-                hasTVPreferredFocus={true}
+                hasTVPreferredFocus={isScreenFocused && !errorFocusLanded}
+                onFocus={handleErrorFocus}
               />
             ) : null}
             <FocusableButton
+              ref={onRetry ? undefined : handleLastCellRef}
+              nextFocusUp={onRetry ? undefined : leadingButtonHandle}
               title={t("common.switchServer")}
               variant="secondary"
               onPress={handleSwitchServer}
               icon={<Ionicons name="swap-horizontal-outline" size={Platform.isTV ? 24 : 20} color={palette.accent} />}
-              hasTVPreferredFocus={!onRetry}
+              hasTVPreferredFocus={!onRetry && isScreenFocused && !errorFocusLanded}
+              onFocus={handleErrorFocus}
             />
           </View>
         </View>
@@ -862,7 +884,23 @@ export function LibraryGrid({
         <Text style={styles.emptyText}>{activeFilterCount > 0 ? t("library.emptyNoMatch") : t("library.emptyFolder")}</Text>
       </View>
     );
-  }, [centered, isLoading, error, activeFilterCount, recoveryStatus, onRetry, handleSwitchServer, emptyContent, palette, handleLastCellRef, filtersButtonHandle]);
+  }, [
+    centered,
+    isLoading,
+    error,
+    activeFilterCount,
+    recoveryStatus,
+    onRetry,
+    handleSwitchServer,
+    emptyContent,
+    palette,
+    handleLastCellRef,
+    filtersButtonHandle,
+    leadingButtonHandle,
+    isScreenFocused,
+    errorFocusLanded,
+    handleErrorFocus,
+  ]);
 
   // TV only: the breadcrumb bar with the Filters suffix action. Phone gets the screen's native
   // navigation bar instead (app/(tabs)/(library)/[folderId].tsx). Rendered in the loaded-empty
@@ -877,10 +915,10 @@ export function LibraryGrid({
           stack={crumbs ?? []}
           onGoHome={handleGoHome}
           homeAsBack={homeAsBack}
-          onOpenFilters={onOpenFilters}
-          action={headerAction}
-          secondaryAction={headerSecondaryAction}
-          trailing={typeof headerTrailing === "function" ? headerTrailing(barNextFocusDown) : headerTrailing}
+          onOpenFilters={isErrorState && activeFilterCount === 0 ? undefined : onOpenFilters}
+          action={isErrorState ? undefined : headerAction}
+          secondaryAction={isErrorState ? undefined : headerSecondaryAction}
+          trailing={isErrorState ? undefined : typeof headerTrailing === "function" ? headerTrailing(barNextFocusDown) : headerTrailing}
           activeFilterCount={activeFilterCount}
           onFiltersButtonRef={handleFiltersButtonRef}
           onFiltersFocusChange={handleFiltersFocusChange}
@@ -888,7 +926,10 @@ export function LibraryGrid({
           // Loaded-empty only (the bar doesn't render while loading): keeps focus on a visible
           // control when there is no card to take it. Never from a covered screen: that claim is
           // app-wide, not screen-local (see isScreenFocused).
-          filtersButtonHasPreferredFocus={items.length === 0 && isScreenFocused}
+          filtersButtonHasPreferredFocus={items.length === 0 && isScreenFocused && !isErrorState}
+          onLeadingButtonRef={handleLeadingButtonRef}
+          leadingNextFocusDown={hasErrorActions ? barNextFocusDown : undefined}
+          leadingHasPreferredFocus={isErrorState && !hasErrorActions && isScreenFocused}
         />
       ) : null}
       {leadContent}

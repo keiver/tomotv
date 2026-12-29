@@ -87,6 +87,10 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
   // actions. A recovered connection refreshes the load via the auth-change subscription.
   const [recoveryStatus, setRecoveryStatus] = useState<RecoveryStatus>(getRecoveryStatus());
   useEffect(() => subscribeRecoveryStatus(setRecoveryStatus), []);
+  const hasErrorActions = !!error && !isLoading && recoveryStatus !== "running";
+  const [errorFocusLanded, setErrorFocusLanded] = useState(false);
+  if (errorFocusLanded && !hasErrorActions) setErrorFocusLanded(false);
+  const handleErrorFocus = useCallback(() => setErrorFocusLanded(true), []);
 
   // Switching servers from the error state is an explicit choice to leave this server, so no
   // extra confirmation. dismissTo, not navigate (see hooks/useFinishLogin.ts).
@@ -252,7 +256,8 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
               variant="primary"
               onPress={onRetry}
               icon={<Ionicons name="refresh-outline" size={IS_TV ? 24 : 20} color={palette.onAccent} />}
-              hasTVPreferredFocus={true}
+              hasTVPreferredFocus={isScreenFocused && !errorFocusLanded}
+              onFocus={handleErrorFocus}
             />
             <FocusableButton
               title={t("common.switchServer")}
@@ -270,7 +275,7 @@ export function HomeShelves({ libraries: loadedLibraries, isLoading, error, onRe
         <Text style={styles.emptyText}>{t("library.noLibraries")}</Text>
       </View>
     );
-  }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette]);
+  }, [centered, isLoading, waitingForSetup, error, recoveryStatus, onRetry, handleSwitchServer, palette, isScreenFocused, errorFocusLanded, handleErrorFocus]);
 
   // keys.length anchors nothing at the top, so the launch scroll is not frozen under the bar.
   const heldRow = useMemo(() => {
