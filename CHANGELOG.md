@@ -2,6 +2,36 @@
 
 All notable changes to Tomo TV are documented here.
 
+## [3.0.1]
+
+### Added
+
+- HDR video plays on a screen set to SDR. For HDR10, HLG and Dolby Vision with a compatible base layer, the master lists the original and an SDR variant converted on the device at the source size, and the player picks one. Not for Live TV or Dolby Vision profile 5 (issue 126, `@keiver/tomo-engine@1.9.0`). Thanks to @fxousselin for diagnosing the stall on an Apple TV with an SDR television and writing the first VideoToolbox conversion ([#127](https://github.com/keiver/tomotv/pull/127))
+- Progress and watched marks set on another device update the cards already loaded and Continue Watching while Home is mounted, from the server's `UserDataChanged` websocket message. Thanks to @fxousselin for the shared server socket and the Continue Watching sync ([#128](https://github.com/keiver/tomotv/pull/128))
+
+### Fixed
+
+- An item left during its credits is marked watched, from the server's credits marker. Without a marker the server's `MaxResumePct` decides, 90% when it cannot be read, where the mark needed 95% of the item
+- A video the engine re-encodes stays inside the HLS level limits: when the encoder returns a higher level, the bitrate is lowered until it fits. Above the limit the player requested no segment (`@keiver/tomo-engine@1.9.0`)
+- Apple TV: a player item that fails on a video the engine serves reaches the app's error handling
+- A video the engine serves whose player never opens ends at the open deadline once the engine has produced a segment in realtime, where it stayed on the preparing screen with no error. Thanks to @fxousselin ([#127](https://github.com/keiver/tomotv/pull/127))
+- With Server transcoding off, the error for a file the device could not play says to enable it in Settings
+- Subtitle tracks that share a language each get a row in the player's menu, where they showed as one. With Closed Captions + SDH on, the SDH track is the one the system can pick by itself when the language has no default (`@keiver/tomo-engine@1.9.0`)
+- A track with no name is called "Track" and its number, for audio and subtitles alike (`@keiver/tomo-engine@1.9.0`)
+- A text subtitle track with long stretches without lines, like a forced track, no longer keeps a video from starting or fails it about a minute into a pause (`@keiver/tomo-engine@1.9.0`). Thanks to @fxousselin for finding the cause and measuring it on an Apple TV 4K ([#132](https://github.com/keiver/tomotv/pull/132))
+- A video resumed deep in a file is read from the resume point, where the engine read from the start until the player asked (`@keiver/tomo-engine@1.9.0`)
+- Audio served as separate tracks: each track is cut at its own first packet on or after a segment boundary (`@keiver/tomo-engine@1.9.0`)
+- The player's forward buffer for a video the engine serves follows the file's bitrate from the start: 18.6 s held ahead on a 90.9 Mb/s file on Apple TV, where it held 37.0 s
+- Apple TV: the ended video no longer replays when Up Next closes
+- Apple TV: Show In Folder opens a folder on the same rows as browsing to it
+- Apple TV: on a folder that failed to load, Retry and the bar's Home button link to each other, and the bar's other controls are hidden. Filters stays while a filter is on
+- A sign-out that removes the tabs leaves only Who's Watching on the stack, where a folder open over the tabs stayed as the only route with nothing behind it for Back
+
+### Changed
+
+- `npm run test:engine` runs every engine test locally and on CI, and fails when a test skips
+- The playback suite leaves a target's Server transcoding setting as it found it, and each target signs in under its own device id
+
 ## [3.0.0]
 
 ### Changed
@@ -51,10 +81,7 @@ All notable changes to Tomo TV are documented here.
 
 - A jump in a video the engine re-encodes plays on, where a jump made while the player still waited on an earlier segment left the engine restarting between the two and the picture stopped (`@keiver/tomo-engine@1.8.2`)
 - Audio and subtitle tracks are listed in the file's order, with no track moved. The file's default track opens unless a choice is stored, and a stored choice is kept (`@keiver/tomo-engine@1.8.2`)
-- Subtitle tracks that share a language each get a row in the player's menu, where they showed as one. With Closed Captions + SDH on, a language's SDH track is the one the system can pick by itself when the file marks no default in that language (`@keiver/tomo-engine@1.9.0`)
-- A track the file gives no name is called "Track" and its number, for audio and subtitles alike, where some audio tracks were called "Audio" and some subtitles "Subtitles" (`@keiver/tomo-engine@1.9.0`)
 - Subtitles on system: a forced track in the playing audio's language is selected when the file has no default subtitle
-- A video with a text subtitle track inside the file that has long stretches without lines, like a forced track, starts and stays paused, where it could fail to start or fail about a minute into a pause (`@keiver/tomo-engine@1.9.0`)
 - Two audio or subtitle tracks of one language no longer both read as selected: the player's selected track is found by the track itself, where it was matched by display name (a new hunk in the `react-native-video` patch)
 - Live TV: a channel's subtitle choice follows the language of the audio track that is playing, and its playback report carries no audio stream index, where both read the server's track list by position
 - Every segment of a video the engine re-encodes starts on a keyframe, where the keyframe sat a few frames before the segment's start (`@keiver/tomo-engine@1.8.2`)
