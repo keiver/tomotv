@@ -132,7 +132,7 @@ Only titles and tiny JSON baselines are in git. The T01-T44 originals came from
 Blender open movies and the IETF Matroska test files (see memories/CLAUDE-testing.md,
 Playback suite) and are **not** regenerable by script; everything from T60 up
 is, via `npm run make:test-media`. Per-fixture origin is recorded in
-[`provenance.json`](./provenance.json).
+[`provenance.json`](./provenance.json), written by `npm run report:playback -- --provenance` and never edited by hand.
 
 **Every run brings up its own Jellyfin.** The driver starts a `jellyfin/jellyfin`
 container (`scripts/lib/jellyfin-rig.mjs`, removed when the run ends), mounts the
@@ -194,7 +194,9 @@ The prewarm does not cover a COLD bundle for a platform Metro has not built yet.
 - T118 and T126 require hardware AV1 decoding even with `--only`. The runner records unsupported targets in `skipped` outside the pass count. Missing capability data fails setup. Supported targets must report AV1 copy, display readiness and playback with server transcoding disabled.
 - `skip` applies only to default simulator runs. Physical devices include these cases. Check the selection with `npm run test:playback -- --device "Main Bedroom" --list`. T97, T98 and T106 require the local MKVs named in the manifest under `~/Movies/development-videos`. The generator does not supply them. A missing fixture fails resolution.
 - Server work, every target: the driver reads the Jellyfin server's log (`JELLYFIN_LOG_DIR`) from where each item starts, and skips the check when no log is readable. An item whose lane is not `transcode` fails if Jellyfin started ffmpeg on its file (`TranscodeManager` or `SubtitleEncoder`); a `transcode` item fails if it started none.
-- `subtitleOn`: the item fails unless the player reports a subtitle track selected (the `textTracks` probe event). T128 sets it and carries no `expect` block, so nothing but the player asks its session for media.
+- Server transcoding: the run reads the target's level before it sets its own (`linkOrFile`, or an item's `serverTranscoding`) and puts it back at the end, also after a failure or Ctrl-C. A target that does not answer the read has nothing set.
+- `subtitleOn`: the item fails unless the player reports a subtitle track selected (the `textTracks` probe event). T128 sets it, pins Server transcoding off and carries no `expect` block, so nothing but the player asks its session for media.
+- `demoServerFlag`: copied into `provenance.json` as it is.
 - `playSeconds` / `progressMin`: play window and minimum position, lowered for short files.
 
 ## Known issues
