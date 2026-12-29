@@ -1197,6 +1197,10 @@ export function av1PlaybackProblem(events) {
   return null;
 }
 
+export function subtitleOnProblem(events) {
+  return events.some((e) => e.event === "textTracks" && e.selected >= 0) ? null : "no subtitle track was on in the player";
+}
+
 async function runItem(env, target, item, resolved, updateBaselines, probe, platform) {
   const { id: itemId, path: sourcePath } = resolved;
   const result = { id: item.id, expected: item.mode, actual: "-", position: 0, validation: "-", problems: [] };
@@ -1287,6 +1291,10 @@ async function runItem(env, target, item, resolved, updateBaselines, probe, plat
   }
   if (item.requiresHardwareAV1) {
     const problem = av1PlaybackProblem(events);
+    if (problem) result.problems.push(problem);
+  }
+  if (item.subtitleOn) {
+    const problem = subtitleOnProblem(events);
     if (problem) result.problems.push(problem);
   }
   if (item.expect?.localSdr || item.expect?.primaryEncode) {

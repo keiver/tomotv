@@ -15,7 +15,7 @@ before anything else is worth reading.
 | `~/Music/Development Audio`    | stereo audio-only (T50-T55) and the lyric songs (T113-T117)                 |
 | `~/Music/Development Surround` | surround audio-only (T56, T70-T73)                                          |
 
-96 file items resolve out of these, and five Live TV channels (L01-L05) out of
+101 file items resolve out of these, and five Live TV channels (L01-L05) out of
 `scripts/playback-live-channels.mjs`. `resolveItems` matches a title only when the
 item's own directory is one of the roots.
 Override the roots with `JELLYFIN_FIXTURE_ROOTS` in `.env.playback-test`.
@@ -69,8 +69,8 @@ Never pipe the run through `tail`: it eats the per-item detail and the exit code
 
 ## Baselines
 
-33 committed under `baselines/`: stream-copy packet hashes for five items (T05, T07,
+34 committed under `baselines/`: stream-copy packet hashes for five items (T05, T07,
 T08, T09, T11; T10 is skipped on the simulator) and tolerant layout checks for the
-28 device-transcode items. `--update-baselines` records them again, and it
+29 device-transcode items. `--update-baselines` records them again, and it
 erases whatever an engine change did to the copy path, so it runs only on a build
 someone has confirmed is good.

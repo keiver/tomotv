@@ -4,7 +4,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { av1PlaybackProblem, hardwareAV1Skip, localSdrPlanProblem, localSdrProblem, primaryEncodeProblem, providerRefused, textSidecarBeside } from "../playback-regression.mjs";
+import { av1PlaybackProblem, hardwareAV1Skip, localSdrPlanProblem, localSdrProblem, primaryEncodeProblem, providerRefused, subtitleOnProblem, textSidecarBeside } from "../playback-regression.mjs";
 
 test("primary ProRes playback requires compatible encoder output on device", () => {
   const source = { width: 1280, height: 720, bitRate: 43815844 };
@@ -127,4 +127,15 @@ test("AV1 hardware playback requires a copied AV1 source, display readiness and 
   ]) {
     assert.ok(av1PlaybackProblem(events));
   }
+});
+
+test("a subtitle item passes only with a track reported on, and T128 leaves its session to the player", () => {
+  const off = { event: "textTracks", subtitles: 1, selected: -1 };
+  assert.equal(subtitleOnProblem([off, { event: "textTracks", subtitles: 1, selected: 0 }]), null);
+  assert.ok(subtitleOnProblem([off]));
+  assert.ok(subtitleOnProblem([]));
+  const { items } = JSON.parse(fs.readFileSync(new URL("../../test/playback/manifest.json", import.meta.url), "utf8"));
+  const sparse = items.find((item) => item.id === "T128");
+  assert.equal(sparse.subtitleOn, true);
+  assert.equal(sparse.expect, undefined);
 });

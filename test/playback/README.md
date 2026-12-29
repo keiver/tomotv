@@ -194,6 +194,7 @@ The prewarm does not cover a COLD bundle for a platform Metro has not built yet.
 - T118 and T126 require hardware AV1 decoding even with `--only`. The runner records unsupported targets in `skipped` outside the pass count. Missing capability data fails setup. Supported targets must report AV1 copy, display readiness and playback with server transcoding disabled.
 - `skip` applies only to default simulator runs. Physical devices include these cases. Check the selection with `npm run test:playback -- --device "Main Bedroom" --list`. T97, T98 and T106 require the local MKVs named in the manifest under `~/Movies/development-videos`. The generator does not supply them. A missing fixture fails resolution.
 - Server work, every target: the driver reads the Jellyfin server's log (`JELLYFIN_LOG_DIR`) from where each item starts, and skips the check when no log is readable. An item whose lane is not `transcode` fails if Jellyfin started ffmpeg on its file (`TranscodeManager` or `SubtitleEncoder`); a `transcode` item fails if it started none.
+- `subtitleOn`: the item fails unless the player reports a subtitle track selected (the `textTracks` probe event). T128 sets it and carries no `expect` block, so nothing but the player asks its session for media.
 - `playSeconds` / `progressMin`: play window and minimum position, lowered for short files.
 
 ## Known issues

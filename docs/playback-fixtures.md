@@ -1,6 +1,6 @@
 # Playback fixtures
 
-Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-25. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
+Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generated 2026-12-28. Stream facts are ffprobe's, scan type and HDR metadata come from the first decoded video frame, and the SHA-256 identifies the exact bytes described. Browsable with a codec index in [`playback-fixtures.html`](playback-fixtures.html); results per file are in [`playback-coverage.md`](playback-coverage.md).
 
 ### T01
 
@@ -1788,6 +1788,27 @@ Every file the playback suite plays, as ffprobe version 9.0.1 reads it, generate
 | 1 | audio | aac (AAC (Advanced Audio Coding)), LC, mp4a.40.2 | 48,000 Hz, 1ch mono, fltp, encoder Lavc62.28.102 aac | eng |  |  |
 | 2 | subtitle | hdmv_pgs_subtitle (HDMV Presentation Graphic Stream subtitles) |  | eng |  | forced |
 | 3 | subtitle | hdmv_pgs_subtitle (HDMV Presentation Graphic Stream subtitles) |  | eng |  | hearing_impaired |
+
+### T128
+
+| | |
+| --- | --- |
+| File | `T128 REMUX H264 AAC forced sparse.mkv` |
+| Size | 743,864,932 bytes |
+| SHA-256 | `59c18f07deb36fe68704c41645b7a2297cbd30c68fbcdfccd44ebf04a2062f8f` |
+| Container | matroska,webm (Matroska / WebM) |
+| Duration | 1440.021 s |
+| Overall bitrate | 4,133 kb/s |
+| Streams | 3 |
+| Container tags | ENCODER=Lavf62.12.103 |
+| Origin | unverified |
+| Expected lane | On-device remux, validate none |
+
+| # | Type | Codec | Detail | Language | Title | Flags |
+| --- | --- | --- | --- | --- | --- | --- |
+| 0 | video | h264 (H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10), High, level 41, avc1.640029 | 1920x1080, yuv420p, 8-bit, 24 fps, progressive, range tv, H.26[45] User Data Unregistered SEI message, encoder Lavc62.28.103 libx264 |  |  |  |
+| 1 | audio | aac (AAC (Advanced Audio Coding)), LC, mp4a.40.2 | 48,000 Hz, 1ch mono, fltp, encoder Lavc62.28.103 aac | eng |  |  |
+| 2 | subtitle | subrip (SubRip subtitle) | encoder Lavc62.28.103 subrip | eng |  | default, forced |
 
 ### T108
 
