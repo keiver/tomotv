@@ -214,13 +214,12 @@ function buildProvenance() {
     else if (/Matroska Validation File/i.test(tags))
       items[it.id] = { origin: "matroska-test-suite", evidence: "embedded title tag names the Matroska validation set", redistributable: "license unverified" };
     else items[it.id] = { origin: "unverified", evidence: null, redistributable: false };
-    if (it.demoServerFlag) items[it.id].demoServerFlag = it.demoServerFlag;
   }
   fs.writeFileSync(
     PROVENANCE,
     JSON.stringify(
       {
-        note: 'Per-fixture origin, from file tags, the generator source, manifest.json and media-sources.json. Only origin "generated" may be redistributed as bytes. Generated: never edit by hand, change those sources and run the command.',
+        note: 'Per-fixture origin, from file tags, the generator source and media-sources.json. Only origin "generated" may be redistributed as bytes. Generated: never edit by hand, change those sources and run the command.',
         generatedBy: "npm run report:playback -- --provenance",
         items,
       },

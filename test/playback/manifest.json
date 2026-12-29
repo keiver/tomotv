@@ -16,7 +16,6 @@
     {
       "id": "T05",
       "title": "T05 REMUX H264 TrueHD",
-      "demoServerFlag": "SUSPECT",
       "playSeconds": 14,
       "progressMin": 8,
       "mode": "localRemux",
@@ -33,7 +32,6 @@
     {
       "id": "T06",
       "title": "T06 SERVER H264 PGS burnin",
-      "demoServerFlag": "SUSPECT",
       "playSeconds": 14,
       "progressMin": 8,
       "mode": "localRemux",
@@ -448,7 +446,6 @@
     {
       "id": "T45",
       "title": "T45 SERVER DivX3 SDH subsync",
-      "demoServerFlag": "SUSPECT",
       "mode": "transcode",
       "validate": "subsync",
       "playSeconds": 16,
@@ -536,7 +533,6 @@
     {
       "id": "T61",
       "title": "T61 REMUX EAC3 5.1",
-      "demoServerFlag": "SUSPECT",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -567,7 +563,6 @@
     {
       "id": "T63",
       "title": "T63 REMUX TrueHD 5.1",
-      "demoServerFlag": "SUSPECT",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -583,7 +578,6 @@
     {
       "id": "T64",
       "title": "T64 REMUX DTS 5.1",
-      "demoServerFlag": "SUSPECT",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -670,7 +664,6 @@
     {
       "id": "T80",
       "title": "T80 REMUX EAC3 7.1 real",
-      "demoServerFlag": "COMMERCIAL",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -686,7 +679,6 @@
     {
       "id": "T81",
       "title": "T81 REMUX EAC3 5.1 real",
-      "demoServerFlag": "COMMERCIAL",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -716,7 +708,6 @@
     {
       "id": "T83",
       "title": "T83 REMUX EAC3 channelcheck",
-      "demoServerFlag": "SUSPECT",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -742,7 +733,6 @@
     {
       "id": "T84",
       "title": "T84 REMUX EAC3 matroska",
-      "demoServerFlag": "SUSPECT",
       "mode": "localRemux",
       "validate": "none",
       "expect": {
@@ -758,7 +748,6 @@
     {
       "id": "T85",
       "title": "T85 REMUX TrueHD real",
-      "demoServerFlag": "COMMERCIAL",
       "mode": "localRemux",
       "validate": "none",
       "playSeconds": 10,
@@ -771,7 +760,6 @@
     {
       "id": "T86",
       "title": "T86 REMUX DTS-HD MA real",
-      "demoServerFlag": "COMMERCIAL",
       "mode": "localRemux",
       "validate": "none",
       "playSeconds": 10,
@@ -784,7 +772,6 @@
     {
       "id": "T87",
       "title": "T87 REMUX DTS 5.1 real",
-      "demoServerFlag": "COMMERCIAL",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,
@@ -800,7 +787,6 @@
     {
       "id": "T88",
       "title": "T88 REMUX EAC3 JOC Atmos real",
-      "demoServerFlag": "COMMERCIAL",
       "mode": "localRemux",
       "validate": "devtc",
       "playSeconds": 14,

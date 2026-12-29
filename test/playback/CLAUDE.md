@@ -79,9 +79,9 @@ someone has confirmed is good.
 
 Never edit these by hand, a rewrite erases the edit. Change the source, then run the command.
 
-| File                               | Source                                                                                          | Command                                                |
-| ---------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------------------------------------ |
-| `test/playback/provenance.json`    | `manifest.json` (`demoServerFlag`), `media-sources.json`, the generator's tables, the file tags | `npm run report:playback -- --provenance`              |
-| `docs/playback-fixtures.{md,html}` | the fixture files and `provenance.json`                                                         | `npm run report:playback -- --fixtures`, and every run |
+| File                               | Source                                                      | Command                                                |
+| ---------------------------------- | ----------------------------------------------------------- | ------------------------------------------------------ |
+| `test/playback/provenance.json`    | `media-sources.json`, the generator's tables, the file tags | `npm run report:playback -- --provenance`              |
+| `docs/playback-fixtures.{md,html}` | the fixture files and `provenance.json`                     | `npm run report:playback -- --fixtures`, and every run |
 
 A run writes the two pages only when something other than their date changed.

@@ -196,7 +196,6 @@ The prewarm does not cover a COLD bundle for a platform Metro has not built yet.
 - Server work, every target: the driver reads the Jellyfin server's log (`JELLYFIN_LOG_DIR`) from where each item starts, and skips the check when no log is readable. An item whose lane is not `transcode` fails if Jellyfin started ffmpeg on its file (`TranscodeManager` or `SubtitleEncoder`); a `transcode` item fails if it started none.
 - Server transcoding: the run reads the target's level before it sets its own (`linkOrFile`, or an item's `serverTranscoding`) and puts it back at the end, also after a failure or Ctrl-C. A target that does not answer the read has nothing set.
 - `subtitleOn`: the item fails unless the player reports a subtitle track selected (the `textTracks` probe event). T128 sets it, pins Server transcoding off and carries no `expect` block, so nothing but the player asks its session for media.
-- `demoServerFlag`: copied into `provenance.json` as it is.
 - `playSeconds` / `progressMin`: play window and minimum position, lowered for short files.
 
 ## Known issues
