@@ -15,16 +15,13 @@ const ICON_SIZE = IS_TV ? 24 : 20;
 
 interface LoadErrorProps {
   message: string;
-  /** The server is being looked for: progress stands in for the actions. */
   recovering: boolean;
   onRetry?: () => void;
   style?: StyleProp<ViewStyle>;
-  /** TV: the first action's node, and the control Up from it goes to. */
   actionRef?: (node: ViewInstance | null) => void;
   nextFocusUp?: number;
 }
 
-/** A load that failed: its message with Retry and Switch Server. */
 export function LoadError({ message, recovering, onRetry, style, actionRef, nextFocusUp }: LoadErrorProps) {
   const router = useRouter();
   const palette = useCardPalette();

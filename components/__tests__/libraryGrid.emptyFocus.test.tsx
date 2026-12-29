@@ -1,4 +1,4 @@
-/** Apple TV, an empty or failed grid: the bar's capsule and the body's button reach each other, and a failed load hides the bar's other controls. */
+/** On Apple TV, the bar's capsule and the button of an empty or failed grid reach each other, and a failed load hides the bar's other controls. */
 import React from "react";
 import * as ReactNative from "react-native";
 import TestRenderer, { act } from "react-test-renderer";

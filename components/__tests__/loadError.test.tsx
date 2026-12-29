@@ -1,4 +1,3 @@
-/** The failed-load block: which action claims TV focus and for how long, where Up from it goes, and what Switch Server does. */
 import { LoadError } from "@/components/load-error";
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
