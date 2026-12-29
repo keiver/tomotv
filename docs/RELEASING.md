@@ -10,7 +10,14 @@ npm run archive -- <next-build>            # archive, export signed IPA/PKG file
 npm run archive -- <next-build> --upload   # also upload all three platforms and their listings
 npm run archive -- <next-build> --upload --no-testflight   # upload, without the external TestFlight submission
 npm run archive -- <next-build> --upload --no-shots        # upload the binaries and the listing text, no screenshots
+npm run testflight -- <next-build>         # upload all three platforms to TestFlight, nothing on the listing
 ```
+
+`npm run testflight` is for a build only testers should get. It builds and uploads the three
+platforms and runs the TestFlight step below, and sends nothing else: no App Store version is
+opened, and no listing text, screenshots, build selection or accessibility labels go up. It runs
+`npm run archive -- <next-build> --upload --no-listing` and takes `--no-testflight`. What to Test
+still comes from the version's English What's New; without that file it is left as it is.
 
 `--no-shots` is for a slow connection: the three binaries are about 125 MB together, the composed
 screenshots about 470 MB. The listing text step then opens the draft version itself. A new version

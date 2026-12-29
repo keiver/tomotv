@@ -20,7 +20,7 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 | Other video codecs converted on the device              | Yes      | Yes          | Yes | List in [playback coverage](docs/playback-coverage.md)                                     |
 | AV1                                                     | Yes      | Yes          | Yes | Copied where the hardware decodes it, converted on the device where it does not            |
 | Server transcode as the fallback                        | Yes      | Yes          | Yes | Codecs the device cannot decode, or a conversion too slow for it                           |
-| 4K, HDR10, HLG                                          | Yes      | Yes          | Yes |                                                                                            |
+| 4K, HDR10, HLG                                          | Yes      | Yes          | Yes | HDR is converted on the device for a screen set to SDR                                     |
 | Dolby Vision                                            | Yes      | Yes          | Yes | Profile 7 is rewritten to 8.1 on the device                                                |
 | Interlaced video deinterlaced on the device             | Yes      | Yes          | Yes |                                                                                            |
 | AirPlay                                                 | Yes      | Yes          | Yes | Enabled on the system player                                                               |

@@ -7,7 +7,9 @@ device with VideoToolbox, and the result is served to the native player as HLS f
 server. Text subtitles become HLS renditions, image subtitles become timed bitmaps, Dolby and
 multi-audio pass through. A file session with video also gets an I-frame rendition of the
 source's own keyframes (Dolby Vision profile 5 excepted), so the native player scrubs with
-previews; a frame provider serves the same for a server stream.
+previews; a frame provider serves the same for a server stream. A file session with HDR10, HLG
+or Dolby Vision video on a compatible base layer also lists an SDR variant converted on the
+device at the same size, which the player picks on a screen set to SDR.
 The same package carries the live sources module: XMLTV guides and M3U playlists parsed
 natively.
 

@@ -77,6 +77,10 @@ transcoding permission on the server overrides all three.
 
 - **Dolby Vision.** Profile 7 is rewritten to single-layer 8.1 during the copy.
   Every other profile is copied as it is.
+- **HDR on an SDR screen.** For HDR10, HLG and Dolby Vision with a compatible
+  base layer, the playlist lists the original and an SDR variant converted on
+  the device at the same size, and AVPlayer picks one. Not for Live TV or Dolby
+  Vision profile 5.
 - **Audio.** AAC, ALAC, AC-3, E-AC-3 and well-formed FLAC are copied, so Dolby
   Atmos in E-AC-3 reaches the receiver untouched. TrueHD, DTS-HD, PCM, MP3, Opus
   and the rest are decoded to lossless FLAC, up to 7.1, or to AAC where FLAC
@@ -218,7 +222,7 @@ records which codecs are proven by a fixture) and the book renderer's in
 Homebrew's `ffmpeg` and an Apple silicon Mac, and it fails if any test skips.
 
 `test:playback` deep-links the app into the player against a real Jellyfin server,
-across 101 items (96 files and 5 Live TV channels). It catches what unit tests
+across 106 items (101 files and 5 Live TV channels). It catches what unit tests
 cannot: an item taking the wrong lane, playback that does not advance, and engine
 output that drifts from the committed baselines. If you touch the engine or its
 allowlists, run it and say so in the PR. See
