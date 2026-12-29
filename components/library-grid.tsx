@@ -273,22 +273,13 @@ export function LibraryGrid({
   // handles it and no holder is needed. Released by the latch — EXCEPT for a loaded-empty folder
   // with no Filters button, which never latches and keeps the holder as its only focusable
   // (without one the focus engine bounces to the tab bar and pops the route).
-  const [holderArmed, setHolderArmed] = useState(() => IS_TV && isLoading && items.length === 0);
+  const [holderStart] = useState(() => IS_TV && isLoading && items.length === 0);
+  const holderActive = holderStart && !handoffDone;
   const isErrorState = !!error && !isLoading && items.length === 0;
   const hasErrorActions = isErrorState && recoveryStatus !== "running";
   const [errorFocusLanded, setErrorFocusLanded] = useState(false);
   if (errorFocusLanded && !hasErrorActions) setErrorFocusLanded(false);
   const handleErrorFocus = useCallback(() => setErrorFocusLanded(true), []);
-  // TV: a load out of the error state renders nothing focusable, so the holder returns for it.
-  const [wasErrorState, setWasErrorState] = useState(false);
-  if (IS_TV && wasErrorState !== isErrorState) {
-    setWasErrorState(isErrorState);
-    if (wasErrorState && isLoading && items.length === 0) {
-      setHandoffDone(false);
-      setHolderArmed(true);
-    }
-  }
-  const holderActive = holderArmed && !handoffDone;
 
   // Which card holds tvOS focus right now (null = none), the last card that ever held it, and
   // whether the header's Filters button holds it. Focus fires before the outgoing card's blur,

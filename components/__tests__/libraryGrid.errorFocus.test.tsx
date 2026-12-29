@@ -1,4 +1,4 @@
-/** Apple TV, a grid that failed to load: Retry and the bar's leading capsule reach each other, the bar keeps Filters only for a selection, and a retry load has a focus holder. */
+/** Apple TV, a grid that failed to load: Retry and the bar's leading capsule reach each other, and the bar keeps Filters only for a selection. */
 import React from "react";
 import * as ReactNative from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
@@ -111,21 +111,5 @@ it("drops the bar's trailing controls and their focus claim, keeping Filters for
     tree.update(<LibraryGrid {...failed} onOpenFilters={openFilters} activeFilterCount={2} />);
   });
   expect(mockHeaderProps?.onOpenFilters).toBe(openFilters);
-  await act(async () => tree.unmount());
-});
-
-it("mounts a focus holder for a load that starts from the failed state", async () => {
-  const LibraryGrid = loadGrid();
-  const holders = (tree: TestRenderer.ReactTestRenderer) => tree.root.findAll((node) => node.props.isTVSelectable === true && node.props.hasTVPreferredFocus === true);
-  let tree!: TestRenderer.ReactTestRenderer;
-  await act(async () => {
-    tree = TestRenderer.create(<LibraryGrid {...failed} />);
-  });
-  expect(holders(tree)).toHaveLength(0);
-
-  await act(async () => {
-    tree.update(<LibraryGrid {...failed} isLoading error={null} />);
-  });
-  expect(holders(tree).length).toBeGreaterThan(0);
   await act(async () => tree.unmount());
 });
