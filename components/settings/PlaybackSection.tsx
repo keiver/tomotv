@@ -16,7 +16,6 @@ function ScrubThumbnailsRow() {
       subtitle={t("settings.scrubThumbnailsHint")}
       switchedOn={scrubThumbnails}
       onPress={() => updateUiPreferences({ scrubThumbnails: !scrubThumbnails })}
-      isFirst
     />
   );
 }
@@ -36,11 +35,11 @@ export function PlaybackSection({ signedIn = true }: { signedIn?: boolean }) {
         <Text style={settingsStyles.sectionHeaderText}>{t("settings.playback")}</Text>
       </View>
       <View style={settingsStyles.section}>
+        {signedIn ? <ListRow icon="tv-outline" title={t("liveTv.title")} trailingIcon="chevron-forward" onPress={openLiveTv} isFirst /> : null}
         {showScrubThumbnails ? <ScrubThumbnailsRow /> : null}
-        <ListRow icon="play-skip-forward-outline" title={t("settings.skipAutomatically")} trailingIcon="chevron-forward" onPress={openSkip} isFirst={!showScrubThumbnails} />
+        <ListRow icon="play-skip-forward-outline" title={t("settings.skipAutomatically")} trailingIcon="chevron-forward" onPress={openSkip} isFirst={!signedIn} />
         <ListRow icon="musical-notes-outline" title={t("detail.lyrics")} trailingIcon="chevron-forward" onPress={openLyrics} isLast={!signedIn} />
-        {signedIn ? <ListRow icon="text-outline" title={t("subtitles.settingsTitle")} trailingIcon="chevron-forward" onPress={openSubtitles} /> : null}
-        {signedIn ? <ListRow icon="tv-outline" title={t("liveTv.title")} trailingIcon="chevron-forward" onPress={openLiveTv} isLast /> : null}
+        {signedIn ? <ListRow icon="text-outline" title={t("subtitles.settingsTitle")} trailingIcon="chevron-forward" onPress={openSubtitles} isLast /> : null}
       </View>
     </>
   );
