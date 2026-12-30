@@ -90,12 +90,12 @@ describe("Settings streaming header", () => {
     act(() => mounted.splice(0).forEach((tree) => tree.unmount()));
   });
 
-  it("shows the green speed beside STREAMING even when transcoding is off, with one settings destination", async () => {
+  it("shows the speed in white beside STREAMING even when transcoding is off, with one settings destination", async () => {
     const tree = await mount();
     const heading = tree.root.findByType(LinkSpeedHeading);
     expect(heading.props.measuredBps).toBe(50_000_000);
     expect(text(tree, "STREAMING")).toBeDefined();
-    expect(StyleSheet.flatten(text(tree, "50 MBPS")!.props.style).color).toBe(COLORS.SUCCESS);
+    expect(StyleSheet.flatten(text(tree, "~50 MBPS")!.props.style).color).toBe(COLORS.TEXT_PRIMARY);
     expect(tree.root.findAllByProps({ testID: "row:Quality" })).toHaveLength(0);
     await act(async () => tree.root.findByProps({ testID: "row:Server transcoding" }).props.onPress());
     expect(mockPush).toHaveBeenCalledWith("/transcoding");
@@ -107,7 +107,7 @@ describe("Settings streaming header", () => {
     (measureIfIdle as jest.Mock).mockResolvedValue(80_000_000);
     const tree = await mount();
     expect(measureIfIdle).toHaveBeenCalledTimes(1);
-    expect(text(tree, "80 MBPS")).toBeDefined();
+    expect(text(tree, "~80 MBPS")).toBeDefined();
   });
 
   it("joins the focused TV heading to its card and restores the card's top edge on blur", async () => {
@@ -132,6 +132,6 @@ describe("Settings streaming header", () => {
     const tree = await mount();
     await act(async () => tree.root.findByType(LinkSpeedHeading).findByProps({ accessibilityRole: "button" }).props.onPress());
     expect(remeasureBitrate).toHaveBeenCalledTimes(1);
-    expect(text(tree, "12 MBPS")).toBeDefined();
+    expect(text(tree, "~12 MBPS")).toBeDefined();
   });
 });

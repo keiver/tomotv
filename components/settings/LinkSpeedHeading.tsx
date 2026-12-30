@@ -1,5 +1,4 @@
 import { formatMbps, RateHeading } from "@/components/settings/RateHeading";
-import { SERVER_GLYPH } from "@/components/settings/ServerRow";
 import { COLORS } from "@/constants/colors";
 import { carriedRungs } from "@/services/adaptiveQuality";
 import { t } from "@/services/i18n";
@@ -11,6 +10,11 @@ export type LinkRateOutcome = "linkBusy" | "noReading";
 export function linkRateOutcome(bps: number | null, held: boolean, activeDownloads: number): LinkRateOutcome | null {
   if (held || activeDownloads > 0) return "linkBusy";
   return bps == null ? "noReading" : null;
+}
+
+/** The reading is approximate, so a tenth shows only under 10 Mbps, where it still matters. */
+function wholeMbps(bps: number): number {
+  return bps < 10_000_000 ? bps : Math.round(bps / 1_000_000) * 1_000_000;
 }
 
 interface LinkSpeedHeadingProps {
@@ -44,19 +48,16 @@ export function LinkSpeedHeading({ title, measuredBps, measuring, outcome, offli
         ? offline
           ? ""
           : t("settings.notMeasured")
-        : formatMbps(measuredBps);
+        : formatMbps(wholeMbps(measuredBps));
   const spoken = measured ? t("settings.streamingConn").replace("{rate}", rate) : t("settings.streamingRate").replace("{rate}", rate);
-  // A colour is a verdict, so only a landed measurement gets one: green while the
-  // connection carries a preset, red once it carries none. The server glyph is the
-  // connected card's, in the same ink, so the figure reads as that server's speed.
-  // A probe that read nothing is a verdict too; a busy link is not.
-  const rateInk = answered ? (answered === "noReading" ? COLORS.DESTRUCTIVE : undefined) : !measured ? undefined : carriedRungs(measuredBps) === 0 ? COLORS.DESTRUCTIVE : COLORS.SUCCESS;
+  // A landed figure is white like the title, red once the connection carries no preset.
+  // A probe that read nothing is red too; a busy link keeps the header ink.
+  const rateInk = answered ? (answered === "noReading" ? COLORS.DESTRUCTIVE : undefined) : !measured ? undefined : carriedRungs(measuredBps) === 0 ? COLORS.DESTRUCTIVE : COLORS.TEXT_PRIMARY;
 
   return (
     <RateHeading
       title={title ?? t("settings.streamingQuality")}
-      rate={rate.toUpperCase()}
-      glyph={SERVER_GLYPH}
+      rate={`${measured && !answered ? "~" : ""}${rate.toUpperCase()}`}
       ink={rateInk}
       spoken={spoken}
       onPress={onRemeasure}

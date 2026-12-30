@@ -17,8 +17,8 @@ interface RateHeadingProps {
   title: string;
   /** The figure on the right, already worded and cased. */
   rate: string;
-  glyph: keyof typeof Ionicons.glyphMap;
-  /** Colours the glyph and figure; undefined hides the glyph and leaves the figure in header ink. */
+  glyph?: keyof typeof Ionicons.glyphMap;
+  /** Colors the glyph and figure; undefined hides the glyph and leaves the figure in header ink. */
   ink?: string;
   spoken: string;
   /** The first heading under a screen title sits tighter. */
@@ -43,7 +43,7 @@ export function RateHeading({ title, rate, glyph, ink, spoken, first, onPress, d
       </Text>
       <View style={styles.rate}>
         {/* Always mounted, shown by opacity: a focusable's children never come and go (see ListRow). */}
-        <Ionicons name={glyph} size={GLYPH} color={onGold ? palette.ink : (ink ?? COLORS.SUCCESS)} style={ink == null && styles.glyphHidden} />
+        {glyph ? <Ionicons name={glyph} size={GLYPH} color={onGold ? palette.ink : (ink ?? COLORS.SUCCESS)} style={ink == null && styles.glyphHidden} /> : null}
         <Text style={[settingsStyles.sectionHeaderText, ink != null && { color: ink }, onGold && accentStyles.listItemTitleFocused]} numberOfLines={1}>
           {rate}
         </Text>
