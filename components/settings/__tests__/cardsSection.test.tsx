@@ -1,4 +1,4 @@
-/** The Cards section on touch and the Mac: a switch per kind of corner badge, then miniature cards at every size the window takes, the drawn size chosen. */
+/** The Cards section on touch and the Mac: a switch per kind of corner badge, the generated posters switch, then miniature cards at every size the window takes, the drawn size chosen. */
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
 import { CardSizePicker } from "@/components/settings/CardSizePicker";
@@ -26,7 +26,7 @@ function withPicker(check: (picker: TestRenderer.ReactTestInstance, tree: TestRe
 }
 
 describe("CardsSection on touch and the Mac", () => {
-  afterEach(() => updateUiPreferences({ cardBadges: DEFAULT_UI_PREFERENCES.cardBadges }));
+  afterEach(() => updateUiPreferences({ cardBadges: DEFAULT_UI_PREFERENCES.cardBadges, devicePosters: DEFAULT_UI_PREFERENCES.devicePosters }));
 
   it("offers every pick a wide window takes, with percent labels, the drawn zoom's nearest pick chosen", () => {
     mockCeiling = 2;
@@ -61,11 +61,17 @@ describe("CardsSection on touch and the Mac", () => {
     });
   });
 
-  it("is one section headed CARDS: the three badge switches, then the size picker", () => {
+  it("is one section headed CARDS: the three badge switches, the posters switch, then the size picker", () => {
     withPicker((_picker, tree) => {
       expect(tree.root.findAll((node) => typeof node.type === "string" && node.props.children === "CARDS")).toHaveLength(1);
       const parts = tree.root.findAll((node) => node.type === ListRow || node.type === CardSizePicker);
-      expect(parts.map((node) => (node.type === ListRow ? node.props.title : "picker"))).toEqual(["Show item count", "Show episode number", "Show Live TV status", "picker"]);
+      expect(parts.map((node) => (node.type === ListRow ? node.props.title : "picker"))).toEqual([
+        "Show item count",
+        "Show episode number",
+        "Show Live TV status",
+        "Generate missing posters",
+        "picker",
+      ]);
       expect(parts.slice(0, 3).map((node) => [!!node.props.isFirst, !!node.props.isLast])).toEqual([
         [true, false],
         [false, false],
@@ -95,6 +101,18 @@ describe("CardsSection on touch and the Mac", () => {
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: false, live: false });
       act(() => row("Show episode number").props.onPress());
       expect(getUiPreferences().cardBadges).toEqual({ count: true, index: true, live: false });
+    });
+  });
+
+  it("turns generated posters off and on from its row", () => {
+    withPicker((_picker, tree) => {
+      const row = () => tree.root.findAllByType(ListRow).filter((node) => node.props.title === t("settings.devicePosters"))[0];
+      expect(row().props).toMatchObject({ subtitle: t("settings.devicePostersHint"), switchedOn: true });
+      act(() => row().props.onPress());
+      expect(getUiPreferences().devicePosters).toBe(false);
+      expect(row().props.switchedOn).toBe(false);
+      act(() => row().props.onPress());
+      expect(getUiPreferences().devicePosters).toBe(true);
     });
   });
 });

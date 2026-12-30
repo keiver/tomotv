@@ -5,24 +5,17 @@ import { useLanguageChoice } from "@/hooks/useLocale";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { themeName } from "@/components/theme/theme-name";
 import { LANGUAGE_NAMES, t } from "@/services/i18n";
-import { updateUiPreferences } from "@/services/uiPreferences";
 import { useRouter } from "expo-router";
 import React, { useCallback, useRef, useState } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View, type ScrollViewInstance } from "react-native";
 
 const IS_TV = Platform.isTV;
 
-interface UiSectionProps {
-  /** Logged out, only Language and Appearance show: posters need a library. */
-  signedIn: boolean;
-}
-
-/** Interface choices kept on this device. The poster toggle covers cards only: chapter stills and channel sampling ignore it. */
-export function UiSection({ signedIn }: UiSectionProps) {
+/** Interface choices kept on this device. */
+export function UiSection() {
   const router = useRouter();
-  const { devicePosters, cardTheme } = useUiPreferences();
+  const { cardTheme } = useUiPreferences();
   const choice = useLanguageChoice();
-  const toggleDevicePosters = useCallback(() => updateUiPreferences({ devicePosters: !devicePosters }), [devicePosters]);
   const openLanguage = useCallback(() => router.push("/language"), [router]);
   const openAppearance = useCallback(() => router.push("/appearance"), [router]);
   // tvOS moves focus out of a scroller only at the matching end, so the end rows pin it.
@@ -79,24 +72,12 @@ export function UiSection({ signedIn }: UiSectionProps) {
               subtitle={themeName(cardTheme)}
               trailingIcon="chevron-forward"
               onPress={openAppearance}
-              onFocus={IS_TV ? (signedIn ? enter : pinListToBottom) : undefined}
-              onBlur={IS_TV ? leave : undefined}
-              moreBelow={IS_TV ? !focusedInside && hasMoreBelow(scrollY, listCap, contentHeight) : undefined}
-              isLast={!signedIn}
-            />
-          </View>
-          {signedIn && (
-            <ListRow
-              icon="image"
-              title={t("settings.devicePosters")}
-              subtitle={t("settings.devicePostersHint")}
-              switchedOn={devicePosters}
-              onPress={toggleDevicePosters}
               onFocus={IS_TV ? pinListToBottom : undefined}
               onBlur={IS_TV ? leave : undefined}
+              moreBelow={IS_TV ? !focusedInside && hasMoreBelow(scrollY, listCap, contentHeight) : undefined}
               isLast
             />
-          )}
+          </View>
         </ScrollView>
       </View>
     </>

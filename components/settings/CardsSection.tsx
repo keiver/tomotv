@@ -21,9 +21,9 @@ const BADGE_ROWS = {
   live: { icon: "radio-outline", title: "appearance.badgeLive", hint: "appearance.badgeLiveHint" },
 } as const;
 
-/** The cards on the Appearance screen: a switch per kind of corner badge, then the saved size as miniature cards, every step on TV and each size the window takes elsewhere. */
+/** The cards on the Appearance screen: a switch per kind of corner badge, the generated posters switch, then the saved size as miniature cards, every step on TV and each size the window takes elsewhere. */
 export function CardsSection() {
-  const { cardSize, cardBadges } = useUiPreferences();
+  const { cardSize, cardBadges, devicePosters } = useUiPreferences();
   const zoom = useCardZoom();
   const ceiling = useCardZoomCeiling();
   const percent = (size: number) => t("appearance.cardSizePercent").replace("{percent}", String(Math.round(size * 100)));
@@ -48,6 +48,13 @@ export function CardsSection() {
             isFirst={index === 0}
           />
         ))}
+        <ListRow
+          icon="image"
+          title={t("settings.devicePosters")}
+          subtitle={t("settings.devicePostersHint")}
+          switchedOn={devicePosters}
+          onPress={() => updateUiPreferences({ devicePosters: !devicePosters })}
+        />
         <CardSizePicker sizes={sizes} selected={selected} format={percent} onSelect={setCardZoom} />
         <SectionFooter>
           <Text style={settingsStyles.sectionNote}>{hint}</Text>

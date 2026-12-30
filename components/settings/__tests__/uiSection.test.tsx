@@ -7,29 +7,16 @@ import { t } from "@/services/i18n";
 jest.mock("expo-router", () => ({ useRouter: () => ({ push: jest.fn() }) }));
 jest.mock("@/components/settings/ListRow", () => ({ ListRow: () => null }));
 
-function rowTitles(signedIn: boolean) {
-  let tree!: TestRenderer.ReactTestRenderer;
-  act(() => {
-    tree = TestRenderer.create(<UiSection signedIn={signedIn} />);
-  });
-  const rows = tree.root.findAllByType(ListRow).map((row) => ({ title: row.props.title, isLast: !!row.props.isLast }));
-  act(() => tree.unmount());
-  return rows;
-}
-
 describe("UiSection", () => {
-  it("shows only Language and Appearance when logged out, Appearance last", () => {
-    expect(rowTitles(false)).toEqual([
+  it("shows Language and Appearance, Appearance last", () => {
+    let tree!: TestRenderer.ReactTestRenderer;
+    act(() => {
+      tree = TestRenderer.create(<UiSection />);
+    });
+    expect(tree.root.findAllByType(ListRow).map((row) => ({ title: row.props.title, isLast: !!row.props.isLast }))).toEqual([
       { title: t("settings.language"), isLast: false },
       { title: t("settings.appearance"), isLast: true },
     ]);
-  });
-
-  it("shows the poster row when signed in, posters last", () => {
-    expect(rowTitles(true)).toEqual([
-      { title: t("settings.language"), isLast: false },
-      { title: t("settings.appearance"), isLast: false },
-      { title: t("settings.devicePosters"), isLast: true },
-    ]);
+    act(() => tree.unmount());
   });
 });
