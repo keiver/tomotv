@@ -58,5 +58,5 @@ export const DEVICE_MEMORY_BYTES: number | null = typeof ENVIRONMENT.memoryBytes
  */
 export const DEVICE_SHORT_ID = Constants.sessionId?.slice(0, 4) ?? "----";
 
-/** The device as a person picks it out of a list of them: its own name, then the short id. */
-export const DEVICE_LABEL = `${Constants.deviceName ?? THIS_DEVICE} ${DEVICE_SHORT_ID}`;
+/** The device as a person picks it out of a list of them: its own name, then the short id. A Mac reports its name as "iPad". */
+export const DEVICE_LABEL = `${IS_MAC ? THIS_DEVICE : (Constants.deviceName ?? THIS_DEVICE)} ${DEVICE_SHORT_ID}`;
