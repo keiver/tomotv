@@ -18,8 +18,8 @@ const credit = (library: string, title: string, more: Partial<DemoCredit> = {}):
   ...more,
 });
 const mockItems = [
-  credit("Space", "Aurora"),
-  credit("Space", "Carina", { by: "ESA", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" }),
+  credit("Films", "Aurora"),
+  credit("Films", "Carina", { by: "ESA", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" }),
   credit("Live TV", "Sintel", { by: "Blender Foundation", license: "CC BY 3.0", licenseUrl: "https://creativecommons.org/licenses/by/3.0/", image: null }),
 ];
 
@@ -51,7 +51,7 @@ describe("the Demo credits screen", () => {
   it("lists one row per item under its library heading in one card: the maker below the title, the license's short name at the edge, no trailing glyph, no license rows off TV", () => {
     const tree = render();
     const headers = tree.root.findAllByType(Text).map((text) => text.props.children);
-    expect(headers).toEqual(expect.arrayContaining(["Space", "Live TV"]));
+    expect(headers).toEqual(expect.arrayContaining(["Films", "Live TV"]));
     const rows = tree.root.findAllByType(ListRow).map((row) => ({
       title: row.props.title,
       subtitle: row.props.subtitle,
