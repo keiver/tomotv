@@ -8,6 +8,7 @@ import { COLORS } from "@/constants/colors";
 import { useUiPreferences } from "@/hooks/useUiPreferences";
 import { t } from "@/services/i18n";
 import { canManageSubtitles } from "@/services/jellyfinApi";
+import { ANONYMOUS_DAILY_DOWNLOADS } from "@/services/subtitles/downloadAllowance";
 import { sourceName } from "@/services/subtitles/jobText";
 import { readOwnKey, writeOwnKey, type SubtitleKeyName } from "@/services/subtitles/keys";
 import type { SubtitleSourceId } from "@/services/subtitles/types";
@@ -29,10 +30,9 @@ interface KeyFieldSpec {
 /** A row of the card: a switch, or one service's field(s) sharing the line. */
 type SettingsRow = { kind: "find" } | { kind: "save" } | { kind: "fields"; source: SubtitleSourceId; fields: KeyFieldSpec[] };
 
-const SERVICES: { source: SubtitleSourceId; url: string; rows: KeyFieldSpec[][] }[] = [
+const SERVICES: { source: SubtitleSourceId; rows: KeyFieldSpec[][] }[] = [
   {
     source: "opensubtitles",
-    url: "opensubtitles.com",
     rows: [
       [
         { name: "OPENSUBTITLES_USERNAME", label: "subtitles.username", secret: false },
@@ -46,12 +46,13 @@ const rowKey = (row: SettingsRow) => (row.kind === "fields" ? `${row.source}/${r
 
 interface KeyFieldProps extends KeyFieldSpec {
   source: SubtitleSourceId;
+  disabled: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
 }
 
 /** One pasted account field: read from the keychain on mount, written back when editing ends. */
-function KeyField({ name, label, secret, source, onFocus, onBlur }: KeyFieldProps) {
+function KeyField({ name, label, secret, source, disabled, onFocus, onBlur }: KeyFieldProps) {
   const [value, setValue] = useState("");
   useEffect(() => {
     let mounted = true;
@@ -62,9 +63,10 @@ function KeyField({ name, label, secret, source, onFocus, onBlur }: KeyFieldProp
   }, [name]);
   const commit = useCallback(() => void writeOwnKey(name, value), [name, value]);
   return (
-    <View style={styles.field}>
+    <View style={[styles.field, disabled && styles.fieldDisabled]}>
       <SunkenTextInput
         value={value}
+        editable={!disabled}
         onChangeText={setValue}
         onFocus={onFocus}
         onBlur={() => {
@@ -86,8 +88,8 @@ function KeyField({ name, label, secret, source, onFocus, onBlur }: KeyFieldProp
 
 /**
  * Where a video's subtitles may come from, as one grouped card fitted to the screen: the two
- * switches on top, each account's fields under its service's url, the keychain line as the
- * card's foot. A root route: Menu pops it, every press applies at once.
+ * switches on top, the account's fields under them, the sign-in line as the card's foot.
+ * A root route: Menu pops it, every press applies at once.
  */
 export default function SubtitleSettingsScreen() {
   const insets = useSafeAreaInsets();
@@ -107,7 +109,6 @@ export default function SubtitleSettingsScreen() {
   const groups: RowGroup<SettingsRow>[] = [
     { data: [{ kind: "find" }, ...(canSave ? [{ kind: "save" } as const] : [])] },
     ...SERVICES.map((service) => ({
-      title: service.url,
       data: service.rows.map((fields): SettingsRow => ({ kind: "fields", source: service.source, fields })),
     })),
   ];
@@ -148,7 +149,7 @@ export default function SubtitleSettingsScreen() {
     return (
       <View style={styles.fieldRow}>
         {row.fields.map((field) => (
-          <KeyField key={field.name} {...field} source={row.source} onFocus={place.onFocus} onBlur={place.onBlur} />
+          <KeyField key={field.name} {...field} source={row.source} disabled={!findSubtitles} onFocus={place.onFocus} onBlur={place.onBlur} />
         ))}
       </View>
     );
@@ -169,7 +170,7 @@ export default function SubtitleSettingsScreen() {
             style={styles.card}
             footer={
               <SectionFooter>
-                <Text style={settingsStyles.sectionNote}>{t("subtitles.keysHint")}</Text>
+                <Text style={settingsStyles.sectionNote}>{t("subtitles.keysHint").replace("{count}", String(ANONYMOUS_DAILY_DOWNLOADS))}</Text>
               </SectionFooter>
             }
           />
@@ -197,4 +198,7 @@ const styles = StyleSheet.create({
     paddingVertical: IS_TV ? 12 : 8,
   },
   field: STACKED ? {} : { flex: 1 },
+  fieldDisabled: {
+    opacity: 0.5,
+  },
 });
