@@ -3203,6 +3203,40 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
+    it.each([
+      { ladderOffered: false, hdr: false, grace: 0 },
+      { ladderOffered: true, hdr: false, grace: ENGINE_SEGMENT_DEADLINE_MS },
+      { ladderOffered: false, hdr: true, grace: ENGINE_SEGMENT_DEADLINE_MS },
+    ])("retries an engine copy the player never opened $grace ms after the open deadline (ladder offered: $ladderOffered, HDR: $hdr)", async ({ ladderOffered, hdr, grace }) => {
+      jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+      try {
+        (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
+        mockCanRemux.mockResolvedValue(true);
+        (sourceIsHdr as jest.Mock).mockReturnValue(hdr);
+        mockTierDeclared = ladderOffered;
+        mockProgress = () => ({ alive: true, bytesRead: 5_000_000, readSeconds: 1, elapsedSeconds: 30, sourceState: "ready", recovering: false, hasPlayableSupplier: true });
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        expect(ref.current!.get().state).toMatchObject({ type: "INITIALIZING_PLAYER", mode: "localRemux" });
+        await act(async () => jest.advanceTimersByTime(VOD_OPEN_DEADLINE_MS));
+        if (grace > 0) {
+          await act(async () => jest.advanceTimersByTime(grace - 1));
+          expect(ref.current!.get().state).toMatchObject({ type: "INITIALIZING_PLAYER", mode: "localRemux" });
+          await act(async () => jest.advanceTimersByTime(1));
+        }
+        await act(async () => jest.advanceTimersByTime(1));
+        expect(ref.current!.get().state).toMatchObject({ type: "ERROR", autoRetry: true, ref: { id: "PB-OPEN-TIMEOUT" } });
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          jest.advanceTimersByTime(500);
+          for (let hop = 0; hop < 30; hop++) await Promise.resolve();
+        });
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
+        await act(async () => renderer.unmount());
+      } finally {
+        jest.useRealTimers();
+      }
+    });
+
     it("lets a viable recovering supplier recover on the same item when the playhead advances", async () => {
       jest.useFakeTimers();
       try {

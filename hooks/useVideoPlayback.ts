@@ -2637,7 +2637,9 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             setHasTriedTranscoding(true);
             dispatch({ type: "PROCESSING_CHANGED", mode: "transcode" });
           }
-          if (!progress?.alive || (!progress.recovering && !progress.hasPlayableSupplier)) {
+          const engineKeptUp = currentModeRef.current === "localRemux" && !sourceIsHdr(videoDetails) && (copyOnlyRef.current || engineProvenRef.current);
+          const openTimedOut = errorIdOf(error.error, "") === PLAYBACK_ERROR_IDS.OPEN_TIMEOUT;
+          if (!progress?.alive || (!progress.recovering && (!progress.hasPlayableSupplier || (openTimedOut && engineKeptUp)))) {
             recoverItem();
           } else if (progress.recovering && progress.sourceRetryAfterSeconds && gatewayRecoveryRef.current) {
             clearTimeout(gatewayRecoveryRef.current.timer);
