@@ -199,6 +199,16 @@ describe("engineProgress", () => {
     });
     await expect(engineProgress("tok123")).resolves.toEqual({ alive: true, bytesRead: 10, readSeconds: 1, elapsedSeconds: 2, sourceState: "reading", hasPlayableSupplier: false });
   });
+
+  it("keeps hasSdrVariant only as a boolean, false included", async () => {
+    const required = { alive: true, bytesRead: 10, readSeconds: 1, elapsedSeconds: 2 };
+    mockRemuxer!.engineProgress = jest.fn().mockResolvedValue({ ...required, hasSdrVariant: false });
+    await expect(engineProgress("tok123")).resolves.toEqual({ ...required, hasSdrVariant: false });
+    mockRemuxer!.engineProgress = jest.fn().mockResolvedValue({ ...required, hasSdrVariant: true });
+    await expect(engineProgress("tok123")).resolves.toEqual({ ...required, hasSdrVariant: true });
+    mockRemuxer!.engineProgress = jest.fn().mockResolvedValue({ ...required, hasSdrVariant: 0 });
+    await expect(engineProgress("tok123")).resolves.toEqual(required);
+  });
 });
 
 describe("liveSubtitleRenditions", () => {

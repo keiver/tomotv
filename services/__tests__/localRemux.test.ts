@@ -219,6 +219,7 @@ describe("engineProgress", () => {
       sourceState: "retry-wait",
       recovering: true,
       hasPlayableSupplier: true,
+      hasSdrVariant: false,
       sourceRetryAfterSeconds: 2,
     };
     mockEngineProgress.mockResolvedValueOnce(progress);

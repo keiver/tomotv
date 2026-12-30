@@ -1027,6 +1027,7 @@ extension RemuxSession {
             "sourceState": sourceState.rawValue,
             "recovering": recovering,
             "hasPlayableSupplier": !cancelled && !failed && (sourceReady || serverAvailable),
+            "hasSdrVariant": sdrSelection != nil || sdrPipeline != nil,
             "sourceRetryAfterSeconds": sourceState == .retryWait ? max(0, sourceRetryAt.timeIntervalSinceNow) : 0,
             "bufferedSeconds": liveBufferedSecondsLocked(),
             "lowLatency": lowLatencyInput,

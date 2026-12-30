@@ -389,10 +389,12 @@ remain available.
 The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
 server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the
 engine has produced its first segment in realtime (`engineProvenRef` in `useVideoPlayback`): the link is
-cleared by then, so a player that still does not open is what failed. For an SDR source in `localRemux`
-with `engineProvenRef` or a copy-only master, the deadline's error goes straight to the retry. Every
-other session keeps the 20 s stall wait in `onError`. That includes an HDR source: its player can be
-waiting on the local SDR conversion, which the pre-flight does not time.
+cleared by then, so a player that still does not open is what failed. The deadline's error goes straight
+to the retry only for a `localRemux` session with `engineProvenRef`, no tier lane, and `hasSdrVariant`
+false in the engine's `progress()`: the session has no SDR selection and no SDR converter, so its SDR
+routes answer 404 and no conversion can be cut. Every other session keeps the 20 s stall wait in
+`onError`: one that can convert (the pre-flight does not time the conversion), one with a ladder or a
+copy-only master (its engine was never timed), and a native build without the field.
 
 ## Scrub previews: the I-frame rendition
 
