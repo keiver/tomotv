@@ -319,6 +319,8 @@
   "settings.measureAgain": "Misst die Verbindung zum Server erneut",
   "settings.ui": "UI",
   "settings.playback": "WIEDERGABE",
+  "settings.scrubThumbnails": "Vorschau-Miniaturen anzeigen",
+  "settings.scrubThumbnailsHint": "Beim Spulen",
   "settings.devicePosters": "Fehlende Poster erzeugen",
   "settings.showLyrics": "Liedtext anzeigen",
   "settings.skipAutomatically": "Automatisch überspringen",

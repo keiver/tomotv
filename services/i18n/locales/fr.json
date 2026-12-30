@@ -319,6 +319,8 @@
   "settings.measureAgain": "Mesure à nouveau la connexion au serveur",
   "settings.ui": "UI",
   "settings.playback": "LECTURE",
+  "settings.scrubThumbnails": "Afficher les vignettes d'aperçu",
+  "settings.scrubThumbnailsHint": "Pendant le défilement",
   "settings.devicePosters": "Générer les affiches manquantes",
   "settings.showLyrics": "Afficher les paroles",
   "settings.skipAutomatically": "Passer automatiquement",

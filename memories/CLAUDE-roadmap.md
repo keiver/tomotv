@@ -158,7 +158,7 @@ watching screen (2.2.14, `components/settings/WhoIsWatchingScreen.tsx`).
 ### 3.1.0 "The moat, visible" (shipped in 2.2.10)
 
 - **Native scrub previews** on every lane (`IFrameIndex.swift`,
-  `IFrameStore.swift`, `FrameGrabber+IFrames.swift`, `ProviderIFrames.swift`):
+  `IFrameStore.swift`, `FrameGrabber+IFrames.swift`, `IFrameRendition.swift`):
   an SDR `EXT-X-I-FRAMES-ONLY` variant of the source's own keyframes, copied up
   to 1080p SDR, else tone-mapped and encoded inside 1080p. Direct play gets
   AVKit's own. Live gets none.

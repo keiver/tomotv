@@ -12,6 +12,8 @@
 - Each language has one `AUTOSELECT=YES` subtitle rendition: the default, else an SDH track when the system's captioning preference asks for SDH, else the first that is not SDH. An untagged (`und`) rendition is `AUTOSELECT=YES` only as the default. The rest are `DEFAULT=NO,AUTOSELECT=NO`. With every rendition `AUTOSELECT=YES`, the player menu on the tvOS 26.0, 26.4 and 27.0 simulators showed one row per language. `MasterPlaylistTests`.
 - A track with no name is named `Track N` in one place, `TrackName.fallback` in Swift and `fallbackTrackName` in TypeScript. An audio track was `Audio N` and a subtitle `Subtitle N` or `Subtitles N`.
 - A text subtitle segment with no cue carries one empty cue that spans it. Before, a track with long stretches without lines could keep an item from starting, or fail it about a minute into a pause. Thanks to @fxousselin for finding the cause and measuring it on an Apple TV 4K ([#132](https://github.com/keiver/tomotv/pull/132)).
+- `EngineSessionConfig.scrubThumbnails` (default `true`): `false` leaves the I-frame rendition out of the master and answers 404 for its files. Thanks to @mamogaaa ([#129](https://github.com/keiver/tomotv/pull/129)). `IFramePlaylistTests`.
+- The engine no longer reads 8 I-frames in the background once the player has buffered; a frame is read only when the player asks for it. The I-frame line's `AVERAGE-BANDWIDTH` is the encoder's target (1 Mb/s) for an encoded rendition, the mean of the index sizes where the container keeps them, else the copied video's own mean. `IFramePlaylistTests`.
 
 ## 1.8.2
 

@@ -135,7 +135,7 @@ final class IFramePlaylistTests: XCTestCase {
         master.components(separatedBy: "\n").filter { $0.hasPrefix("#EXT-X-I-FRAME-STREAM-INF:") }
     }
 
-    /// A copied grid with no sizes and nothing sampled declares the copy's peak as both values: a bound.
+    /// A copied grid with no sizes and no known video rate declares the copy's peak, a bound, as both values.
     func testMasterListsTheIFrameVariantOnceTheVideoIsPlanned() throws {
         let session = try RemuxSession(config: makeConfig(durationSeconds: 60, codecs: "avc1.640028,mp4a.40.2", bandwidth: 8_000_000))
         defer { session.stop() }
@@ -154,31 +154,48 @@ final class IFramePlaylistTests: XCTestCase {
         session.iframeSize = (1920, 800)
         session.sessionAnchorSeconds = 0
         XCTAssertEqual(iframeLines(session.masterPlaylist()),
-                       ["#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=2000000,AVERAGE-BANDWIDTH=2000000,CODECS=\"avc1.640028\",RESOLUTION=1920x800,VIDEO-RANGE=SDR,URI=\"iframes.m3u8\""])
+                       ["#EXT-X-I-FRAME-STREAM-INF:BANDWIDTH=2000000,AVERAGE-BANDWIDTH=1000000,CODECS=\"avc1.640028\",RESOLUTION=1920x800,VIDEO-RANGE=SDR,URI=\"iframes.m3u8\""])
     }
 
-    /// No source read for the sample until AVPlayer holds its reservoir; the item's next master declares the mean.
-    func testASampleTakenAfterStartupIsDeclaredByTheItemsNextMaster() throws {
-        let item = "sample-\(UUID().uuidString)"
-        defer { UserDefaults.standard.removeObject(forKey: "tomo.iframeMean.\(item).copied") }
-        try runSession("h264-mkv", itemId: item) { session, _ in
-            XCTAssertEqual(iframeLines(session.masterPlaylist()).count, 1)
-            XCTAssertNil(session.rememberedIFrameMean(encodes: false), "nothing is sampled during startup")
-            session.notePlayerBuffer(aheadSeconds: 600, sinceSeek: false)
-            let deadline = Date().addingTimeInterval(30)
-            while session.rememberedIFrameMean(encodes: false) == nil, Date() < deadline { Thread.sleep(forTimeInterval: 0.05) }
-            let mean = try XCTUnwrap(session.rememberedIFrameMean(encodes: false), "no sampled mean")
-            var config = makeConfig(durationSeconds: Self.seconds)
-            config.itemId = item
-            let next = try RemuxSession(config: config)
-            defer { next.stop() }
-            next.iframeTranscodes = false
-            next.iframeSize = (320, 180)
-            next.sessionAnchorSeconds = 0
-            let line = try XCTUnwrap(iframeLines(next.masterPlaylist()).first)
-            XCTAssertEqual(IFrameOracle.attribute("AVERAGE-BANDWIDTH", in: line).flatMap(Int.init), mean, line)
-            XCTAssertLessThan(mean, try XCTUnwrap(IFrameOracle.attribute("BANDWIDTH", in: line).flatMap(Int.init)), line)
-        }
+    func testScrubbingOffOmitsTheRenditionAndRejectsRequestsEvenWithAPlannedVideo() throws {
+        var config = makeConfig(durationSeconds: 60, codecs: "avc1.640028,mp4a.40.2", bandwidth: 8_000_000)
+        config.scrubThumbnails = false
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.iframeTranscodes = false
+        session.sessionAnchorSeconds = 0
+
+        XCTAssertTrue(iframeLines(session.masterPlaylist()).isEmpty)
+        guard case .notFound = session.route("iframes.m3u8") else { return XCTFail("unexpected playlist") }
+        guard case .notFound = session.route("if-init.mp4") else { return XCTFail("unexpected init") }
+        guard case .notFound = session.route("kf0.m4s") else { return XCTFail("unexpected fragment") }
+        XCTAssertNil(session.iframeGrabber)
+    }
+
+    func testACopiedRenditionWithoutIndexSizesDeclaresTheVideosMean() throws {
+        var config = makeConfig(durationSeconds: 60, codecs: "avc1.640028,mp4a.40.2", bandwidth: 8_000_000)
+        config.primaryVideoBandwidth = 3_000_000
+        let session = try RemuxSession(config: config)
+        defer { session.stop() }
+        session.iframeTranscodes = false
+        session.iframeSize = (1920, 1080)
+        session.sessionAnchorSeconds = 0
+        let line = try XCTUnwrap(iframeLines(session.masterPlaylist()).first)
+        XCTAssertEqual(IFrameOracle.attribute("AVERAGE-BANDWIDTH", in: line).flatMap(Int.init), 3_000_000, line)
+        XCTAssertGreaterThanOrEqual(try XCTUnwrap(IFrameOracle.attribute("BANDWIDTH", in: line).flatMap(Int.init)), 3_000_000, line)
+    }
+
+    func testNoIFrameIsReadBeforeARequestForOne() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 60, codecs: "avc1.640028,mp4a.40.2", bandwidth: 8_000_000))
+        defer { session.stop() }
+        session.iframeTranscodes = false
+        session.sessionAnchorSeconds = 0
+        XCTAssertEqual(iframeLines(session.masterPlaylist()).count, 1)
+        session.notePlayerBuffer(aheadSeconds: 600, sinceSeek: false)
+        Thread.sleep(forTimeInterval: 0.5)
+        session.stateLock.lock()
+        defer { session.stateLock.unlock() }
+        XCTAssertNil(session.iframeGrabber)
     }
 
     func testOnlyAnSdrPictureInside1080pThatPlaybackCopiesIsCopied() throws {
@@ -233,11 +250,6 @@ final class IFramePlaylistTests: XCTestCase {
         XCTAssertNil(IFrameBandwidth.positionBound(positions: [0, 1], fileSize: 0, durations: [1, 1], targetDuration: 1))
     }
 
-    func testTheSampledMeanIsBytesOverTheSampledEntriesTime() {
-        XCTAssertEqual(IFrameBandwidth.sampledAverage([1: 125_000, 3: 250_000], durations: [1, 1, 2, 1]), 1_500_000)
-        XCTAssertNil(IFrameBandwidth.sampledAverage([:], durations: [1]))
-    }
-
     // MARK: - Delivery
 
     /// Authoring spec 10.1: a gzip body that inflates back to the playlist with a matching CRC-32 and size.
@@ -285,7 +297,7 @@ final class IFramePlaylistTests: XCTestCase {
         session.sessionAnchorSeconds = 0
         session.stateLock.unlock()
         let started = Date()
-        guard case .data(let body, _) = session.iframePlaylistResponse() else { return XCTFail("no I-frame playlist") }
+        guard case .data(let body, _) = session.iframeResponse(.playlist) else { return XCTFail("no I-frame playlist") }
         XCTAssertLessThan(Date().timeIntervalSince(started), 1)
         XCTAssertTrue(String(decoding: body, as: UTF8.self).contains("kf0.m4s"))
     }
@@ -397,16 +409,15 @@ final class IFramePlaylistTests: XCTestCase {
         (UInt32(data[at]) << 24) | (UInt32(data[at + 1]) << 16) | (UInt32(data[at + 2]) << 8) | UInt32(data[at + 3])
     }
 
-    private func runSession(_ key: String, itemId: String = "", check: (RemuxSession, UInt16) throws -> Void) throws {
+    private func runSession(_ key: String, check: (RemuxSession, UInt16) throws -> Void) throws {
         guard FileManager.default.isExecutableFile(atPath: Self.ffmpeg) else { throw XCTSkip("no ffmpeg at \(Self.ffmpeg)") }
         let fixture = try XCTUnwrap(Self.fixtures[key])
         let source = try XCTUnwrap(Self.file(key), "ffmpeg produced no \(key) fixture")
         let origin = LocalHTTPServer { _ in .file(source, contentType: "application/octet-stream") }
         let originPort = try origin.start()
         defer { origin.stop() }
-        var config = makeConfig(durationSeconds: Self.seconds, inputUrl: "http://127.0.0.1:\(originPort)/source.\(fixture.extension_)",
+        let config = makeConfig(durationSeconds: Self.seconds, inputUrl: "http://127.0.0.1:\(originPort)/source.\(fixture.extension_)",
                                 codecs: fixture.codecs, width: 320, height: 180, frameRate: 24, bandwidth: 600_000)
-        config.itemId = itemId
         let session = try RemuxSession(config: config)
         session.start()
         defer { session.stop() }

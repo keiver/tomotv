@@ -30,8 +30,6 @@ final class IFrameStore {
     /// Requests waiting per entry, and the entries in request order, newest last.
     private var waiting: [Int: Int] = [:]
     private var pending: [Int] = []
-    private var prefetching = Set<Int>()
-    private var madeBytes: [Int: Int] = [:]
     private var failures = 0
     private var pausedUntil = Date.distantPast
     private var working = false
@@ -87,21 +85,6 @@ final class IFrameStore {
         return data
     }
 
-    /// Makes these entries ahead of any request, after every waiting one: the master's measured sample.
-    func prefetch(_ ks: [Int]) {
-        cond.lock()
-        defer { cond.unlock() }
-        prefetching.formUnion(ks.filter { entries.stamps.indices.contains($0) && cache[$0] == nil })
-        startWorkerLocked()
-    }
-
-    /// Bytes of every fragment made so far, by entry, kept after the cache lets the fragment go.
-    func madeSizes() -> [Int: Int] {
-        cond.lock()
-        defer { cond.unlock() }
-        return madeBytes
-    }
-
     private func startWorkerLocked() {
         guard !working, !stopped else { return }
         working = true
@@ -114,8 +97,7 @@ final class IFrameStore {
             working = false
             cond.unlock()
         }
-        while !stopped, let k = pending.last(where: { cache[$0] == nil && (waiting[$0] ?? 0) > 0 })
-                ?? prefetching.sorted().first(where: { cache[$0] == nil }) {
+        while !stopped, let k = pending.last(where: { cache[$0] == nil && (waiting[$0] ?? 0) > 0 }) {
             if Date() < pausedUntil {
                 cond.wait(until: pausedUntil)
                 continue
@@ -123,10 +105,8 @@ final class IFrameStore {
             cond.unlock()
             let data = produce(k)
             cond.lock()
-            prefetching.remove(k)
             if let data {
                 failures = 0
-                madeBytes[k] = data.count
                 cache[k] = data
                 order.append(k)
                 cachedBytes += data.count

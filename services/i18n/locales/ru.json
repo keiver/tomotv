@@ -319,6 +319,8 @@
   "settings.measureAgain": "Снова измеряет соединение с сервером",
   "settings.ui": "Интерфейс",
   "settings.playback": "ВОСПРОИЗВЕДЕНИЕ",
+  "settings.scrubThumbnails": "Показывать миниатюры предварительного просмотра",
+  "settings.scrubThumbnailsHint": "При перемотке",
   "settings.devicePosters": "Создавать недостающие постеры",
   "settings.showLyrics": "Показывать текст песни",
   "settings.skipAutomatically": "Пропускать автоматически",

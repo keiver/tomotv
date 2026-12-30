@@ -41,7 +41,7 @@ final class PlaylistShim {
     private var mediaCache: [Int: String] = [:]
     private var initCache: [Int: Data] = [:]
 
-    /// The I-frame line a frame provider serves (ProviderIFrames.swift), appended to the master as given.
+    /// The I-frame line a frame provider serves, appended to the master as given.
     private let iframeStreamInf: String
 
     init(masterUrl: URL, startOffsetSeconds: Double, sdrInit: Bool = false, iframeStreamInf: String = "") {

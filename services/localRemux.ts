@@ -64,6 +64,7 @@ import { rememberedBitrate } from "@/services/jellyfin/bitrateTest";
 import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { isPlaybackHeld, onPlaybackHoldChange } from "@/services/playbackHold";
 import { noteDeviceDecode, probeEmit } from "@/services/playbackProbe";
+import { getUiPreferences } from "@/services/uiPreferences";
 import { logger } from "@/utils/logger";
 
 export {
@@ -476,7 +477,7 @@ export type ServerIFramePlan = IFrameLine & { transcode: boolean; durationSecond
  * audio-only, an unknown length, or Dolby Vision with no HDR10 base layer (profile 5).
  */
 export async function serverIFramePlan(videoItem: JellyfinVideoItem): Promise<ServerIFramePlan | null> {
-  if (isLiveSource(videoItem)) return null;
+  if (isLiveSource(videoItem) || !getUiPreferences().scrubThumbnails) return null;
   const streams = playbackMediaStreams(videoItem);
   const video = streams.find((stream) => stream.Type === "Video");
   const durationSeconds = (videoItem.RunTimeTicks ?? 0) / JELLYFIN_TIME.TICKS_PER_SECOND;
@@ -883,9 +884,11 @@ export async function startLocalRemux(
   const stopRequests = tierStopRequests([...tiersConfig.map((tier) => tier.playlistUrl), ...audioTracksConfig.map((track) => ("serverAudioUrl" in track ? track.serverAudioUrl : ""))]);
   if (!options.prewarm) probeEmit("variant", { videoRange: declaredRange, codecs, supplementalCodecs: supplementalCodecs || "(none)", audioTracks: audioTracks.length, tierOffered });
 
+  const { scrubThumbnails } = getUiPreferences();
   const url = await startSession(
     {
       inputUrl,
+      scrubThumbnails,
       itemId: videoItem.Id,
       audioTracks: audioTracksConfig,
       durationSeconds,

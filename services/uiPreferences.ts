@@ -17,6 +17,8 @@ export interface UiPreferences {
   version: 2;
   /** Cards the server left without a poster wear a keyframe the engine grabbed from the file. */
   devicePosters: boolean;
+  /** Show a preview as the viewer moves along the video timeline. */
+  scrubThumbnails: boolean;
   /** The server's own per-user permission caps every level (services/transcodePolicy.ts). */
   serverTranscoding: ServerTranscoding;
   /** A copy of the chosen theme, so the cards draw it from the first frame, offline, or after it was deleted elsewhere. */
@@ -90,6 +92,7 @@ export type CardBadges = Record<CardBadgeKind, boolean>;
 export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   version: 2,
   devicePosters: true,
+  scrubThumbnails: true,
   serverTranscoding: "fileOnly",
   cardTheme: DEFAULT_CARD_THEME,
   background: "artwork",
@@ -169,6 +172,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
   return {
     version: 2,
     devicePosters: typeof source.devicePosters === "boolean" ? source.devicePosters : DEFAULT_UI_PREFERENCES.devicePosters,
+    scrubThumbnails: typeof source.scrubThumbnails === "boolean" ? source.scrubThumbnails : DEFAULT_UI_PREFERENCES.scrubThumbnails,
     // Version 1 saved its default "linkOrFile" with every change, so a stored one there is not a choice.
     serverTranscoding: storedTranscoding === "linkOrFile" && source.version !== 2 ? "fileOnly" : storedTranscoding,
     cardTheme: parseCardTheme(source.cardTheme) ?? DEFAULT_UI_PREFERENCES.cardTheme,
