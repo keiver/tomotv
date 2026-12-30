@@ -99,7 +99,7 @@ export default function ServersScreen() {
       )}
       {!signedIn && (
         <>
-          <UiSection signedIn={false} />
+          <UiSection />
           <AboutSection />
         </>
       )}

@@ -38,7 +38,7 @@ export interface DemoLicense {
 }
 
 export const DEMO_CREDITS_URL = `${DEMO_SERVER_URL}/credits.json`;
-const LIBRARY_ORDER = ["Space", "Music", "Books", "Photos", "Shows", "Live TV"];
+const LIBRARY_ORDER = ["Music", "Books", "Photos", "Shows", "Films", "Live TV"];
 const FETCH_TIMEOUT_MS = 10000;
 
 export const BUNDLED_DEMO_CREDITS: DemoCredits = parseDemoCredits(bundled) ?? { generated: "", items: [] };

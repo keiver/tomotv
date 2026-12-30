@@ -12,7 +12,7 @@ jest.mock("@/components/settings/ListRow", () => ({ ListRow: () => null }));
 Object.defineProperty(Platform, "isTV", { value: true, configurable: true });
 
 describe("PlaybackSection on TV", () => {
-  it("puts the scrub thumbnails switch first, above Skip Automatically", () => {
+  it("puts the scrub thumbnails switch between Live TV and Skip Automatically", () => {
     let tree!: TestRenderer.ReactTestRenderer;
     act(() => {
       tree = TestRenderer.create(<PlaybackSection />);
@@ -20,10 +20,11 @@ describe("PlaybackSection on TV", () => {
     expect(
       tree.root
         .findAllByType(ListRow)
-        .slice(0, 2)
+        .slice(0, 3)
         .map((row) => ({ title: row.props.title, isFirst: !!row.props.isFirst })),
     ).toEqual([
-      { title: t("settings.scrubThumbnails"), isFirst: true },
+      { title: t("liveTv.title"), isFirst: true },
+      { title: t("settings.scrubThumbnails"), isFirst: false },
       { title: t("settings.skipAutomatically"), isFirst: false },
     ]);
     act(() => tree.unmount());

@@ -57,9 +57,9 @@ describe("newerManifest", () => {
 
 describe("creditLibraries", () => {
   it("groups by library in the demo's order, unknown libraries last, items in their given order", () => {
-    const libraries = creditLibraries([credit("Live TV", "Sintel"), credit("Books", "Dracula"), credit("Extras", "Thing"), credit("Space", "Aurora"), credit("Books", "Jane Eyre")]);
-    expect(libraries.map((group) => group.library)).toEqual(["Space", "Books", "Live TV", "Extras"]);
-    expect(libraries[1].items.map((item) => item.title)).toEqual(["Dracula", "Jane Eyre"]);
+    const libraries = creditLibraries([credit("Live TV", "Sintel"), credit("Books", "Dracula"), credit("Extras", "Thing"), credit("Films", "Spring"), credit("Books", "Jane Eyre")]);
+    expect(libraries.map((group) => group.library)).toEqual(["Books", "Films", "Live TV", "Extras"]);
+    expect(libraries[0].items.map((item) => item.title)).toEqual(["Dracula", "Jane Eyre"]);
   });
 });
 
@@ -105,6 +105,6 @@ describe("the bundled manifest", () => {
   it("has the full shape, keeps every item and lists every demo library", () => {
     expect(BUNDLED_DEMO_CREDITS.items).toHaveLength(bundledJson.items.length);
     expect(BUNDLED_DEMO_CREDITS.items.length).toBeGreaterThan(0);
-    expect(creditLibraries(BUNDLED_DEMO_CREDITS.items).map((group) => group.library)).toEqual(["Space", "Music", "Books", "Photos", "Shows", "Live TV", "Films"]);
+    expect(creditLibraries(BUNDLED_DEMO_CREDITS.items).map((group) => group.library)).toEqual(["Music", "Books", "Photos", "Shows", "Films", "Live TV"]);
   });
 });

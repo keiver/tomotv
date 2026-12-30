@@ -585,7 +585,7 @@ function RootLayoutInner() {
                             headerShown: true,
                             headerTransparent: true,
                             headerShadowVisible: false,
-                            headerTitle: t("common.openSource"),
+                            headerTitle: "Tomo TV",
                             headerTitleStyle: { color: COLORS.TEXT_PRIMARY },
                             headerBackTitle: t("common.about"),
                             animation: "fade",
@@ -603,7 +603,7 @@ function RootLayoutInner() {
                             headerShadowVisible: false,
                             headerTitle: t("licenses.bundled"),
                             headerTitleStyle: { color: COLORS.TEXT_PRIMARY },
-                            headerBackTitle: t("common.openSource"),
+                            headerBackTitle: "Tomo TV",
                             animation: "fade",
                           }
                     }

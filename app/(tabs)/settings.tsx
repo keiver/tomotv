@@ -193,7 +193,7 @@ function SettingsScreen() {
   if (screenState === "NOT_CONNECTED") {
     return (
       <WhoIsWatchingScreen title={t("tab.settings")} onConnected={handleConnected}>
-        <UiSection signedIn={false} />
+        <UiSection />
         <PlaybackSection signedIn={false} />
       </WhoIsWatchingScreen>
     );
@@ -284,7 +284,7 @@ function SettingsScreen() {
             />
           </View>
 
-          <UiSection signedIn />
+          <UiSection />
           <PlaybackSection />
           {/* No version line under this: the Licenses page carries it. */}
           <AboutSection />

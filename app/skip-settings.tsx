@@ -46,7 +46,6 @@ export default function SkipSettingsScreen() {
                 onPress={() => toggle(kind)}
                 hasTVPreferredFocus={index === 0}
                 isFirst={index === 0}
-                isLast={index === AUTO_SKIP_KINDS.length - 1}
               />
             ))}
             <SectionFooter>
