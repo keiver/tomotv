@@ -21,11 +21,11 @@ function rows() {
 describe("AboutSection", () => {
   beforeEach(() => mockPush.mockClear());
 
-  it("lists the Demo credits row under About on any server, after Licenses and last", () => {
+  it("lists the Credits row under About on any server, after Tomo TV and last", () => {
     const { summary, unmount } = rows();
     expect(summary).toEqual([
-      { title: t("common.openSource"), isFirst: true, isLast: false },
-      { title: t("settings.mediaLicenses"), isFirst: false, isLast: true },
+      { title: "Tomo TV", isFirst: true, isLast: false },
+      { title: t("settings.credits"), isFirst: false, isLast: true },
     ]);
     unmount();
   });
@@ -36,7 +36,7 @@ describe("AboutSection", () => {
     unmount();
   });
 
-  it("opens the demo credits screen from the Demo credits row", () => {
+  it("opens the demo credits screen from the Credits row", () => {
     const { found, unmount } = rows();
     act(() => found[1].props.onPress());
     expect(mockPush).toHaveBeenCalledWith("/demo-credits");

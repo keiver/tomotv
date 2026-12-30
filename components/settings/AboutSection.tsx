@@ -24,8 +24,8 @@ export function AboutSection() {
         <Text style={settingsStyles.sectionHeaderText}>{t("settings.about")}</Text>
       </View>
       <View style={settingsStyles.section}>
-        <ListRow icon="document-text" title={t("common.openSource")} trailingIcon="chevron-forward" onPress={openLicenses} isFirst accessibilityLabel={t("common.openSource")} />
-        <ListRow icon="film-outline" title={t("settings.mediaLicenses")} trailingIcon="chevron-forward" onPress={openMediaLicenses} isLast accessibilityHint={t("settings.demoCreditsHint")} />
+        <ListRow icon="document-text" title="Tomo TV" trailingIcon="chevron-forward" onPress={openLicenses} isFirst />
+        <ListRow icon="film-outline" title={t("settings.credits")} trailingIcon="chevron-forward" onPress={openMediaLicenses} isLast accessibilityHint={t("settings.demoCreditsHint")} />
       </View>
     </>
   );

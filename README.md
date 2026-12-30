@@ -280,7 +280,7 @@ The shipped media stack is third-party and separately licensed: FFmpeg
 (LGPL 3.0), libzvbi (LGPL 2.0 or later), Mbed TLS, dav1d, uavs3d, libass,
 FreeType, HarfBuzz, GNU FriBidi, libarchive, XZ Utils and foliate-js.
 Full texts and per-component copyright are in the app under
-**Settings → Licenses**, and the engine's in
+**Settings → Tomo TV**, and the engine's in
 [`packages/tomo-engine/NOTICE.md`](packages/tomo-engine/NOTICE.md).
 
 ## Acknowledgments
