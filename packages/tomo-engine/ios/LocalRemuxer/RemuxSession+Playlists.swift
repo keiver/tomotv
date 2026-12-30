@@ -636,7 +636,7 @@ extension RemuxSession {
                 return "#EXTM3U\n"
             }
             out += originals + localSdrLine()
-            out += iframeStreamInf(copyPeak: peaks.original)
+            out += iframeStreamInf(copyPeak: peaks.original, videoAverage: videoAverage)
             if copyOnly { NSLog("[LocalRemuxer] Slipstream: master starts on the copy alone (link %.1f Mb/s)", (testLinkBps ?? wireLinkBps ?? 0) / 1_000_000) }
             reportTier(listed: false, copyOnly: copyOnly)
             return out
@@ -714,7 +714,7 @@ extension RemuxSession {
             return "#EXTM3U\n"
         }
         // The frames come off the source, so a ladder that lost it lists none.
-        if copyFirst { out += iframeStreamInf(copyPeak: peaks.original) }
+        if copyFirst { out += iframeStreamInf(copyPeak: peaks.original, videoAverage: videoAverage) }
         stateLock.lock()
         copyOnlyMaster = startRung == nil
         ladderListed = startRung != nil

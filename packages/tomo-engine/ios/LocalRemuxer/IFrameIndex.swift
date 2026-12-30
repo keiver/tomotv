@@ -180,13 +180,6 @@ struct IFrameBandwidth: Equatable {
         return IFrameBandwidth(peak: peak, average: min(average, peak))
     }
 
-    /// The mean of the sampled entries (entry index to fragment bytes).
-    static func sampledAverage(_ samples: [Int: Int], durations: [Double]) -> Int? {
-        let seconds = samples.keys.reduce(0.0) { $0 + (durations.indices.contains($1) ? durations[$1] : 0) }
-        guard seconds > 0 else { return nil }
-        return Int(ceil(Double(samples.values.reduce(0, +)) * 8 / seconds))
-    }
-
     /// A peak no entry run can exceed: each keyframe lies between its entry's byte position and the
     /// next distinct one (Matroska Cues point at the keyframe's cluster), so a run's bytes are bounded
     /// by the span its positions cover, the last running to the end of the file.

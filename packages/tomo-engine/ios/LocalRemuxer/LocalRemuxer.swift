@@ -365,7 +365,6 @@ class LocalRemuxer: RCTEventEmitter {
                 readAheadSegments: (config["readAheadSegments"] as? Int) ?? 0,
                 idleReadAheadSegments: (config["idleReadAheadSegments"] as? Int) ?? 0,
                 scrubThumbnails: (config["scrubThumbnails"] as? Bool) ?? true,
-                sampleIFrames: (config["sampleIFrames"] as? Bool) ?? true,
                 tiers: (config["tiers"] as? [[String: Any]] ?? []).map { t in
                     TierConfig(
                         playlistUrl: (t["playlistUrl"] as? String) ?? "",

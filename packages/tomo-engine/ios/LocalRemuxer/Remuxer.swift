@@ -184,12 +184,10 @@ final class RemuxSession {
     var iframeFileSize: Int64 = 0
     /// The I-frame rendition's picture: the source's when copied, fitted to 1920x1080 when encoded.
     var iframeSize: (width: Int32, height: Int32)?
-    /// The I-frame sample has started (once per session, after startup).
-    var iframeSamplingStarted = false
     /// The video is encoded here, so every segment opens on an IDR (under stateLock).
     var videoSegmentsOpenOnIdr = false
     /// Serves the I-frame rendition through `iframeGrabber`. Built on the first request, under the lock.
-    var iframeStore: IFrameStore?
+    var iframeRendition: IFrameRendition?
     /// Byte positions of an MPEG-TS input's times, shared by the pipeline's seeks and the grabber's.
     var byteMap: ByteTimeMap?
     let poolEpoch = ChapterFramePool.epoch
@@ -306,8 +304,6 @@ final class RemuxSession {
     var playerAheadSeconds: Double?
     var playerAheadAt = Date.distantPast
     var playerBufferFilled = false
-    /// The I-frame playlist's entries, fixed at its first request (under stateLock).
-    var iframeTimelineEntries: IFrameEntries?
     /// The copy's declared BANDWIDTH once a master names it (under stateLock).
     var announcedCopyBandwidth: Int?
     /// The pull since the pipeline started, for the app's pre-flight (progress(); under stateLock).

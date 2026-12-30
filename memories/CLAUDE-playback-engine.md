@@ -383,8 +383,8 @@ at that segment. A discarded input (a seek, a leading picture, an exhausted budg
 back to the original fragment and the file decoder.
 
 The loopback server sends an initial styp and periodic free boxes for pending SDR video and
-shared local audio. The first picture uses the existing opening audio check. On-demand previews
-remain available, while speculative I-frame sampling is suppressed once the converter opens.
+shared local audio. The first picture uses the existing opening audio check. Scrub previews
+remain available.
 
 The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
 server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the
@@ -416,7 +416,17 @@ play needs none: AVKit makes thumbnails from a progressive file itself
   request first; a request that waits past its budget (4 s on a copy link,
   0.6 s under a ladder) gets the nearest made fragment restamped; a failing
   source rests 5 s, then 30 s. 24 MB LRU.
-- Server lanes: `ProviderIFrames` on a frame provider, named by an absolute line
+- One `IFrameRendition` serves the playlist, init and fragments on every lane: a
+  session holds one for its own master, a frame provider one for the server lanes.
+  A frame is read only when the player asks for it.
+- The setting "Show preview thumbnails" (Apple TV only, Settings, Playback;
+  `scrubThumbnails`) turns the rendition off: a session lists no line and answers
+  404 for the rendition's files (`config.scrubThumbnails`), and the server lanes
+  start none (`serverIFramePlan`). It applies to the next video. iPhone, iPad and
+  Mac get no switch: with the rendition off AVKit there still shows its scrub
+  preview, by seeking the stream (35 seek restarts in one Mac run with it off,
+  2 in one with it on, 2026-12-29).
+- Server lanes: the provider's rendition is named by an absolute line
   in the shimmed or multi-audio master. Stamps are source time minus the file's
   start: Jellyfin's fMP4 output keeps that timeline, TS adds 10 s, and AVPlayer
   lines our fMP4 I-frames up with both (pixel-identical at their times).
@@ -426,15 +436,19 @@ play needs none: AVKit makes thumbnails from a progressive file itself
 - BANDWIDTH is RFC 8216's windowed peak over the I-frame EXTINFs (spec 6.9):
   exact from MP4/AVI index sizes, else a bound (an encoded frame is re-encoded
   toward 2 Mb/s over its EXTINF; a Matroska copy is bounded by its cluster positions).
-  AVERAGE-BANDWIDTH is the mean of 8 entries sampled once AVPlayer holds its
-  reservoir, kept per item across launches and declared from the item's next
-  master; until then it equals BANDWIDTH. Under the line this replaced (a 4K PQ
-  copy declaring the main variant's peak, no AVERAGE-BANDWIDTH) every resumed 4K
-  HDR session on tvOS failed with -16042 once it loaded the I-frame init; which
-  attribute tvOS objected to is not isolated (2026-10-06/07).
+  AVERAGE-BANDWIDTH is declared without reading a frame: 1 Mb/s (the encoder's
+  target) for an encoded rendition, the mean of the index sizes for MP4/AVI,
+  else the copied video's own mean capped at BANDWIDTH (the keyframes are part
+  of that video). Through 3.0.0 the engine read 8 entries once AVPlayer held its
+  reservoir to measure the mean; removed with PR 129, since no spec asks for a
+  measured mean and the reads shared the link with playback. Under an older
+  line (a 4K PQ copy declaring the main variant's peak, no AVERAGE-BANDWIDTH)
+  every resumed 4K HDR session on tvOS failed with -16042 once it loaded the
+  I-frame init; which attribute tvOS objected to is not isolated (2026-10-06/07).
 - Measured 2026-10-05: tvOS AVKit draws thumbnails over the scrub bar from it;
   iOS has no thumbnail and paints the scrub target into the video itself, from
-  the same fragments (126 fetched in one scrubbing run). Jellyfin's JPEG
+  the same fragments (126 fetched in one scrubbing run). With the switch off,
+  Apple TV shows no thumbnails (Keiver, 2026-12-29). Jellyfin's JPEG
   trickplay is no input: `CODECS="jpeg"` is ignored and `"mjpg"` stalls AVPlayer.
 
 ## The retry ladder

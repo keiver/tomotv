@@ -316,12 +316,7 @@ extension RemuxSession {
         playerAheadAt = Date()
         if sinceSeek { playerBufferFilled = false }
         if aheadSeconds >= Self.copyReservoirSeconds { playerBufferFilled = true }
-        // Startup is over once AVPlayer holds its reservoir: only then do I-frame samples read the source.
-        // Leave speculative sampling off the converter’s path. Requested previews still work.
-        let sample = config.scrubThumbnails && config.sampleIFrames && sdrPipeline == nil && playerBufferFilled && !iframeSamplingStarted && iframeTranscodes != nil
-        if sample { iframeSamplingStarted = true }
         stateLock.unlock()
-        if sample { startIFrameSampling() }
     }
 
     /// The copy's declared bandwidth while the copy may be served, else 0: the app keeps its

@@ -1232,7 +1232,7 @@ final class FrameProvider {
     private let privateDirectory: URL?
 
     /// The server lanes' I-frame rendition, when the provider was started with one.
-    private(set) var iframes: ProviderIFrames?
+    private(set) var iframes: IFrameRendition?
 
     init(inputUrl: String, itemId: String, iframes: (transcode: Bool, durationSeconds: Double)? = nil) throws {
         if let pooled = ChapterFramePool.directory(for: itemId) {
@@ -1246,7 +1246,7 @@ final class FrameProvider {
             grabber = FrameGrabber(inputUrl: inputUrl, directory: dir)
         }
         if let iframes, iframes.durationSeconds > 0 {
-            self.iframes = ProviderIFrames(grabber: grabber, transcode: iframes.transcode, durationSeconds: iframes.durationSeconds)
+            self.iframes = IFrameRendition(grabber: grabber, transcode: iframes.transcode, durationSeconds: iframes.durationSeconds)
         }
     }
 

@@ -63,6 +63,7 @@ extension RemuxSession {
             return master.isEmpty ? .temporarilyUnavailable : .data(Data(master.utf8), contentType: m3u8)
         }
 
+        if let file = IFrameRendition.file(named: name) { return iframeResponse(file) }
         switch name {
         case "master.m3u8":
             return masterResponse()
@@ -73,10 +74,6 @@ extension RemuxSession {
             return sourcePlaylistResponse()
         case "init.mp4":
             return initResponse()
-        case "iframes.m3u8":
-            return iframePlaylistResponse()
-        case "if-init.mp4":
-            return iframeInitResponse()
         default:
             break
         }
@@ -203,9 +200,6 @@ extension RemuxSession {
                     return tierSegmentResponse(rung: rung, n)
                 }
             }
-        }
-        if name.hasPrefix("kf"), name.hasSuffix(".m4s"), let k = Int(name.dropFirst(2).dropLast(4)) {
-            return iframeFragmentResponse(k)
         }
         if name.hasPrefix("seg"), name.hasSuffix(".m4s"),
            let n = Int(name.dropFirst(3).dropLast(4)) {

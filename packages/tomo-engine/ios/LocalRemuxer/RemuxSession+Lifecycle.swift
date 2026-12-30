@@ -28,7 +28,7 @@ extension RemuxSession {
         let converter = sdrPipeline
         let frames = frameGrabber
         let iframeFrames = iframeGrabber
-        let iframes = iframeStore
+        let iframes = iframeRendition
         stateLock.unlock()
         LowLatencyPlayerAsset.unregister(token: token)
         signalParts()

@@ -884,12 +884,11 @@ export async function startLocalRemux(
   const stopRequests = tierStopRequests([...tiersConfig.map((tier) => tier.playlistUrl), ...audioTracksConfig.map((track) => ("serverAudioUrl" in track ? track.serverAudioUrl : ""))]);
   if (!options.prewarm) probeEmit("variant", { videoRange: declaredRange, codecs, supplementalCodecs: supplementalCodecs || "(none)", audioTracks: audioTracks.length, tierOffered });
 
-  const { scrubThumbnails, sampleIFrames } = getUiPreferences();
+  const { scrubThumbnails } = getUiPreferences();
   const url = await startSession(
     {
       inputUrl,
       scrubThumbnails,
-      sampleIFrames,
       itemId: videoItem.Id,
       audioTracks: audioTracksConfig,
       durationSeconds,

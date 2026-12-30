@@ -136,8 +136,6 @@ struct RemuxConfig {
     var idleReadAheadSegments: Int = 0
     /// Offer the I-frame rendition for scrubbing. Seeking and chapter stills use their own paths.
     var scrubThumbnails = true
-    /// Measure the rendition's average bandwidth in the background once playback has buffered.
-    var sampleIFrames = true
     /// Slipstream ladder (memories/CLAUDE-slipstream.md): server transcode
     /// variants, sorted ascending by bandwidth. Empty (every non-gateway
     /// session) keeps the fixed 6s grid untouched. The first rung's playlist
