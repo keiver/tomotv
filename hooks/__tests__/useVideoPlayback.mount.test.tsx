@@ -2683,6 +2683,26 @@ describe("useVideoPlayback (mounted)", () => {
       await act(async () => renderer.unmount());
     });
 
+    it("opens a video above the Always quality on the server gateway, leaving the cap to the link", async () => {
+      updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+      try {
+        (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
+        mockCanRemux.mockResolvedValue(true);
+        mockTierDeclared = true;
+        (getQualitySettings as jest.Mock).mockResolvedValue({ mode: "fixed", index: 0, bitrate: 1_500_000 });
+        mockDetails.mockResolvedValue(videoItem({ MediaStreams: [{ Type: "Video", Index: 0, Codec: "hevc", Width: 3840, Height: 2160 }] }));
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        expect(mockCanRemux).not.toHaveBeenCalled();
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+        expect(mockStartLocalRemux).toHaveBeenCalledWith(expect.objectContaining({ Id: "video-1" }), undefined, undefined, { serverVideoOnly: true, selectedSubtitleIndex: null });
+        expect(ref.current!.get().state).toMatchObject({ mode: "transcode" });
+        expect(ref.current!.get().maxBitRate).toBeNull();
+        await act(async () => renderer.unmount());
+      } finally {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
+      }
+    });
+
     it("retries a failed server gateway instead of silently dropping to an incomplete URL", async () => {
       (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
       mockStartLocalRemux.mockRejectedValue(new Error("subtitle supplier unavailable"));
@@ -3468,7 +3488,7 @@ describe("useVideoPlayback (mounted)", () => {
         return jest.fn();
       });
       const { ref, renderer } = await mount({ videoId: "video-1" });
-      expect(ref.current!.get().maxBitRate).toBe(mode === "fixed" ? 896_000 : 1_200_000);
+      expect(ref.current!.get().maxBitRate).toBe(mode === "fixed" ? 1_016_000 : 1_200_000);
       const listener = (subscribeEngineLink as jest.Mock).mock.calls.at(-1)![1];
       await act(async () => {
         listener({ bps: 30_000_000, copyListed: false });

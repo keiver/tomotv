@@ -111,7 +111,7 @@ export function useItemDownload(item: JellyfinItem | null): ItemDownload {
       // A file only the server can play is dead weight on the device: the download would
       // finish and then need the very server it exists to do without, so the original is not
       // offered and the server re-encodes it on the way down instead.
-      const { lane } = await predictPlaybackLane(details);
+      const { lane } = await predictPlaybackLane(details, { forDownload: true });
       const free = Paths.availableDiskSpace;
       // Neither the device nor, by this device's setting, the server plays it: nothing to queue.
       if (lane === "unplayable") {

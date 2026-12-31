@@ -69,14 +69,15 @@ Every feature needs a Jellyfin server. The Notes column says when a feature also
 
 ## Quality and server transcoding
 
-| Feature                                                          | Apple TV | iPhone, iPad | Mac | Notes                                                 |
-| ---------------------------------------------------------------- | -------- | ------------ | --- | ----------------------------------------------------- |
-| Auto quality from a measured connection                          | Yes      | Yes          | Yes | The default                                           |
-| Quality adapts during playback                                   | Yes      | Yes          | Yes |                                                       |
-| Fixed limits: 480p, 540p, 720p, 1080p, 4K                        | Yes      | Yes          | Yes | Apply when the server transcodes                      |
-| Server transcoding: When needed, Only for unsupported files, Off | Yes      | Yes          | Yes | The server's own setting for the account overrides it |
-| Settings shows the measured connection speed                     | Yes      | Yes          | Yes | Select it to measure again                            |
-| Settings shows whether the server allows transcoding             | Yes      | Yes          | Yes |                                                       |
+| Feature                                                                  | Apple TV | iPhone, iPad | Mac | Notes                                                  |
+| ------------------------------------------------------------------------ | -------- | ------------ | --- | ------------------------------------------------------ |
+| Auto quality from a measured connection                                  | Yes      | Yes          | Yes | The default                                            |
+| Quality adapts during playback                                           | Yes      | Yes          | Yes |                                                        |
+| Fixed limits: 480p, 540p, 720p, 1080p, 4K                                | Yes      | Yes          | Yes | Apply when the server transcodes                       |
+| Server transcoding: Always, When needed, Only for unsupported files, Off | Yes      | Yes          | Yes | The server's own setting for the account overrides it  |
+| Always: larger videos converted down to 1080p, 720p or 480p              | Yes      | Yes          | Yes | Not for Live TV; a download has its own quality choice |
+| Settings shows the measured connection speed                             | Yes      | Yes          | Yes | Select it to measure again                             |
+| Settings shows whether the server allows transcoding                     | Yes      | Yes          | Yes | At Always, also whether it tone maps HDR               |
 
 ## Library and browsing
 

@@ -37,6 +37,8 @@ import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { getAudioTracks } from "../multiAudioLoader";
 import { getCachedConfig } from "@/services/jellyfin/session";
 import { updateUiPreferences } from "@/services/uiPreferences";
+import { gatewayMaxBitRate } from "@/services/adaptiveQuality";
+import { QUALITY_PRESETS } from "@/services/jellyfin/constants";
 
 const mockStartRemux = jest.fn();
 const mockUpdateSubtitles = jest.fn();
@@ -2188,6 +2190,67 @@ describe("startLocalRemux Slipstream tier config", () => {
       await expect(predictPlaybackLane(asv1())).resolves.toEqual({ lane: "server", smallFeedFirst: false });
     });
 
+    describe("at Always", () => {
+      const sized = (Width: number, Height: number, Bitrate = 20_000_000) =>
+        item({
+          MediaSources: [{ Id: "item1", Container: "mkv", Bitrate }],
+          streams: [
+            { Type: "Video", Codec: "hevc", Index: 0, Width, Height },
+            { Type: "Audio", Codec: "aac", Index: 1 },
+          ],
+        });
+
+      it.each([
+        [3, 1080],
+        [2, 720],
+        [0, 480],
+      ] as const)("lists quality %i alone for a larger video, even one of fewer bits than that rung", (alwaysQuality, height) => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality });
+        expect(offeredTierRungs(sized(3840, 2160), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
+        expect(offeredTierRungs(sized(3840, 2160, 1_000_000), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
+      });
+
+      it("keeps the original beside the smaller rungs for a video at the quality", async () => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 2 });
+        expect(offeredTierRungs(sized(1280, 720)).length).toBeGreaterThan(1);
+        expect(offeredTierRungs(sized(1280, 720)).at(-1)?.height).toBe(720);
+        await expect(predictPlaybackLane(sized(1280, 720))).resolves.toMatchObject({ lane: "copy" });
+      });
+
+      it("predicts the server for a larger video, and the device for its download or a held file", async () => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+        await expect(predictPlaybackLane(sized(3840, 2160))).resolves.toEqual({ lane: "server", smallFeedFirst: false });
+        await expect(predictPlaybackLane(sized(3840, 2160), { forDownload: true })).resolves.toMatchObject({ lane: "copy" });
+        mockPlaysFromDisk.mockReturnValue(true);
+        const held = await predictPlaybackLane(sized(3840, 2160));
+        mockPlaysFromDisk.mockReturnValue(false);
+        expect(held).toMatchObject({ lane: "copy" });
+      });
+
+      it("bounds both sides of the picture it asks for, turned for an upright video", async () => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+        await startLocalRemux(sized(2880, 2160), undefined, undefined, { serverVideoOnly: true });
+        expect(mockStartRemux.mock.calls[0][0].tiers.at(-1).playlistUrl).toContain("&MaxWidth=1920&MaxHeight=1080&");
+        await startLocalRemux(sized(2160, 3840), undefined, undefined, { serverVideoOnly: true });
+        expect(mockStartRemux.mock.calls[1][0].tiers.at(-1).playlistUrl).toContain("&MaxWidth=1080&MaxHeight=1920&");
+      });
+    });
+
+    it("asks for the 1080p rung above the 6 Mb/s Jellyfin scales to 1280 wide", () => {
+      expect(offeredTierRungs(slow()).at(-1)).toMatchObject({ width: 1920, height: 1080 });
+      expect(offeredTierRungs(slow()).at(-1)!.bitrate).toBeGreaterThan(6_000_000);
+    });
+
+    it.each([
+      [0, 480],
+      [2, 720],
+      [3, 1080],
+    ])("a pin at preset %i reaches the %ip rung", (preset, height) => {
+      const cap = gatewayMaxBitRate({ mode: "fixed", bitrate: QUALITY_PRESETS[preset].bitrate })!;
+      const reached = offeredTierBandwidths(slow()).filter((bandwidth) => bandwidth <= cap).length;
+      expect(offeredTierRungs(slow())[reached - 1].height).toBe(height);
+    });
+
     it("asks the server for nothing at never: no rungs, no gateway, no audio supplier, and the file that needs it is unplayable", async () => {
       updateUiPreferences({ serverTranscoding: "never" });
       expect(offeredTierRungs(slow(), { serverVideoOnly: true })).toEqual([]);
@@ -2433,14 +2496,14 @@ describe("slipstreamTierBandwidth", () => {
       streams: [{ Type: "Video", Codec: "h264", Index: 0, VideoRangeType: "SDR", Width: 1280, Height: 720, BitRate: 20_000_000 }, ...streams],
     });
 
-  // The cap is the TOP offered rung (1080p, 6 Mbps) plus the AAC audio-lo group, so AVPlayer's ABR
+  // The cap is the TOP offered rung (1080p, 6.1 Mbps) plus the AAC audio-lo group, so AVPlayer's ABR
   // may use every server rung but not the 20 Mbps primary.
   it("caps at the top rung plus the audio group it rides", () => {
     const withTwoTracks = tierItem([
       { Type: "Audio", Codec: "dts", Index: 1, Channels: 7, SampleRate: 48000, BitDepth: 24 },
       { Type: "Audio", Codec: "aac", Index: 2, BitRate: 256_000 },
     ]);
-    expect(slipstreamTierBandwidth(withTwoTracks)).toBe(6_000_000 + 96_000 + 24_000);
+    expect(slipstreamTierBandwidth(withTwoTracks)).toBe(6_100_000 + 96_000 + 24_000);
   });
 
   it("offers the ladder with a server-backed track first in the complete catalogue", () => {
@@ -2448,7 +2511,7 @@ describe("slipstreamTierBandwidth", () => {
       { Type: "Audio", Codec: "dsd_lsbf", Index: 1, Channels: 2, SampleRate: 44100, BitDepth: 24 },
       { Type: "Audio", Codec: "ac3", Index: 2, BitRate: 640_000 },
     ]);
-    expect(slipstreamTierBandwidth(uncarriableFirst)).toBe(6_000_000 + 96_000 + 24_000);
+    expect(slipstreamTierBandwidth(uncarriableFirst)).toBe(6_100_000 + 96_000 + 24_000);
   });
 });
 

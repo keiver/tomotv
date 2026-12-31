@@ -18,7 +18,7 @@ import { getCachedConfig, getQualitySettings, type JellyfinConfig } from "./sess
  * its segment list as the session grid and uses its segment URLs verbatim.
  * TS container + h264/aac at the tier bitrate; the engine rewraps to fMP4.
  */
-export function getTierPlaylistUrl(itemId: string, videoItem: JellyfinVideoItem | null | undefined, preset: { bitrate: number; width: number }, playSessionId: string): string {
+export function getTierPlaylistUrl(itemId: string, videoItem: JellyfinVideoItem | null | undefined, preset: { bitrate: number; width: number; height?: number }, playSessionId: string): string {
   const config = getCachedConfig();
   if (!config.server || !config.apiKey) return "";
   const mediaSourceId = videoItem?.MediaSources?.[0]?.Id || itemId;
@@ -30,6 +30,7 @@ export function getTierPlaylistUrl(itemId: string, videoItem: JellyfinVideoItem 
     // is requested at the floor: on a 0.6 Mb/s link 128k of it was a fifth of the whole budget.
     `&VideoBitrate=${preset.bitrate}&AudioBitrate=32000` +
     (preset.width ? `&MaxWidth=${preset.width}` : "") +
+    (preset.height ? `&MaxHeight=${preset.height}` : "") +
     `&SegmentContainer=ts&SegmentLength=6&MinSegments=1` +
     `&BreakOnNonKeyFrames=false&TranscodingMaxAudioChannels=2` +
     `&PlaySessionId=${playSessionId}`

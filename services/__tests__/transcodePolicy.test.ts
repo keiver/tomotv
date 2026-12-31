@@ -1,5 +1,5 @@
 /** The server transcoding predicates: the item's server permission, capped by the device level. */
-import { linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock } from "@/services/transcodePolicy";
+import { alwaysQualityIndex, exceedsAlwaysQuality, linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock } from "@/services/transcodePolicy";
 import { updateUiPreferences } from "@/services/uiPreferences";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
 
@@ -37,6 +37,45 @@ describe("transcodePolicy", () => {
     expect(serverTranscodeAllowed(item(true))).toBe(false);
     expect(linkRungsAllowed(item(true))).toBe(false);
     expect(serverTranscodeAllowed(null)).toBe(false);
+  });
+
+  describe("at Always", () => {
+    const sized = (Width?: number, Height?: number, supportsTranscoding = true) => ({ ...item(supportsTranscoding), MediaStreams: [{ Type: "Video", Index: 0, Width, Height }] }) as JellyfinVideoItem;
+
+    it("allows what When needed allows", () => {
+      updateUiPreferences({ serverTranscoding: "always" });
+      expect(serverTranscodeAllowed(item(true))).toBe(true);
+      expect(linkRungsAllowed(item(true))).toBe(true);
+      expect(linkRungsAllowed(item(false))).toBe(false);
+    });
+
+    it.each([
+      [3, 3840, 2160, true],
+      [3, 3840, 1600, true],
+      [3, 1920, 1080, false],
+      [3, 1080, 1920, false],
+      [3, 2160, 3840, true],
+      [2, 1920, 800, true],
+      [2, 1440, 1080, true],
+      [2, 1280, 720, false],
+      [0, 720, 576, true],
+      [0, 720, 480, false],
+    ] as const)("quality %i: a %ix%i video is above it: %s", (alwaysQuality, width, height, above) => {
+      updateUiPreferences({ serverTranscoding: "always", alwaysQuality });
+      expect(alwaysQualityIndex()).toBe(alwaysQuality);
+      expect(exceedsAlwaysQuality(sized(width, height))).toBe(above);
+    });
+
+    it("holds nothing with no size, no permission, or at another level", () => {
+      updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+      expect(exceedsAlwaysQuality(sized())).toBe(false);
+      expect(exceedsAlwaysQuality(sized(3840, 2160, false))).toBe(false);
+      for (const serverTranscoding of ["linkOrFile", "fileOnly", "never"] as const) {
+        updateUiPreferences({ serverTranscoding });
+        expect(alwaysQualityIndex()).toBeNull();
+        expect(exceedsAlwaysQuality(sized(3840, 2160))).toBe(false);
+      }
+    });
   });
 
   it("names the account when the server forbids it, whatever the device level", () => {

@@ -485,9 +485,17 @@ reads the same policy off `/Users/Me` so the setting page can say so out loud.
 
 | Level                | Rungs for the link | Files the device cannot play | Live server rung                      | Convert and Download | Uncarriable audio supplier |
 | -------------------- | ------------------ | ---------------------------- | ------------------------------------- | -------------------- | -------------------------- |
+| `always`             | yes                | yes                          | yes                                   | yes                  | yes                        |
 | `linkOrFile`         | yes                | yes                          | yes                                   | yes                  | yes                        |
 | `fileOnly` (default) | no                 | yes                          | yes                                   | yes                  | yes                        |
 | `never`              | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
+
+`always` is `linkOrFile` plus one rule: `exceedsAlwaysQuality` (a video larger
+than `alwaysQuality`, 1080p, 720p or 480p) closes the engine gate in
+`planLaneGates`, so the video opens on the server lane whatever the link. The
+Transcoding Quality preset is not read at this level. Live channels and held
+files are outside it, and the download sheet asks `predictPlaybackLane` with
+`forDownload`, so Original stays offered beside its 1080p, 720p and 480p.
 
 `fileOnly` is `linkRungsAllowed` false: `offeredTierRungs` declares no rung
 unless the session is a server-video gateway, so the master is the copy alone,

@@ -11,6 +11,7 @@ describe("uiPreferences", () => {
       devicePosters: true,
       scrubThumbnails: true,
       serverTranscoding: "fileOnly",
+      alwaysQuality: 3,
       cardTheme: { id: "gold", name: "", accent: "#FFC312" },
       background: "artwork",
       customBackground: null,
@@ -52,6 +53,11 @@ describe("uiPreferences", () => {
     expect(parseUiPreferences(JSON.stringify({ version: 1, serverTranscoding: "never" })).serverTranscoding).toBe("never");
     expect(parseUiPreferences(JSON.stringify({ version: 2, serverTranscoding: "linkOrFile" })).serverTranscoding).toBe("linkOrFile");
     expect(parseUiPreferences(JSON.stringify({ version: 1, serverTranscoding: "linkOrFile" })).version).toBe(2);
+  });
+
+  it("reads back Always and its own quality, and falls back on 1080p for one it does not offer", () => {
+    expect(parseUiPreferences(JSON.stringify({ version: 2, serverTranscoding: "always", alwaysQuality: 0 }))).toMatchObject({ serverTranscoding: "always", alwaysQuality: 0 });
+    for (const alwaysQuality of [1, 4, 5, "2"]) expect(parseUiPreferences(JSON.stringify({ alwaysQuality })).alwaysQuality).toBe(3);
   });
 
   it("reads the card size as any zoom from the smallest card up to the trusted largest, and falls back on 1 otherwise", () => {

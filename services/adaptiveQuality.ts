@@ -1,13 +1,15 @@
 import { QUALITY_PRESETS, QualityMode } from "./jellyfin/constants";
 
-/**
- * Live variant cap for a gateway (Slipstream) session, applied through RNV's
- * `maxBitRate` → AVPlayerItem.preferredPeakBitRate (applied live by RCTVideo.swift
- * setMaxBitRate). A pinned preset caps which variant AVPlayer may pick,
- * making pins seamless; Auto leaves the ladder free.
- */
+/** Stereo AAC bitrate for the audio-lo group when the link is below the smallest copy-audio rung. */
+export const SURVIVAL_AUDIO_BITRATE = 96_000;
+/** The 64px picture a server audio rendition arrives beside (measured: 16 to 18 KB of a 6s segment). */
+export const AUDIO_CARRIER_BITRATE = 24_000;
+/** Every rung rides the stereo audio-lo group; surround comes from the copy. */
+export const RUNG_AUDIO_BANDWIDTH = SURVIVAL_AUDIO_BITRATE + AUDIO_CARRIER_BITRATE;
+
+/** A gateway session's `maxBitRate`: a pinned preset plus the audio every rung declares in its BANDWIDTH; Auto leaves the ladder free. */
 export function gatewayMaxBitRate(quality: { mode: QualityMode; bitrate: number }): number | undefined {
-  return quality.mode === "fixed" ? quality.bitrate : undefined;
+  return quality.mode === "fixed" ? quality.bitrate + RUNG_AUDIO_BANDWIDTH : undefined;
 }
 
 export const FLOOR_INDEX = 0;
@@ -17,7 +19,7 @@ export const BW_UP_TRUST = 0.7;
 
 /**
  * Entry preset for a session. Original (stream copy, "no server work") is kept
- * whenever the measured link carries the SOURCE bitrate at 70% trust — its
+ * whenever the measured link carries the SOURCE bitrate at 70% trust: its
  * preset bitrate is a 120Mbps sentinel no real file reaches, so the source's
  * own rate is the honest requirement. Otherwise the highest capped preset the
  * measurement supports.

@@ -30,6 +30,8 @@ export interface LaneGatesInput {
   hasTriedTranscoding: boolean;
   /** The engine lane is spent for this held item, so subtitles stop being a reason to reach it. */
   heldEngineSpent: boolean;
+  /** The Always level has the server convert this video. */
+  exceedsAlwaysQuality?: boolean;
   /** Text subtitles this app found and keeps on the device for the item. */
   deviceTextSubtitles?: number;
 }
@@ -104,6 +106,7 @@ export function planLaneGates(input: LaneGatesInput): LaneGates {
   const heldNeedsEngineForSubs = hasImageSubs || deviceTextSubtitles > 0 || (heldConverted ? hasTextSubs : textSubtitles.some((stream) => stream.IsExternal === true));
   const subtitlesWantEngine = (!heldAsMp4 || heldConverted) && !input.heldEngineSpent && (heldOnDisk ? heldNeedsEngineForSubs : hasImageSubs || hasTextSubs);
 
+  const serverHolds = networkVideo && input.exceedsAlwaysQuality === true;
   const leavesDirectPlay = networkVideo || live || cannotDirectPlay || subtitlesWantEngine;
 
   return {
@@ -124,8 +127,8 @@ export function planLaneGates(input: LaneGatesInput): LaneGates {
     leavesDirectPlay,
     hasLiveStreamUrl: Boolean(details.liveStreamUrl),
     // A held file is exempt: sending a download to the server is what it was taken to avoid.
-    asksRememberedVerdict: leavesDirectPlay && !live && !input.hasTriedTranscoding && !heldOnDisk,
-    engineGate: leavesDirectPlay && (live || !input.hasTriedTranscoding) && !input.heldEngineSpent,
+    asksRememberedVerdict: leavesDirectPlay && !live && !input.hasTriedTranscoding && !heldOnDisk && !serverHolds,
+    engineGate: leavesDirectPlay && !serverHolds && (live || !input.hasTriedTranscoding) && !input.heldEngineSpent,
   };
 }
 

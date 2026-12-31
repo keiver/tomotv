@@ -55,6 +55,30 @@ const audioItem = (codec: string, container: string): JellyfinVideoItem =>
     MediaStreams: [{ Type: "Audio", Codec: codec, Index: 0 }],
   }) as JellyfinVideoItem;
 
+describe("a video above the Always quality", () => {
+  it("goes to the server though the engine would take it, and asks for no verdict", () => {
+    expect(pick(mkvItem(), { exceedsAlwaysQuality: true })).toMatchObject({ mode: "transcode", unplayable: null });
+    const gates = planLaneGates({
+      details: mkvItem(),
+      decodeSupport: null,
+      measuredBps: null,
+      heldOnDisk: false,
+      heldAsMp4: false,
+      directPlayFailed: false,
+      hasTriedTranscoding: false,
+      heldEngineSpent: false,
+      exceedsAlwaysQuality: true,
+    });
+    expect(gates.asksRememberedVerdict).toBe(false);
+  });
+
+  it("stays on the device when it is a download or a live channel", () => {
+    expect(pick(mp4Item([]), { exceedsAlwaysQuality: true, heldOnDisk: true }).mode).toBe("direct");
+    const live = { ...mkvItem(), liveStreamUrl: "http://a/ch.ts", MediaSources: [{ Id: "item1", Container: "ts", IsInfiniteStream: true }] } as JellyfinVideoItem;
+    expect(pick(live, { exceedsAlwaysQuality: true }).mode).toBe("localRemux");
+  });
+});
+
 describe("lane selection", () => {
   it("routes a network H.264 MP4 with no subtitles through the gateway", () => {
     expect(pick(mp4Item([])).mode).toBe("localRemux");

@@ -1,4 +1,5 @@
 import { AmbientBackground } from "@/components/ambient-background";
+import { AlwaysQualityList } from "@/components/settings/AlwaysQualityList";
 import { ListRow } from "@/components/settings/ListRow";
 import { ServerTranscodingFooter } from "@/components/settings/ServerTranscodingFooter";
 import { StreamingQuality } from "@/components/settings/StreamingQuality";
@@ -65,7 +66,8 @@ export default function TranscodingScreen() {
         })}
         <ServerTranscodingFooter permissions={permissions} />
       </View>
-      {showQuality ? (
+      {showQuality && serverTranscoding === "always" ? <AlwaysQualityList /> : null}
+      {showQuality && serverTranscoding !== "always" ? (
         <View onLayout={IS_TV ? (event) => setQualityTop(event.nativeEvent.layout.y) : undefined}>
           <StreamingQuality availableHeight={IS_TV ? Math.max(0, viewportHeight - pagePadding.paddingTop - pagePadding.paddingBottom - qualityTop) : undefined} />
         </View>

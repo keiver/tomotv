@@ -13,7 +13,8 @@ Settled decisions: never re-propose them. `CLAUDE.md` imports this file, so it l
 
 ## Streaming and live TV
 
-- If the link carries the original file (at least 1.2x its bitrate), never use a lower server quality or a server transcode.
+- If the link carries the original file (at least 1.2x its bitrate), never use a lower server quality or a server transcode. The Always level is the one exception.
+- Always (Server transcoding) sends every video larger than its own picked quality to the server at that quality, on any link. One setting, its pick stored apart from Transcoding Quality; no on-device SDR size setting beside it. Live TV is outside it, and a download keeps the quality picked in its own sheet (Original, 1080p, 720p or 480p).
 - A hardware tuner (HDHomeRun behind Jellyfin, `isHardwareTunerSource`) opens only for the viewer playing a channel: never for a card picture, a focus preview, a ring neighbour or a multiview spot Tomo filled (a spot the viewer filled opens it like the player). Its card's picture comes off the playing session (`refreshLiveFrameWhilePlaying`). Issue 116.
 
 ## Jellyfin and downloads

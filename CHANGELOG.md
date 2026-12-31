@@ -8,6 +8,7 @@ All notable changes to Tomo TV are documented here.
 
 - HDR video plays on a screen set to SDR. For HDR10, HLG and Dolby Vision with a compatible base layer, the master lists the original and an SDR variant converted on the device at the source size, and the player picks one. Not for Live TV or Dolby Vision profile 5 (issue 126, `@keiver/tomo-engine@1.9.0`). Thanks to @fxousselin for diagnosing the stall on an Apple TV with an SDR television and writing the first VideoToolbox conversion ([#127](https://github.com/keiver/tomotv/pull/127))
 - Progress and watched marks set on another device update the cards already loaded and Continue Watching while Home is mounted, from the server's `UserDataChanged` websocket message. Thanks to @fxousselin for the shared server socket and the Continue Watching sync ([#128](https://github.com/keiver/tomotv/pull/128))
+- Server transcoding has a fourth level, Always, with its own quality: 1080p, 720p or 480p. A video larger than the pick is converted by the server on any connection; the rest play the original. Live TV is not affected, and a download keeps the quality picked in its own sheet. The settings page says whether the server has tone mapping enabled, which decides the colors of a converted HDR video
 
 ### Fixed
 
@@ -22,6 +23,8 @@ All notable changes to Tomo TV are documented here.
 - A video resumed deep in a file is read from the resume point, where the engine read from the start until the player asked (`@keiver/tomo-engine@1.9.0`)
 - Audio served as separate tracks: each track is cut at its own first packet on or after a segment boundary (`@keiver/tomo-engine@1.9.0`)
 - The player's forward buffer for a video the engine serves follows the file's bitrate from the start: 18.6 s held ahead on a 90.9 Mb/s file on Apple TV, where it held 37.0 s
+- The server's 1080p stream is requested at 6.1 Mb/s. At 6 Mb/s Jellyfin scaled it to 1280 wide
+- A Transcoding Quality limit counts the audio beside the video, so Up to 720p and Up to 480p reach the stream of that size instead of the one below
 - Apple TV: the ended video no longer replays when Up Next closes
 - Apple TV: Show In Folder opens a folder on the same rows as browsing to it
 - Apple TV: on a folder that failed to load, Retry and the bar's Home button link to each other, and the bar's other controls are hidden. Filters stays while a filter is on

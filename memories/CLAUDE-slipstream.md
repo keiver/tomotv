@@ -41,6 +41,8 @@ We are the only client architecture that IS the HLS server. That is the moat.
     `probeTier` transcode, and the tier report says `copy`. The server is the file host there. The
     old 3x lead with the rungs listed beside the copy let AVPlayer drop to them: on a 200+ Mb/s
     link T105 (91 Mb/s) opened on rung 6, fell to t1 at 15.9s and played at 23.5s.
+  - The Always level is the exception: a video above the picked quality opens a server-video session,
+    which never lists the copy.
   - Under 1.2x a rung leads and the copy stays listed for AVPlayer to climb to.
   - One video job and one audio job at open: `probeTier` proves the rung `chooseOpeningRung` picks,
     and another rung's init is refused (503) while the opening segment is still coming, since a hold
@@ -88,7 +90,9 @@ link` (`openingRungShare`, `chooseOpeningRung`), so t0 up to 2 Mb/s and 480p at 
 ## The ladder (services/localRemux.ts)
 
 `SLIPSTREAM_LADDER`, ascending: 140k and 240k at 256x144, 400k at 426x240,
-800k at 640x360, 1.5M at 854x480, 4M at 1280x720, 6M at 1920x1080. A rung is
+800k at 640x360, 1.5M at 854x480, 4M at 1280x720, 6.1M at 1920x1080 (Jellyfin's `ResolutionNormalizer` answers
+6 Mb/s and under with 1280 wide). At the Always level the ladder ends at the
+picked quality, and a video above it gets the rung of that quality alone. A rung is
 offered when `rung + 120k < primaryBandwidth * 0.85`: 96k for AAC plus a
 24k video-carrier allowance. Unknown primary bandwidth keeps the candidate
 rungs; server-only playback retains the full ladder if filtering removes
