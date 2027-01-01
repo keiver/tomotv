@@ -711,7 +711,7 @@
   "settings.quality.max540Hint": "Lower detail, saves data",
   "settings.quality.max480Hint": "Lowest detail, least data",
   "settings.syncplaySubtitle": "Play in sync with others",
-  "settings.transcodeFooter": "The highest quality the server converts to. Original files always play in full quality.",
+  "settings.transcodeFooter": "When your server has to convert a video, it won't go above this quality. Videos that don't need converting play at full quality.",
   "settings.none": "None",
   "settings.thisDevice": "This {device}",
   "settings.removeThisDevice": "Remove this {device}'s diagnostics?",

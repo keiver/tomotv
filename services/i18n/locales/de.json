@@ -711,7 +711,7 @@
   "settings.quality.max540Hint": "Weniger Details, spart Daten",
   "settings.quality.max480Hint": "Wenig Details, minimaler Verbrauch",
   "settings.syncplaySubtitle": "Synchron mit anderen abspielen",
-  "settings.transcodeFooter": "Die höchste Qualität, in die der Server umwandelt. Originaldateien laufen immer in voller Qualität.",
+  "settings.transcodeFooter": "Wenn dein Server ein Video umwandeln muss, geht er nicht über diese Qualität hinaus. Videos, die nicht umgewandelt werden müssen, laufen in voller Qualität.",
   "settings.none": "Keine",
   "settings.thisDevice": "Dieses {device}",
   "settings.removeThisDevice": "Diagnose von diesem {device} entfernen?",

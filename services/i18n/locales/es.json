@@ -711,7 +711,7 @@
   "settings.quality.max540Hint": "Menos detalle, ahorra datos",
   "settings.quality.max480Hint": "Mínimo detalle, menos datos",
   "settings.syncplaySubtitle": "Reproducir sincronizado con otros",
-  "settings.transcodeFooter": "La calidad máxima a la que convierte el servidor. Los archivos originales siempre se reproducen con calidad completa.",
+  "settings.transcodeFooter": "Cuando tu servidor tiene que convertir un vídeo, no supera esta calidad. Los vídeos que no necesitan conversión se reproducen a máxima calidad.",
   "settings.none": "Ninguno",
   "settings.thisDevice": "Este {device}",
   "settings.removeThisDevice": "¿Eliminar los diagnósticos de este {device}?",
