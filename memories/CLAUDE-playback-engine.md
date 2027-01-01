@@ -490,9 +490,13 @@ reads the same policy off `/Users/Me` so the setting page can say so out loud.
 | `fileOnly` (default) | no                 | yes                          | yes                                   | yes                  | yes                        |
 | `never`              | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
 
-`always` is `linkOrFile` plus one rule: `exceedsAlwaysQuality` (a video larger
-than `alwaysQuality`, 1080p, 720p or 480p) closes the engine gate in
-`planLaneGates`, so the video opens on the server lane whatever the link. The
+`always` is `linkOrFile` plus one rule: `alwaysConverts` (any video of an
+account allowed to transcode) closes the engine gate in `planLaneGates`, so the
+video opens on the server lane whatever the link, on the one rung of
+`alwaysQuality` (1080p, 720p or 480p). That rung is asked for with
+`AllowVideoStreamCopy=false`: Jellyfin 12.2 otherwise copies an H.264 file that
+fits, cut at the file's own keyframes and off its playlist (measured: an MP4
+1.5 s off at the second segment, an MKV 10 s off by the third after a resume). The
 Transcoding Quality preset is not read at this level. Live channels and held
 files are outside it, and the download sheet asks `predictPlaybackLane` with
 `forDownload`, so Original stays offered beside its 1080p, 720p and 480p.

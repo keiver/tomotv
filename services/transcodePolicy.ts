@@ -3,7 +3,6 @@
  * server writes into the item (SupportsTranscoding), capped by the level chosen on this device.
  */
 import { playbackMediaStreams } from "@/services/jellyfin/audioTracks";
-import { QUALITY_PRESETS } from "@/services/jellyfin/constants";
 import { serverVideoTranscodingAllowed } from "@/services/jellyfin/media";
 import { getUiPreferences } from "@/services/uiPreferences";
 import type { JellyfinVideoItem } from "@/types/jellyfin";
@@ -33,13 +32,8 @@ export function alwaysQualityIndex(): number | null {
   return serverTranscoding === "always" ? alwaysQuality : null;
 }
 
-/** At Always, whether this video is larger than the picked quality. An upright video is measured on its side. */
-export function exceedsAlwaysQuality(item: JellyfinVideoItem | null | undefined): boolean {
-  const index = alwaysQualityIndex();
-  if (index === null || !item || !serverVideoTranscodingAllowed(item)) return false;
-  const video = playbackMediaStreams(item).find((stream) => stream.Type === "Video");
-  const width = video?.Width ?? 0;
-  const height = video?.Height ?? 0;
-  const limit = QUALITY_PRESETS[index];
-  return Math.max(width, height) > (limit.width ?? Infinity) || Math.min(width, height) > (limit.height ?? Infinity);
+/** At Always the server converts every video of an account it lets transcode. */
+export function alwaysConverts(item: JellyfinVideoItem | null | undefined): boolean {
+  if (alwaysQualityIndex() === null || !item || !serverVideoTranscodingAllowed(item)) return false;
+  return playbackMediaStreams(item).some((stream) => stream.Type === "Video");
 }

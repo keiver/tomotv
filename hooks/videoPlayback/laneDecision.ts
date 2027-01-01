@@ -31,7 +31,7 @@ export interface LaneGatesInput {
   /** The engine lane is spent for this held item, so subtitles stop being a reason to reach it. */
   heldEngineSpent: boolean;
   /** The Always level has the server convert this video. */
-  exceedsAlwaysQuality?: boolean;
+  alwaysConverts?: boolean;
   /** Text subtitles this app found and keeps on the device for the item. */
   deviceTextSubtitles?: number;
 }
@@ -106,7 +106,7 @@ export function planLaneGates(input: LaneGatesInput): LaneGates {
   const heldNeedsEngineForSubs = hasImageSubs || deviceTextSubtitles > 0 || (heldConverted ? hasTextSubs : textSubtitles.some((stream) => stream.IsExternal === true));
   const subtitlesWantEngine = (!heldAsMp4 || heldConverted) && !input.heldEngineSpent && (heldOnDisk ? heldNeedsEngineForSubs : hasImageSubs || hasTextSubs);
 
-  const serverHolds = networkVideo && input.exceedsAlwaysQuality === true;
+  const serverHolds = networkVideo && input.alwaysConverts === true;
   const leavesDirectPlay = networkVideo || live || cannotDirectPlay || subtitlesWantEngine;
 
   return {

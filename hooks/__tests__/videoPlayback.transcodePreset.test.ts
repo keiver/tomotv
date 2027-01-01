@@ -40,7 +40,7 @@ describe("planTranscodePreset", () => {
 
   it("opens at the Always quality itself whatever the link measured", () => {
     for (const measuredBps of [null, 1_000_000]) {
-      expect(planTranscodePreset({ ...base, mode: "fixed", qualityIndex: 2, measuredBps, exceedsAlwaysQuality: true })).toMatchObject({ startIndex: 2, preset: QUALITY_PRESETS[2] });
+      expect(planTranscodePreset({ ...base, mode: "fixed", qualityIndex: 2, measuredBps, alwaysConverts: true })).toMatchObject({ startIndex: 2, preset: QUALITY_PRESETS[2] });
     }
   });
 

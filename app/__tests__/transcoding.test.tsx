@@ -131,14 +131,14 @@ describe("Server transcoding page", () => {
   });
 
   it.each([
-    [true, "Your server converts larger ones. Tone mapping is enabled, so HDR keeps its colors.", COLORS.SUCCESS],
-    [false, "Your server converts larger ones. Tone mapping is disabled. Turn it on in the Jellyfin dashboard, or HDR may look washed out.", COLORS.DESTRUCTIVE_SOFT],
+    [true, "Tone mapping is enabled, so HDR keeps its colors.", COLORS.SUCCESS],
+    [false, "Tone mapping is disabled. Turn it on in the Jellyfin dashboard, or HDR may look washed out.", COLORS.DESTRUCTIVE_SOFT],
   ])("states the server's tone mapping in the Always quality footer when it is %s", async (answer, text, ink) => {
     mockToneMapping.mockResolvedValue(answer);
     updateUiPreferences({ serverTranscoding: "always" });
     const tree = mount();
     await act(async () => {});
-    expect(footer(tree)).toEqual({ text: `Videos at or below this quality play the original file on this device. ${text}`, ink });
+    expect(footer(tree)).toEqual({ text: `Your server converts every video. Larger ones are scaled down to this quality. ${text}`, ink });
   });
 
   it("leaves tone mapping out of the footer when it is unknown", async () => {
@@ -146,7 +146,7 @@ describe("Server transcoding page", () => {
     updateUiPreferences({ serverTranscoding: "always" });
     const tree = mount();
     await act(async () => {});
-    expect(tree.root.findAllByProps({ children: "Videos at or below this quality play the original file on this device. Your server converts larger ones." }).length).toBeGreaterThan(0);
+    expect(tree.root.findAllByProps({ children: "Your server converts every video. Larger ones are scaled down to this quality." }).length).toBeGreaterThan(0);
   });
 
   it.each([

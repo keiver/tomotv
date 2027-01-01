@@ -2263,35 +2263,49 @@ describe("startLocalRemux Slipstream tier config", () => {
         [3, 1080],
         [2, 720],
         [0, 480],
-      ] as const)("lists quality %i alone for a larger video, even one of fewer bits than that rung", (alwaysQuality, height) => {
+      ] as const)("lists quality %i alone for a video of any size or bitrate", (alwaysQuality, height) => {
         updateUiPreferences({ serverTranscoding: "always", alwaysQuality });
         expect(offeredTierRungs(sized(3840, 2160), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
         expect(offeredTierRungs(sized(3840, 2160, 1_000_000), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
+        expect(offeredTierRungs(sized(640, 360, 800_000), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
       });
 
-      it("keeps the original beside the smaller rungs for a video at the quality", async () => {
+      it.each([
+        [3840, 2160],
+        [1280, 720],
+        [640, 360],
+      ])("predicts the server for a %ix%i video, and the device for its download or a held file", async (width, height) => {
         updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 2 });
-        expect(offeredTierRungs(sized(1280, 720)).length).toBeGreaterThan(1);
-        expect(offeredTierRungs(sized(1280, 720)).at(-1)?.height).toBe(720);
-        await expect(predictPlaybackLane(sized(1280, 720))).resolves.toMatchObject({ lane: "copy" });
-      });
-
-      it("predicts the server for a larger video, and the device for its download or a held file", async () => {
-        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
-        await expect(predictPlaybackLane(sized(3840, 2160))).resolves.toEqual({ lane: "server", smallFeedFirst: false });
-        await expect(predictPlaybackLane(sized(3840, 2160), { forDownload: true })).resolves.toMatchObject({ lane: "copy" });
+        await expect(predictPlaybackLane(sized(width, height))).resolves.toEqual({ lane: "server", smallFeedFirst: false });
+        await expect(predictPlaybackLane(sized(width, height), { forDownload: true })).resolves.toMatchObject({ lane: "copy" });
         mockPlaysFromDisk.mockReturnValue(true);
-        const held = await predictPlaybackLane(sized(3840, 2160));
+        const held = await predictPlaybackLane(sized(width, height));
         mockPlaysFromDisk.mockReturnValue(false);
         expect(held).toMatchObject({ lane: "copy" });
       });
 
-      it("bounds both sides of the picture it asks for, turned for an upright video", async () => {
+      it("predicts the device for an account that may not transcode", async () => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+        const denied = { ...sized(3840, 2160), MediaSources: [{ Id: "item1", Container: "mkv", Bitrate: 20_000_000, SupportsTranscoding: false }] } as JellyfinVideoItem;
+        await expect(predictPlaybackLane(denied)).resolves.toMatchObject({ lane: "copy" });
+      });
+
+      it("bounds both sides of the picture it asks for, turned for an upright video, and has the server convert it", async () => {
         updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
         await startLocalRemux(sized(2880, 2160), undefined, undefined, { serverVideoOnly: true });
-        expect(mockStartRemux.mock.calls[0][0].tiers.at(-1).playlistUrl).toContain("&MaxWidth=1920&MaxHeight=1080&");
+        expect(mockStartRemux.mock.calls[0][0].tiers).toHaveLength(1);
+        expect(mockStartRemux.mock.calls[0][0].tiers[0].playlistUrl).toContain("&MaxWidth=1920&MaxHeight=1080&AllowVideoStreamCopy=false&");
         await startLocalRemux(sized(2160, 3840), undefined, undefined, { serverVideoOnly: true });
-        expect(mockStartRemux.mock.calls[1][0].tiers.at(-1).playlistUrl).toContain("&MaxWidth=1080&MaxHeight=1920&");
+        expect(mockStartRemux.mock.calls[1][0].tiers[0].playlistUrl).toContain("&MaxWidth=1080&MaxHeight=1920&AllowVideoStreamCopy=false&");
+        await startLocalRemux(sized(640, 360, 800_000), undefined, undefined, { serverVideoOnly: true });
+        expect(mockStartRemux.mock.calls[2][0].tiers).toHaveLength(1);
+        expect(mockStartRemux.mock.calls[2][0].tiers[0].playlistUrl).toContain("&MaxWidth=1920&MaxHeight=1080&AllowVideoStreamCopy=false&");
+      });
+
+      it("leaves stream copy alone on the rungs of the other levels", async () => {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
+        await startLocalRemux(sized(3840, 2160), undefined, undefined, { serverVideoOnly: true });
+        for (const tier of mockStartRemux.mock.calls[0][0].tiers) expect(tier.playlistUrl).not.toContain("AllowVideoStreamCopy");
       });
     });
 

@@ -24,7 +24,7 @@ import {
 import { EMPTY_RECORDING_MESSAGE, holdsNoVideo, mayHoldNoVideo } from "@/hooks/videoPlayback/emptyRecording";
 import { alignSubtitleTiming as engineAlignSubtitleTiming, playerSourceUrl, setSubtitleTimeOffset, type SubtitleAlignment } from "@keiver/tomo-engine";
 import { LIVE_POOR_START_WINDOW_MS, LIVE_START_STEPS, LivePlayback, liveStartBufferSeconds, noteLiveCleanStart, noteLiveStall, stepLiveStartBuffer } from "@keiver/tomo-live";
-import { alwaysQualityIndex, exceedsAlwaysQuality, linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock, type ServerTranscodeBlock } from "@/services/transcodePolicy";
+import { alwaysConverts, alwaysQualityIndex, linkRungsAllowed, serverTranscodeAllowed, serverTranscodeBlock, type ServerTranscodeBlock } from "@/services/transcodePolicy";
 import { heldImageSubtitleForOrdinal, playsConverted, playsFromDisk, playsRepackaged } from "@/services/downloads/localSource";
 import { usePlaybackReporter, type CreditsStart } from "./usePlaybackReporter";
 import { audioPlayerManager } from "@/services/audioPlayerManager";
@@ -747,7 +747,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         directPlayFailed: directPlayFailedRef.current,
         hasTriedTranscoding,
         heldEngineSpent: heldEngineSpentRef.current,
-        exceedsAlwaysQuality: exceedsAlwaysQuality(details),
+        alwaysConverts: alwaysConverts(details),
         deviceTextSubtitles: live ? 0 : deviceSubtitles(getCachedConfig().server, videoId).length,
       });
       const { audioOnly, hasTextSubs, textSubtitles, burnInStream } = gates;
@@ -1139,7 +1139,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
             stallFallback: stallFallbackRef.current,
             measuredBps,
             sourceBitrateBps: details.MediaSources?.[0]?.Bitrate ?? null,
-            exceedsAlwaysQuality: exceedsAlwaysQuality(details),
+            alwaysConverts: alwaysConverts(details),
           });
           if (plan.reason === "stallFallback") stallFallbackRef.current = false;
           preparedPreset = plan.preset;
@@ -1493,7 +1493,7 @@ export function useVideoPlayback(config: VideoPlaybackConfig): VideoPlaybackResu
         const openEngineLane = async (serverVideoOnly = false): Promise<boolean> => {
           enterGateway();
           if (serverVideoOnly) preparedMode = "transcode";
-          // At Always the ladder itself ends at the picked quality, so the link still moves the cap under it.
+          // At Always the master holds the one rung of its own quality, which the Transcoding Quality pin does not cap.
           if (alwaysQualityIndex() === null && !serverDenied && !isLiveRef.current && (serverVideoOnly || (slipstreamEligible(details) && linkRungsAllowed(details))) && !playsFromDisk(videoId)) {
             const quality = await getQualitySettings();
             if (requestIdRef.current !== currentRequestId) return false;

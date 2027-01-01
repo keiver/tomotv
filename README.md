@@ -70,8 +70,8 @@ such measurements on the same app build keep that file on the server for 30
 minutes.
 
 When the server may be asked at all is a setting, Settings > Server
-transcoding: **Always** for every video larger than the quality picked under
-it, **When needed** for files the device cannot play and smaller
+transcoding: **Always** for every video, at the quality picked under it or
+smaller, **When needed** for files the device cannot play and smaller
 streams on a slow connection, **Only for unsupported files** (the default),
 where a slow connection waits on the original, or **Off**. The account's own
 transcoding permission on the server overrides all four.
@@ -98,10 +98,10 @@ transcoding permission on the server overrides all four.
 - **Scrubbing** shows the file's own keyframes, read from the original. A
   picture larger than 1080p is scaled to 1080p and an HDR picture is converted
   to standard range first.
-- **Quality.** Auto plays the original alone when the connection can carry it,
-  except a video the Always level converts.
+- **Quality.** Auto plays the original alone when the connection can carry it.
+  At Always the server converts every video instead.
   On a slower connection the playlist adds smaller server streams, if the
-  account is allowed to transcode and Server transcoding is at When needed or Always, and
+  account is allowed to transcode and Server transcoding is at When needed, and
   AVPlayer switches between them and the original; a refused server stream
   leaves the original alone. The connection is timed on real files: Settings
   reads ten seconds of one in the library.

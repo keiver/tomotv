@@ -20,7 +20,7 @@ export interface PresetPlanInput {
   measuredBps: number | null;
   sourceBitrateBps: number | null;
   /** The Always level converts this video to the pin itself, whatever the link measured. */
-  exceedsAlwaysQuality?: boolean;
+  alwaysConverts?: boolean;
 }
 
 export interface PresetPlan {
@@ -53,7 +53,7 @@ export function planTranscodePreset(input: PresetPlanInput): PresetPlan {
     };
   }
 
-  const startIndex = input.exceedsAlwaysQuality ? input.qualityIndex : pickStartupIndex(input.measuredBps, input.qualityIndex, input.sourceBitrateBps);
+  const startIndex = input.alwaysConverts ? input.qualityIndex : pickStartupIndex(input.measuredBps, input.qualityIndex, input.sourceBitrateBps);
   return {
     preset: QUALITY_PRESETS[startIndex],
     reason: "pinned",

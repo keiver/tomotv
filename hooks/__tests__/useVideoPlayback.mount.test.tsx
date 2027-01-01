@@ -2683,14 +2683,17 @@ describe("useVideoPlayback (mounted)", () => {
       await act(async () => renderer.unmount());
     });
 
-    it("opens a video above the Always quality on the server gateway, leaving the cap to the link", async () => {
+    it.each([
+      ["above", { Codec: "hevc", Width: 3840, Height: 2160 }],
+      ["under", { Codec: "h264", Width: 1280, Height: 720 }],
+    ])("opens a video %s the Always quality on the server gateway, leaving the cap to the link", async (_side, video) => {
       updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
       try {
         (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
         mockCanRemux.mockResolvedValue(true);
         mockTierDeclared = true;
         (getQualitySettings as jest.Mock).mockResolvedValue({ mode: "fixed", index: 0, bitrate: 1_500_000 });
-        mockDetails.mockResolvedValue(videoItem({ MediaStreams: [{ Type: "Video", Index: 0, Codec: "hevc", Width: 3840, Height: 2160 }] }));
+        mockDetails.mockResolvedValue(videoItem({ MediaStreams: [{ Type: "Video", Index: 0, ...video }] }));
         const { ref, renderer } = await mount({ videoId: "video-1" });
         expect(mockCanRemux).not.toHaveBeenCalled();
         expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);

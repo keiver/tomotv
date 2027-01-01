@@ -55,7 +55,7 @@ import { getAudioPreferenceSync } from "@/services/audioPreference";
 import { getSubtitleUrl, isImageBasedSubtitleCodec, isTextSidecar } from "@/services/jellyfin/subtitles";
 import { deviceDecodes, isLiveSource, sourceVideoRange } from "@/services/jellyfin/media";
 import { RUNG_AUDIO_BANDWIDTH, SURVIVAL_AUDIO_BITRATE } from "@/services/adaptiveQuality";
-import { alwaysQualityIndex, exceedsAlwaysQuality, linkRungsAllowed, serverTranscodeAllowed } from "@/services/transcodePolicy";
+import { alwaysConverts, alwaysQualityIndex, linkRungsAllowed, serverTranscodeAllowed } from "@/services/transcodePolicy";
 import { rememberedVerdict } from "@/services/engineVerdicts";
 import { localMediaUri, localSubtitleUri, playsFromDisk } from "@/services/downloads/localSource";
 import { deviceSubtitleIndex, deviceSubtitles } from "@/services/subtitles/store";
@@ -262,7 +262,7 @@ export function slipstreamInputBandwidth(videoItem: JellyfinVideoItem): number {
  * audio group) meaningfully undercuts the primary (the 0.85 rule).
  * Ascending. Empty when the file is not gateway-eligible or nothing undercuts
  * (audio-heavy tiny files), where AVPlayer would rightly refuse the rung.
- * At Always no rung is above the picked quality, and a video above it gets the rung of that quality alone.
+ * At Always a video gets the rung of the picked quality alone.
  */
 export function offeredTierRungs(videoItem: JellyfinVideoItem, options: SlipstreamOptions = {}): TierRung[] {
   if (!serverTranscodeAllowed(videoItem)) return [];
@@ -272,7 +272,7 @@ export function offeredTierRungs(videoItem: JellyfinVideoItem, options: Slipstre
   const always = alwaysQualityIndex();
   const tallest = always === null ? Infinity : (QUALITY_PRESETS[always].height ?? Infinity);
   const ladder = SLIPSTREAM_LADDER.filter((rung) => rung.height <= tallest);
-  if (serverVideoOnly && exceedsAlwaysQuality(videoItem)) return ladder.slice(-1);
+  if (serverVideoOnly && always !== null) return ladder.slice(-1);
   if (!slipstreamEligible(videoItem)) return serverVideoOnly ? ladder : [];
   const tracks = audioCatalogue(videoItem);
   const audioBandwidth = Math.max(0, ...tracks.map((track) => audioOutput(track.stream).bandwidth));
@@ -425,7 +425,7 @@ export type PlaybackLane = "copy" | "deviceTranscode" | "server" | "unplayable";
 export async function predictPlaybackLane(videoItem: JellyfinVideoItem | null, { forDownload = false }: { forDownload?: boolean } = {}): Promise<{ lane: PlaybackLane; smallFeedFirst: boolean }> {
   const lane = await (async (): Promise<PlaybackLane> => {
     const serverLane = (): PlaybackLane => (serverTranscodeAllowed(videoItem) ? "server" : "unplayable");
-    if (videoItem && !forDownload && exceedsAlwaysQuality(videoItem) && !playsFromDisk(videoItem.Id) && !isLiveSource(videoItem)) return serverLane();
+    if (videoItem && !forDownload && alwaysConverts(videoItem) && !playsFromDisk(videoItem.Id) && !isLiveSource(videoItem)) return serverLane();
     // A verdict describes streaming this file. A held file has no link to lose to, and the
     // server lane is exactly what a download exists to do without. Without the server, playback ignores it too.
     if (videoItem && serverTranscodeAllowed(videoItem) && !playsFromDisk(videoItem.Id) && !isLiveSource(videoItem) && (await rememberedVerdict(videoItem))) return serverLane();
@@ -882,14 +882,14 @@ export async function startLocalRemux(
   const streamsByIndex = new Map(mediaStreams.map((stream) => [stream.Index, stream]));
   // One server audio group: audio-lo, 96 kb/s stereo AAC, on every rung.
   const tierAudioPlan = { bandwidth: SURVIVAL_AUDIO_BITRATE, tag: "mp4a.40.2" };
-  const heldToAlways = serverVideoOnly && exceedsAlwaysQuality(videoItem);
+  const heldToAlways = serverVideoOnly && alwaysQualityIndex() !== null;
   const upright = height > width;
   // One TierConfig per offered rung, ascending.
   const tiersConfig = rungs.map((rung) => {
     const playlistUrl = getTierPlaylistUrl(
       videoItem.Id,
       videoItem,
-      heldToAlways ? { bitrate: rung.bitrate, width: upright ? rung.height : rung.width, height: upright ? rung.width : rung.height } : { bitrate: rung.bitrate, width: rung.width },
+      heldToAlways ? { bitrate: rung.bitrate, width: upright ? rung.height : rung.width, height: upright ? rung.width : rung.height, convert: true } : { bitrate: rung.bitrate, width: rung.width },
       generatePlaySessionId(),
     );
     // The rung's own kill, sent when the player leaves it; the session stop still covers every rung.

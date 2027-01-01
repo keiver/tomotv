@@ -13,7 +13,7 @@ import { ALWAYS_QUALITIES, updateUiPreferences } from "@/services/uiPreferences"
 import React from "react";
 import { Text, View } from "react-native";
 
-/** The quality the Always level converts larger videos down to. */
+/** The largest quality the Always level has the server send. */
 export function AlwaysQualityList() {
   const { alwaysQuality } = useUiPreferences();
   const toneSentence = alwaysToneFooter(useServerToneMapping());
