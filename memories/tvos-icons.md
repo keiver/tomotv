@@ -9,7 +9,7 @@ iOS/tvOS app icons, Top Shelf images, and splash assets are generated **at prebu
 
 ## Related Documentation
 
-- [`CLAUDE-apple-store-metadata.md`](./CLAUDE-apple-store-metadata.md) - Submission metadata and review notes
+- [`apple-store-metadata.md`](./apple-store-metadata.md) - Submission metadata and review notes
 - `~/@keiver/tvos-assets` - the generator lib (CLI + programmatic API + Expo plugin)
 
 ---

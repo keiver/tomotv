@@ -120,4 +120,4 @@ npm run test:playback -- --udid <UDID> --json run.json
 npm run report:playback -- --run tvOS=run.json
 ```
 
-Setup, the fixture roots, and what a misconfigured Jellyfin does to a run are in [`test/playback/CLAUDE.md`](../test/playback/CLAUDE.md).
+Setup, the fixture roots, and what a misconfigured Jellyfin does to a run are in [`test/playback/AGENTS.md`](../test/playback/AGENTS.md).

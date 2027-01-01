@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * probe-slipstream.mjs — M1 substrate verification for Slipstream
- * (memories/CLAUDE-slipstream.md).
+ * (memories/slipstream.md).
  *
  * Design premise being proven (v2 — playlist adoption): the session grid IS
  * the server's declared segment list. Jellyfin cuts transcode segments at the

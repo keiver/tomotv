@@ -11,14 +11,13 @@ Common development patterns for screens, API methods, video playback, hooks, and
 
 ## Related Documentation
 
-- [`CLAUDE-api-reference.md`](./CLAUDE-api-reference.md) - API usage examples
-- [`CLAUDE-state-management.md`](./CLAUDE-state-management.md) - State management patterns
-- [`CLAUDE-testing.md`](./CLAUDE-testing.md) - Testing patterns
-- [`CLAUDE-app-performance.md`](./CLAUDE-app-performance.md) - Performance patterns
-- [`CLAUDE-components.md`](./CLAUDE-components.md) - Component patterns
-- [`CLAUDE-development.md`](./CLAUDE-development.md) - Development workflow
-- [`CLAUDE-lessons-learned.md`](./CLAUDE-lessons-learned.md) - Lessons inform best practices
-- [`CLAUDE-multi-audio.md`](./CLAUDE-multi-audio.md) - Multi-audio implementation patterns
+- [`api-reference.md`](./api-reference.md) - API usage examples
+- [`state-management.md`](./state-management.md) - State management patterns
+- [`testing.md`](./testing.md) - Testing patterns
+- [`app-performance.md`](./app-performance.md) - Performance patterns
+- [`components.md`](./components.md) - Component patterns
+- [`development.md`](./development.md) - Development workflow
+- [`multi-audio.md`](./multi-audio.md) - Multi-audio implementation patterns
 
 ---
 
@@ -32,7 +31,7 @@ Common development patterns for screens, API methods, video playback, hooks, and
 ## Adding a New API Method
 
 1. Add the function to the matching module under `services/jellyfin/` (see the module map
-   in `CLAUDE-api-reference.md`), **not** to `services/jellyfinApi.ts`
+   in `api-reference.md`), **not** to `services/jellyfinApi.ts`
 2. Re-export it by name from `services/jellyfinApi.ts`: that barrel is the only entry
    point consumers may import
 3. Make the request with `fetchWithTimeout()` from `services/jellyfin/http.ts`: never
@@ -237,7 +236,7 @@ Only `PLAYBACK` errors trigger automatic retry (direct play, then the on-device 
 ### Codec and Streaming Strategy
 
 Summary only. The authority, including every decline reason and why it exists,
-is [`CLAUDE-playback-engine.md`](./CLAUDE-playback-engine.md).
+is [`playback-engine.md`](./playback-engine.md).
 
 - **Direct Play:** H.264, HEVC in an MP4/MOV container with no subtitles needing help
 - **On-device engine (`localRemux`):** everything else the linked FFmpeg decodes (MPEG-4, VP8, VP9, VC-1, MPEG-2, WMV, ProRes, MJPEG, FFV1 and the rest) at any bit depth, interlaced or not, audio-only files included. AV1 stream-copies where hardware decode exists
@@ -254,3 +253,11 @@ is [`CLAUDE-playback-engine.md`](./CLAUDE-playback-engine.md).
 - **Android:** Hardware back button support
 - **Web:** React Native Web with responsive design
 - **TV-Specific:** Focus management with `isTVSelectable`, directional navigation
+
+## Navigation and native views
+
+- Never push a route inside the tabs while a root screen is on top: it creates a second `(tabs)`. Pop first, wait for `whenRootStateSettles` (`hooks/useShowInFolder.ts`), then push.
+- A nested stack's first screen never gets a native back button, and a `pop()` aimed at that stack does not bubble to its parent.
+- A route's effects can run before `PlayerHost` registers. `PlayerSessionContext` holds the commands that carry intent and replays them; a new one of that kind joins `pendingRef`.
+- The native stack's transition lasts 500 ms by default, `fade` included. Set `animationDuration` when the wait shows.
+- A react-native-gesture-handler gesture cannot run beside AVKit's own recognizers. Put a gesture over the player in native code (`MacKeyCommands`).

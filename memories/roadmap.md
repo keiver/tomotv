@@ -120,7 +120,7 @@ Numbered by what each one is, not by when. Pull from any of them.
 
 ### 3.2.0 "Profiles" (next)
 
-Design of record: `CLAUDE-multiuser.md` (decided 2026-08-08). Already shipped
+Design of record: `multiuser.md` (decided 2026-08-08). Already shipped
 toward it: saved sign-ins with per-account DeviceId (2.1.0) and the Who's
 watching screen (2.2.14, `components/settings/WhoIsWatchingScreen.tsx`).
 

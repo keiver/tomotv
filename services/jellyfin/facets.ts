@@ -15,7 +15,7 @@ import { getAuthHeader, getConfig, throwRequestError } from "./session";
 /**
  * Fetch the names for one genre-entity endpoint (/Genres or /MusicGenres) scoped to a library.
  * Plain entity queries — NOT the view-root recursive item queries that Jellyfin 10.11 routes
- * through per-collection-type view builders (see CLAUDE-lessons-learned).
+ * through per-collection-type view builders (see memories/api-reference.md).
  */
 async function fetchGenreNames(config: { server: string; apiKey: string; userId: string; deviceId: string }, endpoint: "/Genres" | "/MusicGenres", parentId?: string): Promise<string[]> {
   return retryWithBackoff(

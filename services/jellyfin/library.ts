@@ -324,7 +324,7 @@ export async function fetchUserViews(): Promise<{ items: JellyfinItem[]; total?:
  * Shared by the paginated grid fetch (fetchFolderContents) and the full-set queue fetch
  * (fetchFilteredVideos) so the query shape can never drift between them.
  *
- * All shapes verified against a real Jellyfin 10.11 server (see CLAUDE-lessons-learned):
+ * All shapes verified against a real Jellyfin 10.11 server (see memories/api-reference.md):
  * - Recursive flatten of the subtree (Jellyfin web behavior).
  * - Artist filter needs IncludeItemTypes=Audio,MusicVideo; MediaTypes silently drops ArtistIds.
  *   Otherwise MediaTypes=Video,Audio,Photo,Book (IncludeItemTypes zeroes out music/musicvideos/

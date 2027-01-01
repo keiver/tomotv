@@ -591,7 +591,7 @@
         }
       },
       "tier": {
-        "description": "The server rung declared beside the engine's full-quality feed (memories/CLAUDE-slipstream.md).",
+        "description": "The server rung declared beside the engine's full-quality feed (memories/slipstream.md).",
         "properties": {
           "event": {
             "const": "tier"

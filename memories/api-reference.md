@@ -15,11 +15,11 @@ Reference for the Jellyfin API surface: server connection, video streaming, libr
 
 ## Related Documentation
 
-- [`CLAUDE-state-management.md`](./CLAUDE-state-management.md) - State managers using these APIs
-- [`CLAUDE-configuration.md`](./CLAUDE-configuration.md) - Configuration management functions
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - Common API usage patterns
-- [`CLAUDE-multi-audio.md`](./CLAUDE-multi-audio.md) - Multi-audio transcoding implementation
-- [`CLAUDE-security.md`](./CLAUDE-security.md) - API security considerations
+- [`state-management.md`](./state-management.md) - State managers using these APIs
+- [`configuration.md`](./configuration.md) - Configuration management functions
+- [`patterns.md`](./patterns.md) - Common API usage patterns
+- [`multi-audio.md`](./multi-audio.md) - Multi-audio transcoding implementation
+- [`security.md`](./security.md) - API security considerations
 
 ---
 
@@ -196,3 +196,21 @@ renditions (`SubtitleMethod=Hls` is not sent).
 - **Retry Logic:** Exponential backoff (3 attempts max)
 - **Timeouts:** 10-30 seconds per request
 - **Configuration Caching:** Synchronous URL generation
+
+## Auth
+
+- The signed-in state is `AuthProvider` and `useAuth` in `contexts/AuthContext.tsx`, over `services/jellyfin/auth.ts` and `services/jellyfin/accounts.ts`.
+- Never rename the SecureStore key `jellyfin_api_key`.
+- HTTP is allowed to every network, and it sends credentials in plain text: recommend HTTPS for a public server. Only Jellyfin servers are supported.
+
+## What the server really answers
+
+- `IncludeItemTypes` drops every kind it does not name. The lists live in `services/jellyfin/constants.ts`: add a new kind to exactly one.
+- Never show `ChildCount` for a library root, the server's number there is random. Use `fetchLibraryRootCount`.
+- A recursive query at a library root answers nothing for `IncludeItemTypes` and returns empty user data. Use `MediaTypes`, and match against `fetchFavoriteIds` and `fetchPlayedIds`.
+- A library can list videos it does not own, so its recursive query is empty. `fetchRecursiveLeaves` then asks for the direct children.
+- The server ignores `ExcludeLocationTypes`. Use `INCLUDED_LOCATION_TYPES`, and prove any new filter by inverting it.
+- `PlaybackInfo` returns 500 for Photo and Series. Fetch the item first and its sources second (`fetchItemDetails`).
+- Next up starts from the last finished item per `SeriesId ?? ParentId` (`services/nextUp.ts`). Never use `/Shows/NextUp` for it: it knows only real series.
+- Continue Watching reloads on `subscribeResumeChange` as well as on focus: a read during the closing writes misses the item just played.
+- A live channel's streams all carry `Index: -1`. Identify them by position (`audioCatalogue`).

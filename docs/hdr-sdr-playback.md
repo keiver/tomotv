@@ -22,7 +22,7 @@ On an Apple TV set to SDR output the player requested only the SDR video segment
 
 **App.** The restart into SDR, the remembered refusal and the refusal watch from the PR are gone. Its open deadline (`boundsOpen`) stays. On tvOS a failed player item reaches the normal error handling. The forward buffer preference comes from the source bit rate when a local movie binds.
 
-More detail is in [the engine notes](../memories/CLAUDE-playback-engine.md) under "HDR on a screen that refuses it".
+More detail is in [the engine notes](../memories/playback-engine.md) under "HDR on a screen that refuses it".
 
 ## Decisions
 

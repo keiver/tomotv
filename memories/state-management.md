@@ -11,8 +11,8 @@ TomoTV uses a Singleton Manager + Context wrapper pattern for global state with 
 
 ## Related Documentation
 
-- [`CLAUDE-api-reference.md`](./CLAUDE-api-reference.md) - API integration layer
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - State usage patterns
+- [`api-reference.md`](./api-reference.md) - API integration layer
+- [`patterns.md`](./patterns.md) - State usage patterns
 
 ---
 

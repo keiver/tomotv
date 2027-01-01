@@ -1,4 +1,4 @@
-# CLAUDE-security.md
+# Security
 
 **Last Updated:** January 24, 2026
 **Security Audit Completed:** January 24, 2026 (Comprehensive 7-agent audit)
@@ -12,9 +12,9 @@ Security architecture with credential storage, network security, input validatio
 
 ## Related Documentation
 
-- [`CLAUDE-configuration.md`](./CLAUDE-configuration.md) - Credential management
-- [`CLAUDE-api-reference.md`](./CLAUDE-api-reference.md) - API security
-- [`CLAUDE-testing.md`](./CLAUDE-testing.md) - Security testing
+- [`configuration.md`](./configuration.md) - Credential management
+- [`api-reference.md`](./api-reference.md) - API security
+- [`testing.md`](./testing.md) - Security testing
 
 ---
 
@@ -613,7 +613,7 @@ try {
 
 **Recommendation:** Document only (no code change needed)
 
-Add to CLAUDE.md Known Issues:
+Known issue:
 
 ```markdown
 4. **Self-Signed Certificates:** iOS allows self-signed certificates on local networks per App Transport Security policy. For production servers, use a valid SSL certificate from Let's Encrypt or similar CA.

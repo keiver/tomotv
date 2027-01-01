@@ -1,4 +1,4 @@
-# CLAUDE-components.md
+# Components
 
 **Last Updated:** October 4, 2026
 
@@ -11,9 +11,9 @@ All reusable UI components in TomoTV with optimization patterns, props, and perf
 
 ## Related Documentation
 
-- [`CLAUDE-testing.md`](./CLAUDE-testing.md) - Component tests
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - Component patterns
-- [`CLAUDE-app-performance.md`](./CLAUDE-app-performance.md) - Performance optimizations
+- [`testing.md`](./testing.md) - Component tests
+- [`patterns.md`](./patterns.md) - Component patterns
+- [`app-performance.md`](./app-performance.md) - Performance optimizations
 
 ---
 
@@ -258,3 +258,7 @@ When using grid items in FlatList:
 | Text Primary   | `#FFFFFF` | Headings, important text                 |
 | Text Secondary | `#8E8E93` | Subtitles, labels                        |
 | Text Tertiary  | `#636366` | Captions, hints                          |
+
+## Glass
+
+- Never animate opacity on a parent of a glass view: fade its content instead. A spring never lands exactly on 1, so the glass stays broken after it settles.

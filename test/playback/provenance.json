@@ -19,12 +19,12 @@
     },
     "T07": {
       "origin": "blender-open-movie",
-      "evidence": "Sintel, per memories/CLAUDE-testing.md; container retagged by the 2026-08-07 merge",
+      "evidence": "Sintel, per memories/testing.md; container retagged by the 2026-08-07 merge",
       "redistributable": "license version unverified"
     },
     "T08": {
       "origin": "blender-open-movie",
-      "evidence": "Sintel, per memories/CLAUDE-testing.md; container retagged by the 2026-08-07 merge",
+      "evidence": "Sintel, per memories/testing.md; container retagged by the 2026-08-07 merge",
       "redistributable": "license version unverified"
     },
     "T09": {
@@ -44,7 +44,7 @@
     },
     "T11": {
       "origin": "blender-open-movie",
-      "evidence": "Sintel, per memories/CLAUDE-testing.md; container retagged by the 2026-08-07 merge",
+      "evidence": "Sintel, per memories/testing.md; container retagged by the 2026-08-07 merge",
       "redistributable": "license version unverified"
     },
     "T20": {

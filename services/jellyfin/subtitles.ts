@@ -57,8 +57,7 @@ export function getBurnInSubtitleStream(videoItem: JellyfinVideoItem | null): Je
   }
 
   // ONLY image-based subtitles burn in. AVPlayer has no bitmap-subtitle renderer, so PGS/DVDSUB
-  // can never reach the screen any other way (see lessons-learned: "Jellyfin Silently Drops
-  // Image-Based Subtitles From HLS Manifests").
+  // can never reach the screen any other way (see memories/api-reference.md).
   //
   // Forced TEXT subtitles used to burn in too, on the belief that AVPlayer on tvOS cannot select
   // HLS text renditions. It can: the local remux engine serves every text track as exactly that

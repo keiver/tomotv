@@ -13,9 +13,9 @@ Research + architecture for in-app multi-user profiles. Decisions locked 2026-08
 
 ## Related Documentation
 
-- [`CLAUDE-configuration.md`](./CLAUDE-configuration.md) - current single-user SecureStore layout
-- [`CLAUDE-roadmap.md`](./CLAUDE-roadmap.md) - where this lands in the release plan
-- [`CLAUDE-api-reference.md`](./CLAUDE-api-reference.md) - auth/session functions this extends
+- [`configuration.md`](./configuration.md) - current single-user SecureStore layout
+- [`roadmap.md`](./roadmap.md) - where this lands in the release plan
+- [`api-reference.md`](./api-reference.md) - auth/session functions this extends
 
 ---
 

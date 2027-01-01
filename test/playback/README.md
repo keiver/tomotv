@@ -129,7 +129,7 @@ here on 2026-08-12. The pre-merge originals are gone: the backup that held them 
 longer exists, so a fixture's original filename is not recoverable.
 
 Only titles and tiny JSON baselines are in git. The T01-T44 originals came from
-Blender open movies and the IETF Matroska test files (see memories/CLAUDE-testing.md,
+Blender open movies and the IETF Matroska test files (see memories/testing.md,
 Playback suite) and are **not** regenerable by script; everything from T60 up
 is, via `npm run make:test-media`. Per-fixture origin is recorded in
 [`provenance.json`](./provenance.json), written by `npm run report:playback -- --provenance` and never edited by hand.

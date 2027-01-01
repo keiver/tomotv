@@ -13,9 +13,7 @@ import Animated, { FadeIn } from "react-native-reanimated";
  * opt out), which is every focusable the player has while it loads: AVKit's
  * transport bar, and the invisible holders this component replaces. With focus
  * stranded outside the pushed screen, Menu finds no responder chain to the
- * navigation controller and the system backgrounds the app instead of popping
- * (see memories/CLAUDE-lessons-learned.md: the audio-player Menu case and the
- * PR #61 overlay case).
+ * navigation controller and the system backgrounds the app instead of popping.
  *
  * So the topmost view IS the focusable: by construction nothing can occlude it,
  * and no future overlay can silently break Menu by out-stacking a holder's

@@ -221,7 +221,7 @@ export function VideoInfoPanel(params: VideoInfoPanelProps) {
   const playFolder = useFolderPlay();
 
   // Fresh fetch on purpose: list-query UserData can arrive empty or stale
-  // depending on the query shape that produced the card (see lessons-learned).
+  // depending on the query shape that produced the card (see memories/api-reference.md).
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
