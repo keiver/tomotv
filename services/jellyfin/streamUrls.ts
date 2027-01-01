@@ -59,6 +59,29 @@ export function getAudioRenditionUrl(itemId: string, videoItem: JellyfinVideoIte
 }
 
 /**
+ * One subtitle track carried beside a small picture. `SubtitleMethod=Embed` maps that track alone,
+ * where `/Subtitles/N/Stream` extracts every track of the whole file.
+ */
+export function getEmbeddedSubtitleUrl(
+  itemId: string,
+  videoItem: JellyfinVideoItem | null | undefined,
+  subtitle: { index: number; codec: string; container: "mkv" | "ts" },
+  picture: { width: number; bitrate: number },
+): string {
+  const config = getCachedConfig();
+  if (!config.server || !config.apiKey) return "";
+  const mediaSourceId = videoItem?.MediaSources?.[0]?.Id || itemId;
+  return (
+    `${config.server}/Videos/${itemId}/stream.${subtitle.container}?` +
+    `ApiKey=${config.apiKey}&MediaSourceId=${mediaSourceId}&DeviceId=tomo-slipstream&Static=false` +
+    `&VideoCodec=h264&VideoBitRate=${picture.bitrate}&MaxWidth=${picture.width}` +
+    `&AudioCodec=aac&AudioBitRate=32000&AudioChannels=1` +
+    `&SubtitleStreamIndex=${subtitle.index}&SubtitleMethod=Embed&SubtitleCodec=${encodeURIComponent(subtitle.codec)}` +
+    `&CopyTimestamps=true&StartTimeTicks={startTicks}&PlaySessionId={playSessionId}`
+  );
+}
+
+/**
  * The server's copy of the original file: /Videos/{id}/stream?Static=true, which supports
  * HTTP range requests and therefore seeking. Empty string until config is loaded.
  *

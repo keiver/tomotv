@@ -778,12 +778,12 @@ describe("startLocalRemux", () => {
     // One DELETE per server job the session may start: the seven rungs and the audio rendition.
     expect(config.stopRequests).toHaveLength(8);
     expect(config.stopRequests[0]).toEqual({ url: expect.stringContaining("/Videos/ActiveEncodings?deviceId=tomo-slipstream&playSessionId=test-session&ApiKey="), method: "DELETE" });
-    // The session never opens the file, and a track inside it is never asked of the server.
-    expect(config.subtitles).toEqual([]);
+    expect(config.subtitles).toHaveLength(1);
+    expect(config.subtitles[0].serverTrackUrl).toContain("SubtitleStreamIndex=2");
     expect(config.primaryVideoCodecs).toBe("");
   });
 
-  it("lists sidecar subtitles alone in the server-video fallback, never a track inside the file", async () => {
+  it("has the server carry each track inside the file in a server-video session, a sidecar keeping its own URL", async () => {
     const source = item({
       streams: [
         { Type: "Video", Codec: "asv1", Index: 0, BitRate: 10_000 },
@@ -795,8 +795,67 @@ describe("startLocalRemux", () => {
     });
     await startLocalRemux(source, undefined, 0, { serverVideoOnly: true });
     const config = mockStartRemux.mock.calls[0][0];
-    expect(config.subtitles.map((sub: { index: number }) => sub.index)).toEqual([4]);
-    expect(config.subtitles[0].vttUrl).toContain("/Subtitles/4/Stream.vtt");
+    expect(config.subtitles.map((sub: { index: number }) => sub.index)).toEqual([2, 3, 4]);
+    const carried = (position: number) => new URL(config.subtitles[position].serverTrackUrl).searchParams;
+    expect(config.subtitles[0].serverTrackUrl).toContain("/stream.mkv?");
+    expect([carried(0).get("SubtitleStreamIndex"), carried(0).get("SubtitleCodec"), carried(0).get("SubtitleMethod")]).toEqual(["2", "srt", "Embed"]);
+    expect([carried(1).get("SubtitleStreamIndex"), carried(1).get("SubtitleCodec")]).toEqual(["3", "PGSSUB"]);
+    expect(config.subtitles[0].serverTrackUrl).toContain("StartTimeTicks={startTicks}&PlaySessionId={playSessionId}");
+    expect(config.subtitles[2].vttUrl).toContain("/Subtitles/4/Stream.vtt");
+    expect(config.subtitles[2].serverTrackUrl).toBeUndefined();
+  });
+
+  it("asks for each format in a codec and container the server can write, and reads DVB and XSUB from the file", async () => {
+    const source = item({
+      streams: [
+        { Type: "Video", Codec: "asv1", Index: 0, BitRate: 10_000 },
+        { Type: "Subtitle", Codec: "ass", Index: 1, Language: "eng" },
+        { Type: "Subtitle", Codec: "mov_text", Index: 2, Language: "spa" },
+        { Type: "Subtitle", Codec: "DVBTXT", Index: 3, Language: "deu" },
+        { Type: "Subtitle", Codec: "DVBSUB", Index: 4, Language: "fra" },
+        { Type: "Subtitle", Codec: "xsub", Index: 5, Language: "ita" },
+      ],
+    });
+    await startLocalRemux(source, undefined, 0, { serverVideoOnly: true });
+    const config = mockStartRemux.mock.calls[0][0];
+    const subtitles = config.subtitles as { index: number; isImage: boolean; serverTrackUrl: string }[];
+    expect(subtitles.map((sub) => [sub.index, sub.isImage, /stream\.(\w+)/.exec(sub.serverTrackUrl)?.[1], new URL(sub.serverTrackUrl).searchParams.get("SubtitleCodec")])).toEqual([
+      [1, false, "mkv", "ass"],
+      [2, false, "mkv", "srt"],
+      [3, true, "ts", "DVBTXT"],
+      [4, true, undefined, null],
+      [5, true, undefined, null],
+    ]);
+    expect(subtitles[3].serverTrackUrl).toBe(config.inputUrl);
+  });
+
+  it("gives a track inside the file a smaller server stream for when a rung carries the session", async () => {
+    await startLocalRemux(
+      item({
+        streams: [
+          { Type: "Video", Codec: "h264", Index: 0 },
+          { Type: "Audio", Codec: "aac", Index: 1 },
+          { Type: "Subtitle", Codec: "subrip", Index: 2 },
+          { Type: "Subtitle", Codec: "DVBSUB", Index: 3 },
+        ],
+      }),
+    );
+    const [text, dvb] = mockStartRemux.mock.calls[0][0].subtitles;
+    expect(new URL(text.serverTrackUrl).searchParams.get("MaxWidth")).toBe("160");
+    expect(dvb.serverTrackUrl).toBeUndefined();
+  });
+
+  it("lists .sup and .mks files beside the video on Jellyfin 12, which puts them first, and not before it", async () => {
+    const beside = (index: number, codec: string, extension: string) => ({ Type: "Subtitle", Codec: codec, Index: index, Language: "eng", IsExternal: true, Path: `/library/film.eng.${extension}` });
+    await startLocalRemux(item({ streams: [beside(0, "PGSSUB", "sup"), beside(1, "subrip", "mks"), { Type: "Video", Codec: "h264", Index: 2 }, { Type: "Audio", Codec: "aac", Index: 3 }] }));
+    const listed = mockStartRemux.mock.calls[0][0].subtitles as { index: number; isImage: boolean; isEngineText: boolean; serverTrackUrl: string }[];
+    expect(listed.map((sub) => [sub.index, sub.isImage, sub.isEngineText, sub.serverTrackUrl.includes(`SubtitleStreamIndex=${sub.index}&`)])).toEqual([
+      [0, true, false, true],
+      [1, false, true, true],
+    ]);
+    mockStartRemux.mockClear();
+    await startLocalRemux(item({ streams: [{ Type: "Video", Codec: "h264", Index: 0 }, { Type: "Audio", Codec: "aac", Index: 1 }, beside(2, "PGSSUB", "sup"), beside(3, "subrip", "mks")] }));
+    expect(mockStartRemux.mock.calls[0][0].subtitles).toEqual([]);
   });
 
   it("keeps every HDR-source audio track in the explicit server-video fallback", async () => {
@@ -2949,7 +3008,7 @@ describe("updateSessionSubtitles", () => {
     expect((subtitles as { index: number }[]).map((sub) => sub.index)).toEqual([2, 100000]);
   });
 
-  it("a server-video session gets no engine-decoded track, as its open did", async () => {
+  it("a server-video session keeps its carried tracks, as its open listed them", async () => {
     mockUpdateSubtitles.mockResolvedValueOnce("http://127.0.0.1:50000/tok1/master2.m3u8");
     mockDeviceSubtitles.mockReturnValueOnce([{ ordinal: 0, language: "es", name: "Kept", forced: false, hearingImpaired: false, uri: "file:///doc/subtitles/s_i/sub.0.vtt" }]);
     const video = item({
@@ -2960,7 +3019,8 @@ describe("updateSessionSubtitles", () => {
     });
     await updateSessionSubtitles(video, "tok1", 10, { serverVideoOnly: true });
     const [, subtitles] = mockUpdateSubtitles.mock.calls[0];
-    expect((subtitles as { index: number }[]).map((sub) => sub.index)).toEqual([100000]);
+    expect((subtitles as { index: number }[]).map((sub) => sub.index)).toEqual([2, 100000]);
+    expect((subtitles as { serverTrackUrl?: string }[])[0].serverTrackUrl).toContain("SubtitleStreamIndex=2");
   });
 
   it("answers null for a live channel without asking the engine", async () => {

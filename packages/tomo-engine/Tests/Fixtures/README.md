@@ -70,6 +70,23 @@ ffmpeg -f lavfi -i "color=c=black:size=128x96:rate=4:duration=15" -i a.srt \
   -g 12 -b:v 12k -c:s mov_text -metadata:s:s:0 language=eng text-subtitles.mp4
 ```
 
+`pgs-track.mkv` is `pgs-track.sup` beside the same black picture, 30 seconds of it, the shape of a
+server transcode that carries one image track (`ServerCarriedSubtitleTests`).
+
+```
+ffmpeg -f lavfi -i "color=c=black:size=128x96:rate=4:duration=30" -i pgs-track.sup -map 0:v -map 1:s \
+  -c:v libx264 -preset veryfast -profile:v baseline -pix_fmt yuv420p -g 12 -b:v 12k -c:s copy pgs-track.mkv
+```
+
+`teletext-carried.mpegts` is the same shape in MPEG-TS, six seconds of `teletext-subtitles.mpegts`: its
+muxer starts the clock at 1.4 s, which `ServerCarriedSubtitleTests` checks is taken out.
+
+```
+ffmpeg -f lavfi -i "color=c=black:size=128x96:rate=4:duration=6" -i teletext-subtitles.mpegts -map 0:v -map 1:s \
+  -c:v libx264 -preset veryfast -profile:v baseline -pix_fmt yuv420p -g 12 -b:v 12k -c:s copy -t 6 \
+  -f mpegts teletext-carried.mpegts
+```
+
 ## Profile 5 is not here
 
 FFmpeg cannot write a Dolby Vision configuration record: it does not detect DV in a raw injected

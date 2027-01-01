@@ -33,6 +33,11 @@ export type SubtitleRendition = {
   isEngineText: boolean;
   /** A remote raw copy of an image sidecar, decoded on device when the source is not being read (rung sessions). */
   serverSupUrl?: string;
+  /**
+   * Read while the engine is not reading the file: a server transcode carrying the track beside a picture, with
+   * `{startTicks}` and `{playSessionId}` for the engine to fill in, or the original file, with neither.
+   */
+  serverTrackUrl?: string;
   /** Decoded from the start beside the file's default and forced tracks: where the stored choice lands. The rest decode on a pick. */
   isSelected?: boolean;
   /** Where an embedded track sits in the container; absent for a sidecar and on a live source. */
@@ -77,6 +82,7 @@ export function isImageBasedSubtitleCodec(codec: string | undefined): boolean {
     codecLower.includes("dvbsub") ||
     codecLower.includes("dvb_subtitle") || // DVB broadcast subtitles
     codecLower.includes("teletext") || // dvb_teletext: the engine draws the subtitle pages
+    codecLower === "dvbtxt" || // Jellyfin's name for dvb_teletext
     codecLower.includes("xsub") // DivX subtitles
   );
 }

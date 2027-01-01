@@ -458,6 +458,7 @@ class LocalRemuxer: RCTEventEmitter {
                 isEngineText: isEngineText
             )
             subtitle.serverSupUrl = raw["serverSupUrl"] as? String ?? ""
+            subtitle.serverTrackUrl = raw["serverTrackUrl"] as? String ?? ""
             subtitle.isExternal = raw["isExternal"] as? Bool ?? false
             subtitle.isSelected = raw["isSelected"] as? Bool ?? false
             subtitle.isHearingImpaired = raw["isHearingImpaired"] as? Bool ?? false

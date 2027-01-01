@@ -1206,7 +1206,11 @@ extension RemuxSession {
     }
 
     func readCoverageEndLocked(from start: Double, streamIndex: Int? = nil) -> Double? {
-        let spans = readSpansLocked(streamIndex: streamIndex)
+        Self.coverageEnd(readSpansLocked(streamIndex: streamIndex), from: start)
+    }
+
+    /// Where `spans` reach without a break from `start`, or nil when none holds it.
+    static func coverageEnd(_ spans: [(from: Double, upTo: Double)], from start: Double) -> Double? {
         var reached = start
         var covered = false
         for span in spans.sorted(by: { $0.from < $1.from }) {
@@ -1251,7 +1255,9 @@ extension RemuxSession {
     /// A track with no decoder gets one on a restart at the playhead, or at a window asked for ahead of it.
     /// A track with a decoder that never read a window at or past the playhead restarts the read there.
     func requestSubtitleActivation(_ sub: RemuxSubtitle, at segment: Int? = nil, from start: Double? = nil) {
-        guard !config.isLive, !config.describesInput, !sub.isExternal, sub.isImage || sub.isEngineText else { return }
+        guard !config.isLive, !config.describesInput, sub.isImage || sub.isEngineText else { return }
+        if serverCarries(sub) { requestServerSubtitles(sub, at: segment, from: start) }
+        guard !sub.isExternal else { return }
         stateLock.lock()
         let index = Int32(sub.index)
         let hasDecoder = imageSubtitles[index] != nil || textSubtitles[index] != nil
@@ -1304,9 +1310,20 @@ extension RemuxSession {
         let end = max(start, segmentStartSeconds(segment) + segmentDurationSeconds(segment) - shift)
         requestSubtitleActivation(sub, at: segment, from: start)
         var window = textSubtitleWindow(streamIndex: streamIndex, from: start, to: end)
+        if !window.covered, serverCarries(sub) {
+            _ = waitUntil(deadline: Self.serverSubtitleWaitSeconds) { [weak self] in
+                guard let self, !self.isCancelled, !self.hasFailed else { return true }
+                self.steerServerSubtitles(sub)
+                window = self.textSubtitleWindow(streamIndex: streamIndex, from: start, to: end)
+                if !window.covered, let decoder = self.serverSubtitleDecoder(streamIndex: streamIndex, from: start, to: end) {
+                    window = (decoder: decoder, anchor: 0, read: end, covered: true)
+                }
+                return window.covered
+            }
+        }
         // The source is let go or held under a rung: nothing reads toward this window until the
         // copy returns, and a window unanswered past AVPlayer's 6 s loses the whole item.
-        if !window.covered, sourceNotReading {
+        if !window.covered, sub.isExternal || sourceNotReading {
             NSLog("[LocalRemuxer] subtitle segment %d of stream %d has no source reading toward it, answered without cues", segment, streamIndex)
             return emptySubtitleBody()
         }
@@ -1330,7 +1347,7 @@ extension RemuxSession {
             return behindTheRead()
         }
         let deadline = Date().addingTimeInterval(Self.subtitleSegmentWaitSeconds)
-        while true {
+        while !window.covered {
             var behind = false
             _ = waitUntil(deadline: max(0, deadline.timeIntervalSinceNow)) { [weak self] in
                 guard let self else { return true }
@@ -1519,12 +1536,13 @@ extension RemuxSession {
         stateLock.lock()
         let decoder = imageSubtitles[Int32(streamIndex)]
         let server = serverImageSubtitles[Int32(streamIndex)]
-        let serverReadUpTo = serverImageReadUpTo[Int32(streamIndex)] ?? 0
+        let carried = serverSubtitleReads[streamIndex] != nil
         let readUpTo = config.isLive ? demuxedUpToOutput : demuxedUpTo
         let requestedSegment = lastRequestedSegmentLocked()
         let anchor = sessionAnchorSeconds ?? 0
         let start = segmentStartSeconds(requestedSegment)
         let end = config.isLive ? start : start + segmentDurationSeconds(requestedSegment)
+        let serverReadUpTo = (carried ? serverSubtitleCoverageLocked(streamIndex, from: start) : serverImageReadUpTo[Int32(streamIndex)]) ?? 0
         let localReadUpTo = readCoverageEndLocked(from: start + anchor, streamIndex: streamIndex).map { $0 - anchor }
         let localCovers = localReadUpTo.map { $0 >= end } ?? false
         stateLock.unlock()

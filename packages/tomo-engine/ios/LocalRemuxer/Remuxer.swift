@@ -349,6 +349,7 @@ final class RemuxSession {
     var serverImageReadUpTo: [Int32: Double] = [:]
     /// Image tracks whose server reader has started, by source index.
     var serverImageSubtitleTracks: Set<Int> = []
+    var serverSubtitleReads: [Int: ServerSubtitleRead] = [:]
 
     /// Text subtitle decoders, same lifetime and locking as the image ones.
     var textSubtitles: [Int32: TextSubtitleDecoder] = [:]

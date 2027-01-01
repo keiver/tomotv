@@ -1,9 +1,8 @@
 /**
  * Choosing subtitle tracks and addressing them.
  *
- * A track inside the media file is never asked of the server: Jellyfin answers by extracting
- * every subtitle track from the whole file, uncancellable (its issue #17499). The engine reads
- * such tracks from the bytes it already pulls; only a text sidecar is fetched from the server.
+ * `/Subtitles/N/Stream` is never asked for a track inside the media file: Jellyfin extracts every
+ * track of the whole file for it, uncancellable (its issue #17499). Only a text sidecar is.
  */
 import { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { logger } from "@/utils/logger";
