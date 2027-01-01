@@ -495,7 +495,6 @@ final class TransferLedger {
         lock.unlock()
     }
 
-    /// Body bytes received so far across every transfer this session has made.
     /// Bytes read outside URLSession.
     func add(_ bytes: Int64) {
         lock.lock()
@@ -503,6 +502,7 @@ final class TransferLedger {
         lock.unlock()
     }
 
+    /// Body bytes received so far across every transfer this session has made.
     func carried() -> Int64 {
         lock.lock()
         defer { lock.unlock() }
