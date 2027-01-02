@@ -55,6 +55,35 @@ const audioItem = (codec: string, container: string): JellyfinVideoItem =>
     MediaStreams: [{ Type: "Audio", Codec: codec, Index: 0 }],
   }) as JellyfinVideoItem;
 
+describe("a video the Always level converts", () => {
+  it("goes to the server though the engine would take it, and asks for no verdict", () => {
+    expect(pick(mkvItem(), { alwaysConverts: true })).toMatchObject({ mode: "transcode", unplayable: null });
+    const gates = planLaneGates({
+      details: mkvItem(),
+      decodeSupport: null,
+      measuredBps: null,
+      heldOnDisk: false,
+      heldAsMp4: false,
+      directPlayFailed: false,
+      hasTriedTranscoding: false,
+      heldEngineSpent: false,
+      alwaysConverts: true,
+    });
+    expect(gates.asksRememberedVerdict).toBe(false);
+  });
+
+  it("stays on the device when it is a download or a live channel", () => {
+    expect(pick(mp4Item([]), { alwaysConverts: true, heldOnDisk: true }).mode).toBe("direct");
+    const live = { ...mkvItem(), liveStreamUrl: "http://a/ch.ts", MediaSources: [{ Id: "item1", Container: "ts", IsInfiniteStream: true }] } as JellyfinVideoItem;
+    expect(pick(live, { alwaysConverts: true }).mode).toBe("localRemux");
+  });
+
+  it("goes to the server when the device would have played the file as it is", () => {
+    expect(pick(mp4Item([])).mode).toBe("localRemux");
+    expect(pick(mp4Item([]), { alwaysConverts: true })).toMatchObject({ mode: "transcode", unplayable: null });
+  });
+});
+
 describe("lane selection", () => {
   it("routes a network H.264 MP4 with no subtitles through the gateway", () => {
     expect(pick(mp4Item([])).mode).toBe("localRemux");

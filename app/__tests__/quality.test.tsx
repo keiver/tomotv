@@ -1,12 +1,10 @@
 /** The merged Streaming page keeps quality choices behind the device and server permissions. */
 import React from "react";
 import TestRenderer, { act } from "react-test-renderer";
-import { ScrollView, StyleSheet } from "react-native";
+import { ScrollView } from "react-native";
 import * as SecureStore from "expo-secure-store";
 import QualityScreen from "@/app/quality";
 import { LinkSpeedHeading } from "@/components/settings/LinkSpeedHeading";
-import { SectionFooter } from "@/components/settings/SectionFooter";
-import { QUALITY_ROW_HEIGHT } from "@/components/settings/styles";
 import { measureIfIdle, rememberedBitrateStatus } from "@/services/jellyfin/bitrateTest";
 import { updateUiPreferences } from "@/services/uiPreferences";
 
@@ -115,16 +113,10 @@ describe("Streaming quality", () => {
     expect(row(tree, "Auto").props.subtitle).toBe("Adjusts to your connection");
   });
 
-  it("shows three rows at a time, keeping all presets scrollable and the footer outside the list", async () => {
+  it("shows every preset on the page, with no list scrolling inside it", async () => {
     const tree = await mount();
-    const list = tree.root.findAllByType(ScrollView).find((node) => node.props.onContentSizeChange)!;
-    expect(StyleSheet.flatten(list.props.style).height).toBe(QUALITY_ROW_HEIGHT * 3);
-    expect(list.findAll((node) => typeof node.type === "string" && String(node.props.testID ?? "").startsWith("row:"))).toHaveLength(6);
-    expect(list.findAllByType(SectionFooter)).toHaveLength(0);
-
-    // Larger text changes row height without changing the three-row cap.
-    act(() => list.props.onContentSizeChange(400, 6 * 90));
-    expect(StyleSheet.flatten(list.props.style).height).toBe(3 * 90);
+    expect(tree.root.findAllByType(ScrollView)).toHaveLength(1);
+    for (const title of ["Auto", "Up to 4K", "Up to 1080p", "Up to 720p", "Up to 540p", "Up to 480p"]) expect(row(tree, title)).toBeDefined();
   });
 
   it("saves a press at once and moves the tick", async () => {

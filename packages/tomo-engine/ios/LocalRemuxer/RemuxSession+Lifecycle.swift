@@ -90,8 +90,6 @@ extension RemuxSession {
         return copyAnnounced
     }
 
-    /// A subtitle never keeps the source open: a track inside the file pauses while the rungs
-    /// carry the session and resumes with the copy.
     func releaseSource(because reason: String, unusable: Bool = false) -> Bool {
         guard !config.isLive, !config.tiers.isEmpty else { return false }
         // The grid first: the ladder and its audio group exist only once it is adopted.

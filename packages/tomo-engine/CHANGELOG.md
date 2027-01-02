@@ -14,6 +14,8 @@
 - A text subtitle segment with no cue carries one empty cue that spans it. Before, a track with long stretches without lines could keep an item from starting, or fail it about a minute into a pause. Thanks to @fxousselin for finding the cause and measuring it on an Apple TV 4K ([#132](https://github.com/keiver/tomotv/pull/132)).
 - `EngineSessionConfig.scrubThumbnails` (default `true`): `false` leaves the I-frame rendition out of the master and answers 404 for its files. Thanks to @mamogaaa ([#129](https://github.com/keiver/tomotv/pull/129)). `IFramePlaylistTests`.
 - The engine no longer reads 8 I-frames in the background once the player has buffered; a frame is read only when the player asks for it. The I-frame line's `AVERAGE-BANDWIDTH` is the encoder's target (1 Mb/s) for an encoded rendition, the mean of the index sizes where the container keeps them, else the copied video's own mean. `IFramePlaylistTests`.
+- A subtitle entry can name `serverTrackUrl`, where the engine reads the track while it is not reading the file: a server transcode carrying it beside a picture, with `{startTicks}` and `{playSessionId}` for the engine to fill in, or the original file. It is read around the playhead, moved on a seek and closed 120 s ahead. An external entry is read from it at all times. `ServerCarriedSubtitleTests`.
+- `isImageBasedSubtitleCodec` knows `DVBTXT`, Jellyfin's name for teletext.
 
 ## 1.8.2
 

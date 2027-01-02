@@ -70,10 +70,11 @@ such measurements on the same app build keep that file on the server for 30
 minutes.
 
 When the server may be asked at all is a setting, Settings > Server
-transcoding: **When needed** for files the device cannot play and smaller
+transcoding: **Always** for every video, at the quality picked under it or
+smaller, **When needed** for files the device cannot play and smaller
 streams on a slow connection, **Only for unsupported files** (the default),
 where a slow connection waits on the original, or **Off**. The account's own
-transcoding permission on the server overrides all three.
+transcoding permission on the server overrides all four.
 
 - **Dolby Vision.** Profile 7 is rewritten to single-layer 8.1 during the copy.
   Every other profile is copied as it is.
@@ -98,6 +99,7 @@ transcoding permission on the server overrides all three.
   picture larger than 1080p is scaled to 1080p and an HDR picture is converted
   to standard range first.
 - **Quality.** Auto plays the original alone when the connection can carry it.
+  At Always the server converts every video instead.
   On a slower connection the playlist adds smaller server streams, if the
   account is allowed to transcode and Server transcoding is at When needed, and
   AVPlayer switches between them and the original; a refused server stream

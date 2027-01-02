@@ -1,6 +1,15 @@
 
 // Compiled only in SDRBench alongside VideoTranscoder.
 extension VideoTranscoder {
+    /// The production SDR converter with its picture fitted inside `box`.
+    static func makeSdr(stream: UnsafeMutablePointer<AVStream>, settings: SDRSettings, box: (width: Int32, height: Int32)) -> VideoTranscoder? {
+        guard DeviceDecode.canDecode(stream: stream), let render = metalRenderer() else { return nil }
+        return VideoTranscoder(inputStream: stream, maxHeight: box.height, hardwareDecode: true, maxWidth: box.width,
+                               sdr: true, renderSDR: render, sdrSettings: settings)
+    }
+
+    var outputSize: (width: Int32, height: Int32)? { encoder.map { ($0.pointee.width, $0.pointee.height) } }
+
     func measure(_ format: UnsafeMutablePointer<AVFormatContext>, stream: Int32, trial: Trial,
                  metrics: Metrics, renderer: Renderer?, output: FileHandle?) throws {
         guard let decoder, let frame, encoder?.pointee.hw_frames_ctx != nil, !deinterlacing,

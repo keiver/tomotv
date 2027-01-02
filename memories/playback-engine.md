@@ -389,7 +389,12 @@ remain available.
 The open deadline (`VOD_OPEN_DEADLINE_MS`) used to be skipped for a movie on the engine over a link the
 server cannot relieve, whatever the reason the player did not open. `boundsOpen` now applies it once the
 engine has produced its first segment in realtime (`engineProvenRef` in `useVideoPlayback`): the link is
-cleared by then, so a player that still does not open is what failed.
+cleared by then, so a player that still does not open is what failed. The deadline's error goes straight
+to the retry only for a `localRemux` session with `engineProvenRef`, no tier lane, and `hasSdrVariant`
+false in the engine's `progress()`: the session has no SDR selection and no SDR converter, so its SDR
+routes answer 404 and no conversion can be cut. Every other session keeps the 20 s stall wait in
+`onError`: one that can convert (the pre-flight does not time the conversion), one with a ladder or a
+copy-only master (its engine was never timed), and a native build without the field.
 
 ## Scrub previews: the I-frame rendition
 
@@ -480,9 +485,21 @@ reads the same policy off `/Users/Me` so the setting page can say so out loud.
 
 | Level                | Rungs for the link | Files the device cannot play | Live server rung                      | Convert and Download | Uncarriable audio supplier |
 | -------------------- | ------------------ | ---------------------------- | ------------------------------------- | -------------------- | -------------------------- |
+| `always`             | yes                | yes                          | yes                                   | yes                  | yes                        |
 | `linkOrFile`         | yes                | yes                          | yes                                   | yes                  | yes                        |
 | `fileOnly` (default) | no                 | yes                          | yes                                   | yes                  | yes                        |
 | `never`              | no                 | no: the item is unplayable   | no: error after the one engine reopen | hidden               | no: the item is unplayable |
+
+`always` is `linkOrFile` plus one rule: `alwaysConverts` (any video of an
+account allowed to transcode) closes the engine gate in `planLaneGates`, so the
+video opens on the server lane whatever the link, on the one rung of
+`alwaysQuality` (1080p, 720p or 480p). That rung is asked for with
+`AllowVideoStreamCopy=false`: Jellyfin 12.2 otherwise copies an H.264 file that
+fits, cut at the file's own keyframes and off its playlist (measured: an MP4
+1.5 s off at the second segment, an MKV 10 s off by the third after a resume). The
+Transcoding Quality preset is not read at this level. Live channels and held
+files are outside it, and the download sheet asks `predictPlaybackLane` with
+`forDownload`, so Original stays offered beside its 1080p, 720p and 480p.
 
 `fileOnly` is `linkRungsAllowed` false: `offeredTierRungs` declares no rung
 unless the session is a server-video gateway, so the master is the copy alone,
@@ -558,7 +575,7 @@ answered by a one-connection provider's server.
 
 ## Platform facts
 
-- Subtitles never route playback to the server. The lane is picked by codec, measurement or verdict; name that, never a fixture nickname.
+- Subtitles never route playback to the server. The lane is picked by codec, measurement, verdict or the Always level; name that, never a fixture nickname.
 - `isReadyForDisplay` never fires for audio-only; gate reveal on it only for video.
 - Dolby Vision proof is only `hdrMode = Dolby` in Console.app (needs Match Dynamic Range on). The in-app DV badge proves nothing. Profile 7 converts in our FFmpeg, no libdovi.
 - Atmos: the AirPods Control Center badge is conclusive when positive, not when negative.

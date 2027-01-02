@@ -30,7 +30,7 @@ struct Trial {
          Trial(.disk, bits, 3), Trial(.shader, bits, 3)]
     }
 
-    func run(_ file: String, rate: Int) throws -> String {
+    func run(_ file: String, rate: Int, cap: Int32) throws -> String {
         var ctx: UnsafeMutablePointer<AVFormatContext>?
         guard avformat_open_input(&ctx, file, nil, nil) >= 0, let format = ctx else { throw BenchError("Input open failed") }
         defer { avformat_close_input(&ctx) }
@@ -42,7 +42,10 @@ struct Trial {
               p.width % 2 == 0, p.height % 2 == 0 else { throw BenchError("Expected even-sized limited-range BT.2020 PQ video") }
         let fps = av_q2d(av_guess_frame_rate(format, stream, nil))
         guard fps.isFinite, fps > 0 else { throw BenchError("Missing frame rate") }
-        var settings = VideoTranscoder.SDRSettings(width: p.width, height: p.height, frameRate: fps, sourceVideoRate: rate)
+        let box = (width: Int32((Double(cap) * 16 / 9 / 2).rounded()) * 2, height: cap)
+        let out = cap > 0 ? VideoTranscoder.fittedSize(width: p.width, height: p.height, maxWidth: box.width, maxHeight: box.height) : (width: p.width, height: p.height)
+        let target = rate * Int(out.width) * Int(out.height) / (Int(p.width) * Int(p.height))
+        var settings = VideoTranscoder.SDRSettings(width: out.width, height: out.height, frameRate: fps, sourceVideoRate: target)
         settings.encoder = bits == 10 ? .hevcMain10 : .hevcMain
         let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let output: FileHandle?
@@ -55,7 +58,10 @@ struct Trial {
         let initial = ProcessInfo.processInfo.thermalState.rawValue
         let start = uptime()
         let renderer = try stage == .control || stage == .decode ? nil : Renderer(shader: stage == .shader)
-        guard let converter = VideoTranscoder.makeSdr(stream: stream, settings: settings) else { throw BenchError("Converter setup failed") }
+        guard let converter = cap > 0 ? VideoTranscoder.makeSdr(stream: stream, settings: settings, box: box) : VideoTranscoder.makeSdr(stream: stream, settings: settings) else {
+            throw BenchError("Converter setup failed")
+        }
+        guard let size = converter.outputSize, size == out else { throw BenchError("Output is not \(out.width)x\(out.height)") }
         let ready = uptime()
         try converter.measure(format, stream: index, trial: self, metrics: metrics, renderer: renderer, output: output)
         try output?.close()
@@ -67,7 +73,7 @@ struct Trial {
                      metrics.submit, metrics.wait, metrics.gpu, metrics.encoder-metrics.write, metrics.write]
         let labels = ["setup", "wall", "media", "speed", "read", "decode", "submit", "wait", "gpu", "encoder", "write"]
         let summary = zip(labels, times).prefix(stage == .control ? 5 : times.count).map { "\($0)=\(String(format: "%.4f", $1))" }.joined(separator: " ")
-        return "\(p.width)x\(p.height) fps=\(fps) target=\(rate) frames=\(frames) bytes=\(metrics.bytes) \(summary) peakMiB=\(metrics.peak) thermal=\(initial)->\(ProcessInfo.processInfo.thermalState.rawValue)"
+        return "\(p.width)x\(p.height) out=\(out.width)x\(out.height) fps=\(fps) target=\(target) frames=\(frames) bytes=\(metrics.bytes) \(summary) peakMiB=\(metrics.peak) thermal=\(initial)->\(ProcessInfo.processInfo.thermalState.rawValue)"
     }
 }
 
@@ -114,10 +120,12 @@ final class Benchmark: UIResponder, UIApplicationDelegate {
             return i + 1 < args.count ? args[i+1] : ""
         }
         let selected = argument("--trial", "all")
-        let trials = Trial.matrix.filter { selected == "all" || selected == $0.name }
+        let cap = Int32(argument("--height", "0")) ?? -1
+        // The shader reads the source at the output's own coordinates, so a smaller output would be a crop.
+        let trials = Trial.matrix.filter { (selected == "all" || selected == $0.name) && (cap == 0 || $0.stage != .shader) }
         guard let file = Bundle.main.path(forResource: "input", ofType: "video"),
               let rounds = Int(argument("--rounds", "1")), rounds > 0,
-              let rate = Int(argument("--rate", "39871461")), rate > 0, !trials.isEmpty else {
+              let rate = Int(argument("--rate", "39871461")), rate > 0, cap >= 0, cap % 2 == 0, !trials.isEmpty else {
             report("ABORT invalid arguments or missing input")
             return
         }
@@ -129,7 +137,7 @@ final class Benchmark: UIResponder, UIApplicationDelegate {
                 report("RUN \(id)")
                 do {
                     let result = try await Task.detached(priority: .userInitiated) {
-                        try autoreleasepool { try trial.run(file, rate: rate) }
+                        try autoreleasepool { try trial.run(file, rate: rate, cap: cap) }
                     }.value
                     report("RESULT \(id) \(result)")
                 } catch {

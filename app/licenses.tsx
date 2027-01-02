@@ -2,7 +2,7 @@ import { AmbientBackground } from "@/components/ambient-background";
 import { AccountPill } from "@/components/settings/AccountPill";
 import { ListRow } from "@/components/settings/ListRow";
 import { SectionFooter } from "@/components/settings/SectionFooter";
-import { IS_PAD, QUALITY_ROW_HEIGHT, QUALITY_SUBTITLE_LINE_HEIGHT, QUALITY_TITLE_LINE_HEIGHT, settingsStyles, sideInsets } from "@/components/settings/styles";
+import { IS_PAD, DETAIL_ROW_HEIGHT, DETAIL_LINE_HEIGHT, TITLE_LINE_HEIGHT, settingsStyles, sideInsets } from "@/components/settings/styles";
 import { APP_ABOUT_LINE, APP_BUILD_LABEL } from "@/constants/app";
 import { BUNDLED_PACKAGES, BUNDLED_PACKAGES_DECLARED_ONLY } from "@/constants/bundled-licenses";
 import { COLORS } from "@/constants/colors";
@@ -42,8 +42,8 @@ export default function LicensesScreen() {
 
   const pagePadding = { paddingTop: IS_TV ? 40 + insets.top : headerHeight + 12, paddingBottom: settingsStyles.scrollContent.paddingBottom + insets.bottom };
   // Phone: the list takes the whole rows left under the intro, so the page itself never scrolls.
-  const fitRows = Math.floor((viewportHeight - pagePadding.paddingTop - pagePadding.paddingBottom - listTop - footerHeight - settingsStyles.section.marginBottom) / QUALITY_ROW_HEIGHT);
-  const phoneListCap = !IS_TV && viewportHeight > 0 ? { maxHeight: Math.max(1, fitRows) * QUALITY_ROW_HEIGHT } : null;
+  const fitRows = Math.floor((viewportHeight - pagePadding.paddingTop - pagePadding.paddingBottom - listTop - footerHeight - settingsStyles.section.marginBottom) / DETAIL_ROW_HEIGHT);
+  const phoneListCap = !IS_TV && viewportHeight > 0 ? { maxHeight: Math.max(1, fitRows) * DETAIL_ROW_HEIGHT } : null;
 
   const toggle = useCallback((credit: Credit) => {
     setExpandedName((prev) => (prev === credit.name ? null : credit.name));
@@ -74,7 +74,6 @@ export default function LicensesScreen() {
           subtitle={`${credit.role} · ${credit.licenseLabel}`}
           trailingIcon={expanded ? "chevron-up" : "chevron-down"}
           onPress={() => toggle(credit)}
-          // Pinned leading: the phone cap is QUALITY_ROW_HEIGHT times a row count.
           titleStyle={screenStyles.rowTitle}
           subtitleStyle={screenStyles.rowSubtitle}
           hasTVPreferredFocus={index === 0}
@@ -173,12 +172,12 @@ const screenStyles = StyleSheet.create({
     marginHorizontal: IS_TV ? 16 : 8,
   },
   rowTitle: {
-    lineHeight: QUALITY_TITLE_LINE_HEIGHT,
+    lineHeight: TITLE_LINE_HEIGHT,
   },
-  // marginTop 0 overrides ListRow's subtitle air, which QUALITY_ROW_HEIGHT does not budget.
+  // ListRow's subtitle gap is not part of DETAIL_ROW_HEIGHT.
   rowSubtitle: {
     fontSize: IS_TV ? 22 : IS_PAD ? 15 : 14,
-    lineHeight: QUALITY_SUBTITLE_LINE_HEIGHT,
+    lineHeight: DETAIL_LINE_HEIGHT,
     marginTop: 0,
   },
   licenseBody: {

@@ -6,6 +6,7 @@ import Network
 final class RecordingDirectoryServer {
     struct Request {
         let path: String
+        let query: String
         let userAgent: String?
     }
 
@@ -70,10 +71,12 @@ final class RecordingDirectoryServer {
             self.lock.unlock()
             if hold { return }
             let lines = head.components(separatedBy: "\r\n")
-            let path = lines.first?.split(separator: " ").dropFirst().first.map { String($0.split(separator: "?").first ?? "") } ?? ""
+            let target = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+            let path = String(target.split(separator: "?").first ?? "")
+            let query = String(target.dropFirst(path.count + 1))
             let agent = lines.first { $0.lowercased().hasPrefix("user-agent:") }.map { String($0.dropFirst("user-agent:".count)).trimmingCharacters(in: .whitespaces) }
             self.lock.lock()
-            self.recorded.append(Request(path: path, userAgent: agent))
+            self.recorded.append(Request(path: path, query: query, userAgent: agent))
             let refused = (self.refusals[path] ?? 0) > 0
             if refused { self.refusals[path]! -= 1 }
             self.lock.unlock()

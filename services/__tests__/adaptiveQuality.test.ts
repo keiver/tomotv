@@ -65,8 +65,8 @@ describe("presetNeedsMbps", () => {
 describe("gatewayMaxBitRate", () => {
   const { gatewayMaxBitRate } = jest.requireActual<typeof import("../adaptiveQuality")>("../adaptiveQuality");
 
-  it("caps a pinned preset at its bitrate (pins become seamless)", () => {
-    expect(gatewayMaxBitRate({ mode: "fixed", bitrate: 8_000_000 })).toBe(8_000_000);
+  it("caps a pinned preset at its bitrate plus the audio its rung declares", () => {
+    expect(gatewayMaxBitRate({ mode: "fixed", bitrate: 4_000_000 })).toBe(4_120_000);
   });
 
   it("leaves Auto uncapped", () => {

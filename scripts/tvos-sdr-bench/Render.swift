@@ -24,9 +24,11 @@ final class Renderer {
     func submit(_ source: CVPixelBuffer, _ dst: CVPixelBuffer) throws -> RenderJob {
         if let kernel { return try kernel.submit(source, dst) }
         let image = CIImage(cvPixelBuffer: source, options: [.colorSpace: input, .toneMapHDRtoSDR: true])
+        let size = CGSize(width: CVPixelBufferGetWidth(dst), height: CVPixelBufferGetHeight(dst))
+        let scaled = image.transformed(by: CGAffineTransform(scaleX: size.width / image.extent.width, y: size.height / image.extent.height))
         let target = CIRenderDestination(pixelBuffer: dst)
         target.colorSpace = output
-        let task = try context.startTask(toRender: image, to: target)
+        let task = try context.startTask(toRender: scaled, to: target)
         return {
             try withExtendedLifetime((source, dst, target)) {
                 try task.waitUntilCompleted().kernelExecutionTime

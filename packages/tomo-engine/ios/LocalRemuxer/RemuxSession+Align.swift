@@ -61,7 +61,8 @@ extension RemuxSession {
         // Segment times count from the session anchor; cues, audio and read spans are in source time.
         let anchor = sessionAnchorSeconds ?? 0
         let playhead = segmentStartSeconds(lastRequestedSegment) + anchor
-        let known = embedded ? readSpanLocked(containing: playhead, streamIndex: streamIndex) : nil
+        let known = embedded ? readSpanLocked(containing: playhead, streamIndex: streamIndex)
+            ?? serverSubtitleCoverageLocked(streamIndex, from: playhead - anchor).map { playhead...($0 + anchor) } : nil
         stateLock.unlock()
         if embedded && known == nil { return .failed("notRead") }
 
@@ -141,6 +142,12 @@ extension RemuxSession {
         if !sub.localVtt.isEmpty || !sub.vttUrl.isEmpty {
             guard let body = rawSubtitleBody(streamIndex: streamIndex) else { return nil }
             return webVTTCueSpans(String(decoding: body, as: UTF8.self)).filter { $0.end > from && $0.start < to }
+        }
+        stateLock.lock()
+        let anchor = sessionAnchorSeconds ?? 0
+        stateLock.unlock()
+        if let carried = serverSubtitleDecoder(streamIndex: streamIndex, from: from - anchor, to: to - anchor) {
+            return carried.cues(from: from - anchor, to: to - anchor).map { (start: $0.start + anchor, end: $0.end + anchor) }
         }
         guard let decoder = awaitTextDecoder(streamIndex: streamIndex) else { return nil }
         return decoder.cues(from: from, to: to).map { (start: $0.start, end: $0.end) }

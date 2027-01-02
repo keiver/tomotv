@@ -1,4 +1,5 @@
 import { AmbientBackground } from "@/components/ambient-background";
+import { AlwaysQualityList } from "@/components/settings/AlwaysQualityList";
 import { ListRow } from "@/components/settings/ListRow";
 import { ServerTranscodingFooter } from "@/components/settings/ServerTranscodingFooter";
 import { StreamingQuality } from "@/components/settings/StreamingQuality";
@@ -11,7 +12,7 @@ import { t } from "@/services/i18n";
 import { refreshTranscodePermissions } from "@/services/jellyfin/transcodePermissions";
 import { SERVER_TRANSCODING_LEVELS, updateUiPreferences, type ServerTranscoding } from "@/services/uiPreferences";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { Platform, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -21,8 +22,6 @@ const IS_TV = Platform.isTV;
 export default function TranscodingScreen() {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
-  const [viewportHeight, setViewportHeight] = useState(0);
-  const [qualityTop, setQualityTop] = useState(0);
   const { serverTranscoding } = useUiPreferences();
   const permissions = useTranscodePermissions();
   // The server's own setting closes the section: whatever is chosen above it, it rules.
@@ -65,22 +64,14 @@ export default function TranscodingScreen() {
         })}
         <ServerTranscodingFooter permissions={permissions} />
       </View>
-      {showQuality ? (
-        <View onLayout={IS_TV ? (event) => setQualityTop(event.nativeEvent.layout.y) : undefined}>
-          <StreamingQuality availableHeight={IS_TV ? Math.max(0, viewportHeight - pagePadding.paddingTop - pagePadding.paddingBottom - qualityTop) : undefined} />
-        </View>
-      ) : null}
+      {showQuality ? serverTranscoding === "always" ? <AlwaysQualityList /> : <StreamingQuality /> : null}
     </View>
   );
 
   return (
     <View style={styles.container}>
       <AmbientBackground />
-      <ScrollView
-        contentContainerStyle={[styles.page, pagePadding, sideInsets(insets)]}
-        onLayout={IS_TV ? (event) => setViewportHeight(event.nativeEvent.layout.height) : undefined}
-        showsVerticalScrollIndicator={false}
-        focusable={false}>
+      <ScrollView contentContainerStyle={[styles.page, pagePadding, sideInsets(insets)]} showsVerticalScrollIndicator={false} focusable={false}>
         {content}
       </ScrollView>
     </View>

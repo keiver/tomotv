@@ -9,9 +9,13 @@ import { Settings } from "react-native";
 
 export const UI_PREFERENCES_KEY = "app_ui_preferences";
 
-/** What the server may be asked to transcode: a slow link and unplayable files, unplayable files only, nothing. */
-export type ServerTranscoding = "linkOrFile" | "fileOnly" | "never";
-export const SERVER_TRANSCODING_LEVELS: readonly ServerTranscoding[] = ["linkOrFile", "fileOnly", "never"];
+/** What the server may be asked to transcode: every video, a slow link and unplayable files, unplayable files only, nothing. */
+export type ServerTranscoding = "always" | "linkOrFile" | "fileOnly" | "never";
+export const SERVER_TRANSCODING_LEVELS: readonly ServerTranscoding[] = ["always", "linkOrFile", "fileOnly", "never"];
+
+/** The qualities Always offers, as indexes into QUALITY_PRESETS: 1080p, 720p, 480p. */
+export type AlwaysQuality = 3 | 2 | 0;
+export const ALWAYS_QUALITIES: readonly AlwaysQuality[] = [3, 2, 0];
 
 export interface UiPreferences {
   version: 2;
@@ -21,6 +25,8 @@ export interface UiPreferences {
   scrubThumbnails: boolean;
   /** The server's own per-user permission caps every level (services/transcodePolicy.ts). */
   serverTranscoding: ServerTranscoding;
+  /** The largest quality a video plays at while serverTranscoding is "always". */
+  alwaysQuality: AlwaysQuality;
   /** A copy of the chosen theme, so the cards draw it from the first frame, offline, or after it was deleted elsewhere. */
   cardTheme: CardTheme;
   /** The canvas behind every screen: folder artwork over the light, the theme's tint on it, the clear light alone, or the viewer's picture. */
@@ -94,6 +100,7 @@ export const DEFAULT_UI_PREFERENCES: UiPreferences = {
   devicePosters: true,
   scrubThumbnails: true,
   serverTranscoding: "fileOnly",
+  alwaysQuality: 3,
   cardTheme: DEFAULT_CARD_THEME,
   background: "artwork",
   customBackground: null,
@@ -175,6 +182,7 @@ export function parseUiPreferences(raw: unknown, legacySkipCommercials?: boolean
     scrubThumbnails: typeof source.scrubThumbnails === "boolean" ? source.scrubThumbnails : DEFAULT_UI_PREFERENCES.scrubThumbnails,
     // Version 1 saved its default "linkOrFile" with every change, so a stored one there is not a choice.
     serverTranscoding: storedTranscoding === "linkOrFile" && source.version !== 2 ? "fileOnly" : storedTranscoding,
+    alwaysQuality: ALWAYS_QUALITIES.includes(source.alwaysQuality as AlwaysQuality) ? (source.alwaysQuality as AlwaysQuality) : DEFAULT_UI_PREFERENCES.alwaysQuality,
     cardTheme: parseCardTheme(source.cardTheme) ?? DEFAULT_UI_PREFERENCES.cardTheme,
     // Earlier documents: the mode's first name for clear, and before the mode, the retired
     // folder-colour switch, whose "off" meant the clear light.

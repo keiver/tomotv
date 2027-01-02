@@ -17,8 +17,8 @@ const credit = (library: string, title: string, more: Partial<DemoCredit> = {}):
   ...more,
 });
 const mockItems = [
-  credit("Space", "Aurora"),
-  credit("Space", "Carina", { by: "ESA", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" }),
+  credit("Films", "Aurora"),
+  credit("Films", "Carina", { by: "ESA", license: "CC BY 4.0", licenseUrl: "https://creativecommons.org/licenses/by/4.0/" }),
   credit("Live TV", "Sintel", { by: "Blender Foundation", license: "CC BY 3.0; Blender Foundation", licenseUrl: "https://creativecommons.org/licenses/by/3.0/", image: null }),
 ];
 

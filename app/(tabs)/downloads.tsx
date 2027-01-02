@@ -8,7 +8,7 @@ import { PosterMark } from "@/components/settings/PosterMark";
 import { SwipeToRemove } from "@/components/settings/SwipeToRemove";
 import { WhoIsWatchingScreen } from "@/components/settings/WhoIsWatchingScreen";
 import { StorageBar } from "@/components/storage-bar";
-import { downloadRowHeight, DOWNLOAD_SUBTITLE_LINE_HEIGHT, DOWNLOAD_TITLE_LINE_HEIGHT, IS_PAD, settingsStyles as styles, sideInsets } from "@/components/settings/styles";
+import { scaledPosterRowHeight, DETAIL_LINE_HEIGHT, TITLE_LINE_HEIGHT, IS_PAD, settingsStyles as styles, sideInsets } from "@/components/settings/styles";
 import { COLORS } from "@/constants/colors";
 import { useAuth } from "@/contexts/AuthContext";
 import { localArtworkUri } from "@/services/downloads/localSource";
@@ -100,7 +100,7 @@ function DownloadsScreen() {
   const insets = useSafeAreaInsets();
   // Row height tracks Dynamic Type so getItemLayout stays exact.
   const { fontScale } = useWindowDimensions();
-  const rowHeight = downloadRowHeight(fontScale);
+  const rowHeight = scaledPosterRowHeight(fontScale);
 
   useEffect(() => downloadManager.subscribe(setState), []);
   useEffect(() => {
@@ -406,12 +406,12 @@ const screenStyles = StyleSheet.create({
   },
   // Pinned leading on both lines so getItemLayout's row height holds for every row.
   rowTitle: {
-    lineHeight: DOWNLOAD_TITLE_LINE_HEIGHT,
+    lineHeight: TITLE_LINE_HEIGHT,
   },
   // marginTop 0 overrides ListRow's subtitle air, which the row height does not budget for.
   rowSubtitle: {
     fontSize: Platform.isTV ? 22 : IS_PAD ? 15 : 14,
-    lineHeight: DOWNLOAD_SUBTITLE_LINE_HEIGHT,
+    lineHeight: DETAIL_LINE_HEIGHT,
     marginTop: 0,
   },
   emptyText: {

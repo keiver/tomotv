@@ -48,18 +48,19 @@ import {
 } from "@keiver/tomo-engine";
 import { liveStartBufferSeconds } from "@keiver/tomo-live";
 
-import { JELLYFIN_TIME } from "@/services/jellyfin/constants";
+import { JELLYFIN_TIME, QUALITY_PRESETS } from "@/services/jellyfin/constants";
 import { audioCatalogue, playbackMediaStreams, sourcePosition, type AudioCatalogueTrack } from "@/services/jellyfin/audioTracks";
 import { generatePlaySessionId, getCachedConfig } from "@/services/jellyfin/session";
 import { getAudioPreferenceSync } from "@/services/audioPreference";
 import { getSubtitleUrl, isImageBasedSubtitleCodec, isTextSidecar } from "@/services/jellyfin/subtitles";
 import { deviceDecodes, isLiveSource, sourceVideoRange } from "@/services/jellyfin/media";
-import { linkRungsAllowed, serverTranscodeAllowed } from "@/services/transcodePolicy";
+import { RUNG_AUDIO_BANDWIDTH, SURVIVAL_AUDIO_BITRATE } from "@/services/adaptiveQuality";
+import { alwaysConverts, alwaysQualityIndex, linkRungsAllowed, serverTranscodeAllowed } from "@/services/transcodePolicy";
 import { rememberedVerdict } from "@/services/engineVerdicts";
 import { localMediaUri, localSubtitleUri, playsFromDisk } from "@/services/downloads/localSource";
 import { deviceSubtitleIndex, deviceSubtitles } from "@/services/subtitles/store";
 import { subtitleOffsetMs } from "@/services/subtitles/timing";
-import { getAudioRenditionUrl, getRemoteVideoStreamUrl, getTierPlaylistUrl, getVideoStreamUrl } from "@/services/jellyfin/streamUrls";
+import { getAudioRenditionUrl, getEmbeddedSubtitleUrl, getRemoteVideoStreamUrl, getTierPlaylistUrl, getVideoStreamUrl } from "@/services/jellyfin/streamUrls";
 import { rememberedBitrate } from "@/services/jellyfin/bitrateTest";
 import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { isPlaybackHeld, onPlaybackHoldChange } from "@/services/playbackHold";
@@ -174,12 +175,6 @@ interface TierRung {
   codecs: string;
 }
 export type SlipstreamOptions = { serverVideoOnly?: boolean };
-/** Stereo AAC bitrate for the audio-lo group when the link is below the smallest copy-audio rung. */
-export const SURVIVAL_AUDIO_BITRATE = 96_000;
-/** The 64px picture a server audio rendition arrives beside (measured: 16 to 18 KB of a 6s segment). */
-export const AUDIO_CARRIER_BITRATE = 24_000;
-/** Every rung rides the stereo audio-lo group; surround comes from the copy. */
-const RUNG_AUDIO_BANDWIDTH = SURVIVAL_AUDIO_BITRATE + AUDIO_CARRIER_BITRATE;
 
 const SLIPSTREAM_LADDER: TierRung[] = [
   // The bottom rung is sized for the START, not the steady state: AVPlayer buffers around 24s of
@@ -192,7 +187,8 @@ const SLIPSTREAM_LADDER: TierRung[] = [
   { bitrate: 800_000, width: 640, height: 360, codecs: "avc1.64001E" },
   { bitrate: 1_500_000, width: 854, height: 480, codecs: "avc1.64001F" },
   { bitrate: 4_000_000, width: 1280, height: 720, codecs: "avc1.640020" },
-  { bitrate: 6_000_000, width: 1920, height: 1080, codecs: "avc1.640028" },
+  // Jellyfin's ResolutionNormalizer answers 6 Mb/s and under with 1280 wide.
+  { bitrate: 6_100_000, width: 1920, height: 1080, codecs: "avc1.640028" },
 ];
 
 export function slipstreamEligible(videoItem: JellyfinVideoItem): boolean {
@@ -266,18 +262,23 @@ export function slipstreamInputBandwidth(videoItem: JellyfinVideoItem): number {
  * audio group) meaningfully undercuts the primary (the 0.85 rule).
  * Ascending. Empty when the file is not gateway-eligible or nothing undercuts
  * (audio-heavy tiny files), where AVPlayer would rightly refuse the rung.
+ * At Always a video gets the rung of the picked quality alone.
  */
 export function offeredTierRungs(videoItem: JellyfinVideoItem, options: SlipstreamOptions = {}): TierRung[] {
   if (!serverTranscodeAllowed(videoItem)) return [];
   const serverVideoOnly = options.serverVideoOnly === true && !isLiveSource(videoItem) && !playsFromDisk(videoItem.Id) && playbackMediaStreams(videoItem).some((stream) => stream.Type === "Video");
   // The rungs answer a slow link; a device that asks the server only for what it cannot play offers none.
   if (!serverVideoOnly && !linkRungsAllowed(videoItem)) return [];
-  if (!slipstreamEligible(videoItem)) return serverVideoOnly ? [...SLIPSTREAM_LADDER] : [];
+  const always = alwaysQualityIndex();
+  const tallest = always === null ? Infinity : (QUALITY_PRESETS[always].height ?? Infinity);
+  const ladder = SLIPSTREAM_LADDER.filter((rung) => rung.height <= tallest);
+  if (serverVideoOnly && always !== null) return ladder.slice(-1);
+  if (!slipstreamEligible(videoItem)) return serverVideoOnly ? ladder : [];
   const tracks = audioCatalogue(videoItem);
   const audioBandwidth = Math.max(0, ...tracks.map((track) => audioOutput(track.stream).bandwidth));
   const { bandwidth: primaryBandwidth } = primaryBandwidths(videoItem, audioBandwidth);
-  const rungs = SLIPSTREAM_LADDER.filter((rung) => primaryBandwidth <= 0 || rung.bitrate + RUNG_AUDIO_BANDWIDTH < primaryBandwidth * 0.85);
-  return serverVideoOnly && rungs.length === 0 ? [...SLIPSTREAM_LADDER] : rungs;
+  const rungs = ladder.filter((rung) => primaryBandwidth <= 0 || rung.bitrate + RUNG_AUDIO_BANDWIDTH < primaryBandwidth * 0.85);
+  return serverVideoOnly && rungs.length === 0 ? ladder : rungs;
 }
 
 /**
@@ -418,11 +419,13 @@ export type PlaybackLane = "copy" | "deviceTranscode" | "server" | "unplayable";
  * draw, and the tier rule startLocalRemux runs. `smallFeedFirst` is true when
  * the remembered link sits below the source and a tier would declare, so the
  * session opens on the smaller server-fed rung. Audio-only items report
- * "copy": there is no video to re-encode.
+ * "copy": there is no video to re-encode. `forDownload` leaves out the Always
+ * quality, which a file on the device's disk is not held to.
  */
-export async function predictPlaybackLane(videoItem: JellyfinVideoItem | null): Promise<{ lane: PlaybackLane; smallFeedFirst: boolean }> {
+export async function predictPlaybackLane(videoItem: JellyfinVideoItem | null, { forDownload = false }: { forDownload?: boolean } = {}): Promise<{ lane: PlaybackLane; smallFeedFirst: boolean }> {
   const lane = await (async (): Promise<PlaybackLane> => {
     const serverLane = (): PlaybackLane => (serverTranscodeAllowed(videoItem) ? "server" : "unplayable");
+    if (videoItem && !forDownload && alwaysConverts(videoItem) && !playsFromDisk(videoItem.Id) && !isLiveSource(videoItem)) return serverLane();
     // A verdict describes streaming this file. A held file has no link to lose to, and the
     // server lane is exactly what a download exists to do without. Without the server, playback ignores it too.
     if (videoItem && serverTranscodeAllowed(videoItem) && !playsFromDisk(videoItem.Id) && !isLiveSource(videoItem) && (await rememberedVerdict(videoItem))) return serverLane();
@@ -557,6 +560,33 @@ export function sessionSubtitleRenditions(videoItem: JellyfinVideoItem): Subtitl
   return buildSubtitleRenditions(videoItem, isLiveSource(videoItem));
 }
 
+const CARRIER_PICTURE = { width: 320, bitrate: 400_000 };
+const THIN_CARRIER_PICTURE = { width: 160, bitrate: 120_000 };
+
+function carriedSubtitleUrl(videoItem: JellyfinVideoItem, stream: JellyfinMediaStream, picture: { width: number; bitrate: number }): string {
+  const streams = playbackMediaStreams(videoItem);
+  const video = streams.find((candidate) => candidate.Type === "Video");
+  const codec = (stream.Codec ?? "").toLowerCase();
+  if (!codec || stream.Index === undefined || !video || playsFromDisk(videoItem.Id) || !serverTranscodeAllowed(videoItem)) return "";
+  // Embedding a file beside the video needs Jellyfin 12, which lists such files before the video.
+  if (stream.IsExternal === true && stream.Index > (video.Index ?? 0)) return "";
+  // Jellyfin burns DVB in, and no container it writes holds XSUB.
+  if (/dvbsub|dvb_subtitle|xsub/.test(codec)) return "";
+  const teletext = /dvbtxt|teletext/.test(codec);
+  const keepsCodec = teletext || isImageBasedSubtitleCodec(codec) || codec === "ass" || codec === "ssa";
+  return getEmbeddedSubtitleUrl(videoItem.Id, videoItem, { index: stream.Index, codec: keepsCodec ? (stream.Codec ?? "") : "srt", container: teletext ? "ts" : "mkv" }, picture);
+}
+
+function serverVideoSubtitles(videoItem: JellyfinVideoItem, subtitles: SubtitleRendition[]): SubtitleRendition[] {
+  const streams = new Map(playbackMediaStreams(videoItem).map((stream) => [stream.Index, stream]));
+  return subtitles.flatMap((sub) => {
+    const stream = streams.get(sub.index);
+    if (!stream || (!sub.isEngineText && !sub.isImage) || sub.serverSupUrl) return [sub];
+    const serverTrackUrl = carriedSubtitleUrl(videoItem, stream, CARRIER_PICTURE) || (stream.IsExternal === true ? "" : getVideoStreamUrl(videoItem.Id, videoItem));
+    return serverTrackUrl ? [{ ...sub, serverTrackUrl }] : [];
+  });
+}
+
 function externalImageSubtitleUrl(videoItem: JellyfinVideoItem, stream: JellyfinMediaStream): string {
   if (stream.IsExternal !== true || !isImageBasedSubtitleCodec(stream.Codec) || playsFromDisk(videoItem.Id)) return "";
   const deliveryUrl = (stream as JellyfinMediaStream & { DeliveryUrl?: string }).DeliveryUrl;
@@ -602,18 +632,20 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
       if (index === undefined || !Number.isInteger(index) || index < 0 || index > 2_147_483_647) return dropped("no valid stream index", index);
       if (streamIndexes.has(index)) return dropped("duplicate stream index", index);
       streamIndexes.add(index);
+      const serverTrackUrl = imageOnly ? "" : carriedSubtitleUrl(videoItem, stream, THIN_CARRIER_PICTURE);
       // The server reads the whole film to answer for an .mks sidecar, as for a track inside the file.
-      if (stream.IsExternal === true && !isTextSidecar(stream)) return dropped("inside an .mks sidecar", index);
+      const insideMks = stream.IsExternal === true && !isTextSidecar(stream);
+      if (insideMks && !serverTrackUrl) return dropped("inside an .mks sidecar", index);
       const isImage = isImageBasedSubtitleCodec(stream.Codec);
       // A track saved with the download is a PATH, not a URL: the engine serves its bytes over
       // the loopback. A file:// URI inside an http playlist is a scheme AVFoundation will not
       // follow, and handing it one loses the whole asset, not just the subtitle.
       const localVtt = isImage ? "" : (localSubtitleUri(videoItem.Id, index) ?? "");
-      const isEngineText = !isImage && !localVtt && stream.IsExternal !== true;
+      const isEngineText = !isImage && !localVtt && (stream.IsExternal !== true || insideMks);
       // A held file's session carries no server URL: a sidecar missing from disk is dropped below.
       const vttUrl = isImage || isEngineText || localVtt || playsFromDisk(videoItem.Id) ? "" : getSubtitleUrl(videoItem.Id, index, "vtt");
       const serverSupUrl = isImage && stream.IsExternal === true ? externalImageSubtitleUrl(videoItem, stream) : "";
-      if (isImage && stream.IsExternal === true && !serverSupUrl) return dropped("no bitmap subtitle supplier", index);
+      if (isImage && stream.IsExternal === true && !serverSupUrl && !serverTrackUrl) return dropped("no bitmap subtitle supplier", index);
       if (!isImage && !isEngineText && !localVtt && !isRemoteSubtitleUrl(vttUrl)) return dropped("no text subtitle supplier", index);
       return [
         {
@@ -624,6 +656,7 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
           localVtt,
           vttUrl,
           serverSupUrl,
+          serverTrackUrl: (isImage || isEngineText) && !serverSupUrl ? serverTrackUrl : "",
           source: imageOnly ? null : sourcePosition(mediaStreams, stream),
         },
       ];
@@ -652,6 +685,7 @@ function buildSubtitleRenditions(videoItem: JellyfinVideoItem, imageOnly: boolea
     isExternal: entry.stream.IsExternal === true,
     isEngineText: entry.isEngineText,
     ...(entry.isImage && entry.stream.IsExternal === true ? { serverSupUrl: entry.serverSupUrl } : {}),
+    ...(entry.serverTrackUrl ? { serverTrackUrl: entry.serverTrackUrl } : {}),
     ...(entry.source ? { source: entry.source } : {}),
     ...(entry.isImage ? {} : timeOffset(videoItem.Id, entry.index)),
   }));
@@ -848,9 +882,16 @@ export async function startLocalRemux(
   const streamsByIndex = new Map(mediaStreams.map((stream) => [stream.Index, stream]));
   // One server audio group: audio-lo, 96 kb/s stereo AAC, on every rung.
   const tierAudioPlan = { bandwidth: SURVIVAL_AUDIO_BITRATE, tag: "mp4a.40.2" };
+  const heldToAlways = serverVideoOnly && alwaysQualityIndex() !== null;
+  const upright = height > width;
   // One TierConfig per offered rung, ascending.
   const tiersConfig = rungs.map((rung) => {
-    const playlistUrl = getTierPlaylistUrl(videoItem.Id, videoItem, rung, generatePlaySessionId());
+    const playlistUrl = getTierPlaylistUrl(
+      videoItem.Id,
+      videoItem,
+      heldToAlways ? { bitrate: rung.bitrate, width: upright ? rung.height : rung.width, height: upright ? rung.width : rung.height, convert: true } : { bitrate: rung.bitrate, width: rung.width },
+      generatePlaySessionId(),
+    );
     // The rung's own kill, sent when the player leaves it; the session stop still covers every rung.
     const [stopRequest] = tierStopRequests([playlistUrl]);
     return {
@@ -873,12 +914,7 @@ export async function startLocalRemux(
     };
   });
 
-  // A subtitle inside the file comes only from the bytes the engine reads: asked of the server, it
-  // extracts every track from the whole film, uncancellable. Under a rung such tracks pause, and a
-  // server-video session never opens the file, so it lists sidecars alone.
-  const subtitlesConfig = (serverVideoOnly ? subtitles.filter((sub) => !sub.isEngineText && (!sub.isImage || sub.isExternal === true)) : subtitles).map((sub) =>
-    sub.index === options.selectedSubtitleIndex ? { ...sub, isSelected: true } : sub,
-  );
+  const subtitlesConfig = (serverVideoOnly ? serverVideoSubtitles(videoItem, subtitles) : subtitles).map((sub) => (sub.index === options.selectedSubtitleIndex ? { ...sub, isSelected: true } : sub));
 
   const tierOffered = tiersConfig.length > 0;
   const stopRequests = tierStopRequests([...tiersConfig.map((tier) => tier.playlistUrl), ...audioTracksConfig.map((track) => ("serverAudioUrl" in track ? track.serverAudioUrl : ""))]);
@@ -941,7 +977,7 @@ export async function startLocalRemux(
 export async function updateSessionSubtitles(videoItem: JellyfinVideoItem, token: string, atSeconds: number, options: { serverVideoOnly?: boolean } = {}): Promise<string | null> {
   if (isLiveSource(videoItem)) return null;
   const subtitles = sessionSubtitleRenditions(videoItem);
-  const served = options.serverVideoOnly === true ? subtitles.filter((sub) => !sub.isEngineText && (!sub.isImage || sub.isExternal === true)) : subtitles;
+  const served = options.serverVideoOnly === true ? serverVideoSubtitles(videoItem, subtitles) : subtitles;
   return updateSubtitles(token, served, atSeconds);
 }
 

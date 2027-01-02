@@ -18,7 +18,12 @@ import { getCachedConfig, getQualitySettings, type JellyfinConfig } from "./sess
  * its segment list as the session grid and uses its segment URLs verbatim.
  * TS container + h264/aac at the tier bitrate; the engine rewraps to fMP4.
  */
-export function getTierPlaylistUrl(itemId: string, videoItem: JellyfinVideoItem | null | undefined, preset: { bitrate: number; width: number }, playSessionId: string): string {
+export function getTierPlaylistUrl(
+  itemId: string,
+  videoItem: JellyfinVideoItem | null | undefined,
+  preset: { bitrate: number; width: number; height?: number; convert?: boolean },
+  playSessionId: string,
+): string {
   const config = getCachedConfig();
   if (!config.server || !config.apiKey) return "";
   const mediaSourceId = videoItem?.MediaSources?.[0]?.Id || itemId;
@@ -30,6 +35,8 @@ export function getTierPlaylistUrl(itemId: string, videoItem: JellyfinVideoItem 
     // is requested at the floor: on a 0.6 Mb/s link 128k of it was a fifth of the whole budget.
     `&VideoBitrate=${preset.bitrate}&AudioBitrate=32000` +
     (preset.width ? `&MaxWidth=${preset.width}` : "") +
+    (preset.height ? `&MaxHeight=${preset.height}` : "") +
+    (preset.convert ? `&AllowVideoStreamCopy=false` : "") +
     `&SegmentContainer=ts&SegmentLength=6&MinSegments=1` +
     `&BreakOnNonKeyFrames=false&TranscodingMaxAudioChannels=2` +
     `&PlaySessionId=${playSessionId}`
@@ -54,6 +61,29 @@ export function getAudioRenditionUrl(itemId: string, videoItem: JellyfinVideoIte
     `&SegmentContainer=mp4&SegmentLength=6&MinSegments=1` +
     `&BreakOnNonKeyFrames=false&TranscodingMaxAudioChannels=2` +
     `&PlaySessionId=${playSessionId}`
+  );
+}
+
+/**
+ * One subtitle track carried beside a small picture. `SubtitleMethod=Embed` maps that track alone,
+ * where `/Subtitles/N/Stream` extracts every track of the whole file.
+ */
+export function getEmbeddedSubtitleUrl(
+  itemId: string,
+  videoItem: JellyfinVideoItem | null | undefined,
+  subtitle: { index: number; codec: string; container: "mkv" | "ts" },
+  picture: { width: number; bitrate: number },
+): string {
+  const config = getCachedConfig();
+  if (!config.server || !config.apiKey) return "";
+  const mediaSourceId = videoItem?.MediaSources?.[0]?.Id || itemId;
+  return (
+    `${config.server}/Videos/${itemId}/stream.${subtitle.container}?` +
+    `ApiKey=${config.apiKey}&MediaSourceId=${mediaSourceId}&DeviceId=tomo-slipstream&Static=false` +
+    `&VideoCodec=h264&VideoBitRate=${picture.bitrate}&MaxWidth=${picture.width}` +
+    `&AudioCodec=aac&AudioBitRate=32000&AudioChannels=1` +
+    `&SubtitleStreamIndex=${subtitle.index}&SubtitleMethod=Embed&SubtitleCodec=${encodeURIComponent(subtitle.codec)}` +
+    `&CopyTimestamps=true&StartTimeTicks={startTicks}&PlaySessionId={playSessionId}`
   );
 }
 

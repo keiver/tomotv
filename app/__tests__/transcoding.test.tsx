@@ -1,4 +1,4 @@
-/** The Server transcoding page: three levels with the chosen one ticked, a press applies at once, and the server's own setting closing the section. */
+/** The Server transcoding page: four levels with the chosen one ticked, a press applies at once, and the server's own setting closing the section. */
 import React from "react";
 import { Text } from "react-native";
 import TestRenderer, { act } from "react-test-renderer";
@@ -11,6 +11,7 @@ jest.mock("expo-router/react-navigation", () => ({ useHeaderHeight: () => 0 }));
 jest.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 jest.mock("@/utils/logger", () => ({ logger: { error: jest.fn(), info: jest.fn(), debug: jest.fn(), warn: jest.fn() } }));
 jest.mock("@/components/ambient-background", () => ({ AmbientBackground: () => null }));
+jest.mock("@/components/settings/QualityMark", () => ({ QualityMark: () => null }));
 jest.mock("@/components/settings/StreamingQuality", () => ({ StreamingQuality: () => null }));
 
 let mockPermissions: { server: string; video: boolean; audio: boolean } | null = null;
@@ -19,6 +20,9 @@ jest.mock("@/services/jellyfin/transcodePermissions", () => ({
   getTranscodePermissions: () => mockPermissions,
   subscribeTranscodePermissions: () => () => {},
 }));
+
+const mockToneMapping = jest.fn(async (): Promise<boolean | null> => null);
+jest.mock("@/services/jellyfin/toneMapping", () => ({ readServerToneMapping: () => mockToneMapping() }));
 
 type MockRowProps = { title: string; subtitle?: string; onPress?: () => void; trailingIcon?: unknown; disabled?: boolean; isLast?: boolean };
 jest.mock("@/components/settings/ListRow", () => ({
@@ -58,7 +62,7 @@ function mount() {
   return tree!;
 }
 
-const LEVELS = ["When needed", "Only for unsupported files", "Off"];
+const LEVELS = ["Always", "When needed", "Only for unsupported files", "Off"];
 
 describe("Server transcoding page", () => {
   beforeEach(() => {
@@ -71,7 +75,7 @@ describe("Server transcoding page", () => {
     act(() => mounted.splice(0).forEach((tree) => tree.unmount()));
   });
 
-  it("lists the three levels with the device's choice ticked, and asks the server for its setting", () => {
+  it("lists the four levels with the device's choice ticked, and asks the server for its setting", () => {
     const tree = mount();
     expect(titles(tree)).toEqual(LEVELS);
     expect(ticked(tree, "When needed")).toBe(true);
@@ -85,6 +89,19 @@ describe("Server transcoding page", () => {
     expect(getUiPreferences().serverTranscoding).toBe("never");
     expect(ticked(tree, "Off")).toBe(true);
     expect(ticked(tree, "When needed")).toBe(false);
+  });
+
+  it("shows Always its own quality list, stored apart from the level", () => {
+    updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+    const tree = mount();
+    expect(titles(tree)).toEqual([...LEVELS, "Up to 1080p", "Up to 720p", "Up to 480p"]);
+    expect(ticked(tree, "Up to 1080p")).toBe(true);
+    act(() => row(tree, "Up to 720p").props.onPress());
+    expect(getUiPreferences()).toMatchObject({ serverTranscoding: "always", alwaysQuality: 2 });
+    expect(ticked(tree, "Up to 720p")).toBe(true);
+    act(() => row(tree, "When needed").props.onPress());
+    expect(titles(tree)).toEqual(LEVELS);
+    expect(getUiPreferences().alwaysQuality).toBe(2);
   });
 
   it("says nothing about the server until its setting is read", () => {
@@ -111,6 +128,36 @@ describe("Server transcoding page", () => {
     const tree = mount();
     expect(footer(tree)).toEqual({ text: "Your server has video transcoding disabled.", ink: COLORS.DESTRUCTIVE_SOFT });
     for (const level of LEVELS) expect(row(tree, level).props.accessibilityState.disabled).toBe(true);
+  });
+
+  it.each([
+    [true, "Tone mapping is enabled, so HDR keeps its colors.", COLORS.SUCCESS],
+    [false, "Tone mapping is disabled. Turn it on in the Jellyfin dashboard, or HDR may look washed out.", COLORS.DESTRUCTIVE_SOFT],
+  ])("states the server's tone mapping in the Always quality footer when it is %s", async (answer, text, ink) => {
+    mockToneMapping.mockResolvedValue(answer);
+    updateUiPreferences({ serverTranscoding: "always" });
+    const tree = mount();
+    await act(async () => {});
+    expect(footer(tree)).toEqual({ text: `Your server converts every video. Larger ones are scaled down to this quality. ${text}`, ink });
+  });
+
+  it("leaves tone mapping out of the footer when it is unknown", async () => {
+    mockToneMapping.mockResolvedValue(null);
+    updateUiPreferences({ serverTranscoding: "always" });
+    const tree = mount();
+    await act(async () => {});
+    expect(tree.root.findAllByProps({ children: "Your server converts every video. Larger ones are scaled down to this quality." }).length).toBeGreaterThan(0);
+  });
+
+  it.each([
+    ["at another level", "linkOrFile", true],
+    ["where the server turned video transcoding off", "always", false],
+  ] as const)("leaves tone mapping unread %s", async (_, serverTranscoding, video) => {
+    mockPermissions = { server: "http://a:8096", video, audio: true };
+    updateUiPreferences({ serverTranscoding });
+    mount();
+    await act(async () => {});
+    expect(mockToneMapping).not.toHaveBeenCalled();
   });
 
   it("leaves the levels to choose when the server turned off audio alone", () => {

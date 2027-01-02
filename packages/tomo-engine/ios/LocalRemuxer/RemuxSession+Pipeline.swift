@@ -1027,6 +1027,7 @@ extension RemuxSession {
             "sourceState": sourceState.rawValue,
             "recovering": recovering,
             "hasPlayableSupplier": !cancelled && !failed && (sourceReady || serverAvailable),
+            "hasSdrVariant": sdrSelection != nil || sdrPipeline != nil,
             "sourceRetryAfterSeconds": sourceState == .retryWait ? max(0, sourceRetryAt.timeIntervalSinceNow) : 0,
             "bufferedSeconds": liveBufferedSecondsLocked(),
             "lowLatency": lowLatencyInput,
@@ -1365,6 +1366,7 @@ extension RemuxSession {
                 return fail("server-video fallback cannot serve the complete track catalogue")
             }
             mark("source_released")
+            config.subtitles.filter(\.isSelected).forEach { requestSubtitleActivation($0) }
             return
         }
         let verdictLists = decideCopy()
@@ -2090,6 +2092,7 @@ extension RemuxSession {
                 existingText.flush()
                 continue
             }
+            if sub.isExternal, !sub.serverTrackUrl.isEmpty { continue }
             if sub.isExternal {
                 guard !sub.serverSupUrl.isEmpty else { return failStartup("external image subtitle \(sub.index) has no producer") }
                 startServerImageSubtitles(only: sub.index)
