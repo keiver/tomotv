@@ -9,11 +9,11 @@ import { Settings } from "react-native";
 
 export const UI_PREFERENCES_KEY = "app_ui_preferences";
 
-/** What the server may be asked to transcode: every video above a quality, a slow link and unplayable files, unplayable files only, nothing. */
+/** What the server may be asked to transcode: every video, a slow link and unplayable files, unplayable files only, nothing. */
 export type ServerTranscoding = "always" | "linkOrFile" | "fileOnly" | "never";
 export const SERVER_TRANSCODING_LEVELS: readonly ServerTranscoding[] = ["always", "linkOrFile", "fileOnly", "never"];
 
-/** The qualities Always converts down to, as indexes into QUALITY_PRESETS: 1080p, 720p, 480p. */
+/** The qualities Always offers, as indexes into QUALITY_PRESETS: 1080p, 720p, 480p. */
 export type AlwaysQuality = 3 | 2 | 0;
 export const ALWAYS_QUALITIES: readonly AlwaysQuality[] = [3, 2, 0];
 
