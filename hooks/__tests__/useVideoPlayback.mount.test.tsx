@@ -110,6 +110,7 @@ let mockProgress: () => {
   sourceState?: string;
   recovering?: boolean;
   hasPlayableSupplier?: boolean;
+  hasSdrVariant?: boolean;
 } | null = () => null;
 let throughputListener: ((sample: unknown) => void) | null = null;
 /** The live session's subtitle playlist requests, as the engine reports them. */
@@ -2682,6 +2683,29 @@ describe("useVideoPlayback (mounted)", () => {
       await act(async () => renderer.unmount());
     });
 
+    it.each([
+      ["above", { Codec: "hevc", Width: 3840, Height: 2160 }],
+      ["under", { Codec: "h264", Width: 1280, Height: 720 }],
+    ])("opens a video %s the Always quality on the server gateway, leaving the cap to the link", async (_side, video) => {
+      updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+      try {
+        (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
+        mockCanRemux.mockResolvedValue(true);
+        mockTierDeclared = true;
+        (getQualitySettings as jest.Mock).mockResolvedValue({ mode: "fixed", index: 0, bitrate: 1_500_000 });
+        mockDetails.mockResolvedValue(videoItem({ MediaStreams: [{ Type: "Video", Index: 0, ...video }] }));
+        const { ref, renderer } = await mount({ videoId: "video-1" });
+        expect(mockCanRemux).not.toHaveBeenCalled();
+        expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+        expect(mockStartLocalRemux).toHaveBeenCalledWith(expect.objectContaining({ Id: "video-1" }), undefined, undefined, { serverVideoOnly: true, selectedSubtitleIndex: null });
+        expect(ref.current!.get().state).toMatchObject({ mode: "transcode" });
+        expect(ref.current!.get().maxBitRate).toBeNull();
+        await act(async () => renderer.unmount());
+      } finally {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
+      }
+    });
+
     it("retries a failed server gateway instead of silently dropping to an incomplete URL", async () => {
       (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
       mockStartLocalRemux.mockRejectedValue(new Error("subtitle supplier unavailable"));
@@ -3203,6 +3227,60 @@ describe("useVideoPlayback (mounted)", () => {
       }
     });
 
+    it.each([
+      { linkHeld: true, ladderOffered: false, copyOnly: false, hasSdrVariant: false, grace: 0 },
+      { linkHeld: false, ladderOffered: false, copyOnly: false, hasSdrVariant: false, grace: 0 },
+      { linkHeld: false, ladderOffered: false, copyOnly: false, hasSdrVariant: true, grace: ENGINE_SEGMENT_DEADLINE_MS },
+      { linkHeld: false, ladderOffered: false, copyOnly: false, hasSdrVariant: undefined, grace: ENGINE_SEGMENT_DEADLINE_MS },
+      { linkHeld: false, ladderOffered: true, copyOnly: false, hasSdrVariant: false, grace: ENGINE_SEGMENT_DEADLINE_MS },
+      { linkHeld: false, ladderOffered: true, copyOnly: true, hasSdrVariant: false, grace: ENGINE_SEGMENT_DEADLINE_MS },
+    ])(
+      "retries an engine copy the player never opened $grace ms after the open deadline (link held: $linkHeld, ladder offered: $ladderOffered, copy-only master: $copyOnly, hasSdrVariant: $hasSdrVariant)",
+      async ({ linkHeld, ladderOffered, copyOnly, hasSdrVariant, grace }) => {
+        jest.useFakeTimers({ doNotFake: ["queueMicrotask"] });
+        try {
+          updateUiPreferences({ serverTranscoding: linkHeld ? "fileOnly" : "linkOrFile" });
+          (isLocalRemuxAvailable as jest.Mock).mockReturnValue(true);
+          mockCanRemux.mockResolvedValue(true);
+          mockTierDeclared = ladderOffered;
+          mockProgress = () => ({
+            alive: true,
+            bytesRead: 5_000_000,
+            readSeconds: 1,
+            elapsedSeconds: 30,
+            sourceState: "ready",
+            recovering: false,
+            hasPlayableSupplier: true,
+            ...(hasSdrVariant === undefined ? {} : { hasSdrVariant }),
+          });
+          const { ref, renderer } = await mount({ videoId: "video-1" });
+          if (copyOnly) {
+            const tier = (subscribeEngineTier as jest.Mock).mock.calls.at(-1)![1];
+            await act(async () => tier({ token: "token:http://127.0.0.1:9999/s/abc/master.m3u8", state: "copy" }));
+          }
+          expect(ref.current!.get().state).toMatchObject({ type: "INITIALIZING_PLAYER", mode: "localRemux" });
+          await act(async () => jest.advanceTimersByTime(VOD_OPEN_DEADLINE_MS));
+          if (grace > 0) {
+            await act(async () => jest.advanceTimersByTime(grace - 1));
+            expect(ref.current!.get().state).toMatchObject({ type: "INITIALIZING_PLAYER", mode: "localRemux" });
+            await act(async () => jest.advanceTimersByTime(1));
+          }
+          await act(async () => jest.advanceTimersByTime(1));
+          expect(ref.current!.get().state).toMatchObject({ type: "ERROR", autoRetry: true, ref: { id: "PB-OPEN-TIMEOUT" } });
+          expect(mockStartLocalRemux).toHaveBeenCalledTimes(1);
+          await act(async () => {
+            jest.advanceTimersByTime(500);
+            for (let hop = 0; hop < 30; hop++) await Promise.resolve();
+          });
+          expect(mockStartLocalRemux).toHaveBeenCalledTimes(2);
+          await act(async () => renderer.unmount());
+        } finally {
+          updateUiPreferences({ serverTranscoding: "linkOrFile" });
+          jest.useRealTimers();
+        }
+      },
+    );
+
     it("lets a viable recovering supplier recover on the same item when the playhead advances", async () => {
       jest.useFakeTimers();
       try {
@@ -3413,7 +3491,7 @@ describe("useVideoPlayback (mounted)", () => {
         return jest.fn();
       });
       const { ref, renderer } = await mount({ videoId: "video-1" });
-      expect(ref.current!.get().maxBitRate).toBe(mode === "fixed" ? 896_000 : 1_200_000);
+      expect(ref.current!.get().maxBitRate).toBe(mode === "fixed" ? 1_016_000 : 1_200_000);
       const listener = (subscribeEngineLink as jest.Mock).mock.calls.at(-1)![1];
       await act(async () => {
         listener({ bps: 30_000_000, copyListed: false });

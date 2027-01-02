@@ -39,6 +39,9 @@ struct RemuxSubtitle {
     /// The server's raw copy of an image sidecar. A track inside the file never names the server:
     /// Jellyfin reads the whole film to answer for it.
     var serverSupUrl: String = ""
+    /// Where the track is read while the file is not: a server transcode carrying it beside a small picture,
+    /// with `{startTicks}` and `{playSessionId}` to fill in, or the original file itself, which has neither.
+    var serverTrackUrl: String = ""
     var isExternal = false
     /// The track the viewer's stored choice lands on: decoded from the start, beside the file's
     /// default and forced ones. Any other track gets its decoder when it is picked.

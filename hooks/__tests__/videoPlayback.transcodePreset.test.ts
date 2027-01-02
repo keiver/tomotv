@@ -38,6 +38,12 @@ describe("planTranscodePreset", () => {
     expect(plan.preset).toBe(QUALITY_PRESETS[plan.startIndex]);
   });
 
+  it("opens at the Always quality itself whatever the link measured", () => {
+    for (const measuredBps of [null, 1_000_000]) {
+      expect(planTranscodePreset({ ...base, mode: "fixed", qualityIndex: 2, measuredBps, alwaysConverts: true })).toMatchObject({ startIndex: 2, preset: QUALITY_PRESETS[2] });
+    }
+  });
+
   it("starts a session with a cold measurement at the floor", () => {
     const plan = planTranscodePreset({ ...base, measuredBps: null });
     expect(plan.startIndex).toBe(FLOOR_INDEX);

@@ -19,6 +19,8 @@ export interface PresetPlanInput {
   stallFallback: boolean;
   measuredBps: number | null;
   sourceBitrateBps: number | null;
+  /** The Always level converts this video to the pin itself, whatever the link measured. */
+  alwaysConverts?: boolean;
 }
 
 export interface PresetPlan {
@@ -51,7 +53,7 @@ export function planTranscodePreset(input: PresetPlanInput): PresetPlan {
     };
   }
 
-  const startIndex = pickStartupIndex(input.measuredBps, input.qualityIndex, input.sourceBitrateBps);
+  const startIndex = input.alwaysConverts ? input.qualityIndex : pickStartupIndex(input.measuredBps, input.qualityIndex, input.sourceBitrateBps);
   return {
     preset: QUALITY_PRESETS[startIndex],
     reason: "pinned",

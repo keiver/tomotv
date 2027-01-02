@@ -37,6 +37,7 @@ changelog carries it. Implemented means merged to main, not yet on the App Store
 | Engine    | Server rung proved before it is offered                                     | Shipped     | 2.2.3                                                |
 | Engine    | Slipstream: copy and the rung ladder in one master, link measured           | Shipped     | 2.2.7                                                |
 | Engine    | Server transcoding setting: When needed, Only for unsupported files, Off    | Shipped     | 2.2.10                                               |
+| Engine    | Server transcoding level Always, with its own quality                       | Implemented | 3.0.1                                                |
 | Engine    | Stall recovery, seek timestamp repair                                       | Shipped     | 2.1.0, 2.2.3                                         |
 | Engine    | Native scrub previews (I-frame playlist)                                    | Shipped     | 2.2.10, every lane                                   |
 | Engine    | One-request seeks on MPEG-TS (byte-estimated)                               | Shipped     | 2.2.10, 1 to 3 seeks                                 |

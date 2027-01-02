@@ -37,6 +37,8 @@ import type { JellyfinMediaStream, JellyfinVideoItem } from "@/types/jellyfin";
 import { getAudioTracks } from "../multiAudioLoader";
 import { getCachedConfig } from "@/services/jellyfin/session";
 import { updateUiPreferences } from "@/services/uiPreferences";
+import { gatewayMaxBitRate } from "@/services/adaptiveQuality";
+import { QUALITY_PRESETS } from "@/services/jellyfin/constants";
 
 const mockStartRemux = jest.fn();
 const mockUpdateSubtitles = jest.fn();
@@ -219,6 +221,7 @@ describe("engineProgress", () => {
       sourceState: "retry-wait",
       recovering: true,
       hasPlayableSupplier: true,
+      hasSdrVariant: false,
       sourceRetryAfterSeconds: 2,
     };
     mockEngineProgress.mockResolvedValueOnce(progress);
@@ -775,12 +778,12 @@ describe("startLocalRemux", () => {
     // One DELETE per server job the session may start: the seven rungs and the audio rendition.
     expect(config.stopRequests).toHaveLength(8);
     expect(config.stopRequests[0]).toEqual({ url: expect.stringContaining("/Videos/ActiveEncodings?deviceId=tomo-slipstream&playSessionId=test-session&ApiKey="), method: "DELETE" });
-    // The session never opens the file, and a track inside it is never asked of the server.
-    expect(config.subtitles).toEqual([]);
+    expect(config.subtitles).toHaveLength(1);
+    expect(config.subtitles[0].serverTrackUrl).toContain("SubtitleStreamIndex=2");
     expect(config.primaryVideoCodecs).toBe("");
   });
 
-  it("lists sidecar subtitles alone in the server-video fallback, never a track inside the file", async () => {
+  it("has the server carry each track inside the file in a server-video session, a sidecar keeping its own URL", async () => {
     const source = item({
       streams: [
         { Type: "Video", Codec: "asv1", Index: 0, BitRate: 10_000 },
@@ -792,8 +795,67 @@ describe("startLocalRemux", () => {
     });
     await startLocalRemux(source, undefined, 0, { serverVideoOnly: true });
     const config = mockStartRemux.mock.calls[0][0];
-    expect(config.subtitles.map((sub: { index: number }) => sub.index)).toEqual([4]);
-    expect(config.subtitles[0].vttUrl).toContain("/Subtitles/4/Stream.vtt");
+    expect(config.subtitles.map((sub: { index: number }) => sub.index)).toEqual([2, 3, 4]);
+    const carried = (position: number) => new URL(config.subtitles[position].serverTrackUrl).searchParams;
+    expect(config.subtitles[0].serverTrackUrl).toContain("/stream.mkv?");
+    expect([carried(0).get("SubtitleStreamIndex"), carried(0).get("SubtitleCodec"), carried(0).get("SubtitleMethod")]).toEqual(["2", "srt", "Embed"]);
+    expect([carried(1).get("SubtitleStreamIndex"), carried(1).get("SubtitleCodec")]).toEqual(["3", "PGSSUB"]);
+    expect(config.subtitles[0].serverTrackUrl).toContain("StartTimeTicks={startTicks}&PlaySessionId={playSessionId}");
+    expect(config.subtitles[2].vttUrl).toContain("/Subtitles/4/Stream.vtt");
+    expect(config.subtitles[2].serverTrackUrl).toBeUndefined();
+  });
+
+  it("asks for each format in a codec and container the server can write, and reads DVB and XSUB from the file", async () => {
+    const source = item({
+      streams: [
+        { Type: "Video", Codec: "asv1", Index: 0, BitRate: 10_000 },
+        { Type: "Subtitle", Codec: "ass", Index: 1, Language: "eng" },
+        { Type: "Subtitle", Codec: "mov_text", Index: 2, Language: "spa" },
+        { Type: "Subtitle", Codec: "DVBTXT", Index: 3, Language: "deu" },
+        { Type: "Subtitle", Codec: "DVBSUB", Index: 4, Language: "fra" },
+        { Type: "Subtitle", Codec: "xsub", Index: 5, Language: "ita" },
+      ],
+    });
+    await startLocalRemux(source, undefined, 0, { serverVideoOnly: true });
+    const config = mockStartRemux.mock.calls[0][0];
+    const subtitles = config.subtitles as { index: number; isImage: boolean; serverTrackUrl: string }[];
+    expect(subtitles.map((sub) => [sub.index, sub.isImage, /stream\.(\w+)/.exec(sub.serverTrackUrl)?.[1], new URL(sub.serverTrackUrl).searchParams.get("SubtitleCodec")])).toEqual([
+      [1, false, "mkv", "ass"],
+      [2, false, "mkv", "srt"],
+      [3, true, "ts", "DVBTXT"],
+      [4, true, undefined, null],
+      [5, true, undefined, null],
+    ]);
+    expect(subtitles[3].serverTrackUrl).toBe(config.inputUrl);
+  });
+
+  it("gives a track inside the file a smaller server stream for when a rung carries the session", async () => {
+    await startLocalRemux(
+      item({
+        streams: [
+          { Type: "Video", Codec: "h264", Index: 0 },
+          { Type: "Audio", Codec: "aac", Index: 1 },
+          { Type: "Subtitle", Codec: "subrip", Index: 2 },
+          { Type: "Subtitle", Codec: "DVBSUB", Index: 3 },
+        ],
+      }),
+    );
+    const [text, dvb] = mockStartRemux.mock.calls[0][0].subtitles;
+    expect(new URL(text.serverTrackUrl).searchParams.get("MaxWidth")).toBe("160");
+    expect(dvb.serverTrackUrl).toBeUndefined();
+  });
+
+  it("lists .sup and .mks files beside the video on Jellyfin 12, which puts them first, and not before it", async () => {
+    const beside = (index: number, codec: string, extension: string) => ({ Type: "Subtitle", Codec: codec, Index: index, Language: "eng", IsExternal: true, Path: `/library/film.eng.${extension}` });
+    await startLocalRemux(item({ streams: [beside(0, "PGSSUB", "sup"), beside(1, "subrip", "mks"), { Type: "Video", Codec: "h264", Index: 2 }, { Type: "Audio", Codec: "aac", Index: 3 }] }));
+    const listed = mockStartRemux.mock.calls[0][0].subtitles as { index: number; isImage: boolean; isEngineText: boolean; serverTrackUrl: string }[];
+    expect(listed.map((sub) => [sub.index, sub.isImage, sub.isEngineText, sub.serverTrackUrl.includes(`SubtitleStreamIndex=${sub.index}&`)])).toEqual([
+      [0, true, false, true],
+      [1, false, true, true],
+    ]);
+    mockStartRemux.mockClear();
+    await startLocalRemux(item({ streams: [{ Type: "Video", Codec: "h264", Index: 0 }, { Type: "Audio", Codec: "aac", Index: 1 }, beside(2, "PGSSUB", "sup"), beside(3, "subrip", "mks")] }));
+    expect(mockStartRemux.mock.calls[0][0].subtitles).toEqual([]);
   });
 
   it("keeps every HDR-source audio track in the explicit server-video fallback", async () => {
@@ -2187,6 +2249,81 @@ describe("startLocalRemux Slipstream tier config", () => {
       await expect(predictPlaybackLane(asv1())).resolves.toEqual({ lane: "server", smallFeedFirst: false });
     });
 
+    describe("at Always", () => {
+      const sized = (Width: number, Height: number, Bitrate = 20_000_000) =>
+        item({
+          MediaSources: [{ Id: "item1", Container: "mkv", Bitrate }],
+          streams: [
+            { Type: "Video", Codec: "hevc", Index: 0, Width, Height },
+            { Type: "Audio", Codec: "aac", Index: 1 },
+          ],
+        });
+
+      it.each([
+        [3, 1080],
+        [2, 720],
+        [0, 480],
+      ] as const)("lists quality %i alone for a video of any size or bitrate", (alwaysQuality, height) => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality });
+        expect(offeredTierRungs(sized(3840, 2160), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
+        expect(offeredTierRungs(sized(3840, 2160, 1_000_000), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
+        expect(offeredTierRungs(sized(640, 360, 800_000), { serverVideoOnly: true }).map((rung) => rung.height)).toEqual([height]);
+      });
+
+      it.each([
+        [3840, 2160],
+        [1280, 720],
+        [640, 360],
+      ])("predicts the server for a %ix%i video, and the device for its download or a held file", async (width, height) => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 2 });
+        await expect(predictPlaybackLane(sized(width, height))).resolves.toEqual({ lane: "server", smallFeedFirst: false });
+        await expect(predictPlaybackLane(sized(width, height), { forDownload: true })).resolves.toMatchObject({ lane: "copy" });
+        mockPlaysFromDisk.mockReturnValue(true);
+        const held = await predictPlaybackLane(sized(width, height));
+        mockPlaysFromDisk.mockReturnValue(false);
+        expect(held).toMatchObject({ lane: "copy" });
+      });
+
+      it("predicts the device for an account that may not transcode", async () => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+        const denied = { ...sized(3840, 2160), MediaSources: [{ Id: "item1", Container: "mkv", Bitrate: 20_000_000, SupportsTranscoding: false }] } as JellyfinVideoItem;
+        await expect(predictPlaybackLane(denied)).resolves.toMatchObject({ lane: "copy" });
+      });
+
+      it("bounds both sides of the picture it asks for, turned for an upright video, and has the server convert it", async () => {
+        updateUiPreferences({ serverTranscoding: "always", alwaysQuality: 3 });
+        await startLocalRemux(sized(2880, 2160), undefined, undefined, { serverVideoOnly: true });
+        expect(mockStartRemux.mock.calls[0][0].tiers).toHaveLength(1);
+        expect(mockStartRemux.mock.calls[0][0].tiers[0].playlistUrl).toContain("&MaxWidth=1920&MaxHeight=1080&AllowVideoStreamCopy=false&");
+        await startLocalRemux(sized(2160, 3840), undefined, undefined, { serverVideoOnly: true });
+        expect(mockStartRemux.mock.calls[1][0].tiers[0].playlistUrl).toContain("&MaxWidth=1080&MaxHeight=1920&AllowVideoStreamCopy=false&");
+        await startLocalRemux(sized(640, 360, 800_000), undefined, undefined, { serverVideoOnly: true });
+        expect(mockStartRemux.mock.calls[2][0].tiers).toHaveLength(1);
+        expect(mockStartRemux.mock.calls[2][0].tiers[0].playlistUrl).toContain("&MaxWidth=1920&MaxHeight=1080&AllowVideoStreamCopy=false&");
+      });
+
+      it("leaves stream copy alone on the rungs of the other levels", async () => {
+        updateUiPreferences({ serverTranscoding: "linkOrFile" });
+        await startLocalRemux(sized(3840, 2160), undefined, undefined, { serverVideoOnly: true });
+        for (const tier of mockStartRemux.mock.calls[0][0].tiers) expect(tier.playlistUrl).not.toContain("AllowVideoStreamCopy");
+      });
+    });
+
+    it("asks for the 1080p rung above the 6 Mb/s Jellyfin scales to 1280 wide", () => {
+      expect(offeredTierRungs(slow()).at(-1)).toMatchObject({ width: 1920, height: 1080 });
+      expect(offeredTierRungs(slow()).at(-1)!.bitrate).toBeGreaterThan(6_000_000);
+    });
+
+    it.each([
+      [0, 480],
+      [2, 720],
+      [3, 1080],
+    ])("a pin at preset %i reaches the %ip rung", (preset, height) => {
+      const cap = gatewayMaxBitRate({ mode: "fixed", bitrate: QUALITY_PRESETS[preset].bitrate })!;
+      const reached = offeredTierBandwidths(slow()).filter((bandwidth) => bandwidth <= cap).length;
+      expect(offeredTierRungs(slow())[reached - 1].height).toBe(height);
+    });
+
     it("asks the server for nothing at never: no rungs, no gateway, no audio supplier, and the file that needs it is unplayable", async () => {
       updateUiPreferences({ serverTranscoding: "never" });
       expect(offeredTierRungs(slow(), { serverVideoOnly: true })).toEqual([]);
@@ -2432,14 +2569,14 @@ describe("slipstreamTierBandwidth", () => {
       streams: [{ Type: "Video", Codec: "h264", Index: 0, VideoRangeType: "SDR", Width: 1280, Height: 720, BitRate: 20_000_000 }, ...streams],
     });
 
-  // The cap is the TOP offered rung (1080p, 6 Mbps) plus the AAC audio-lo group, so AVPlayer's ABR
+  // The cap is the TOP offered rung (1080p, 6.1 Mbps) plus the AAC audio-lo group, so AVPlayer's ABR
   // may use every server rung but not the 20 Mbps primary.
   it("caps at the top rung plus the audio group it rides", () => {
     const withTwoTracks = tierItem([
       { Type: "Audio", Codec: "dts", Index: 1, Channels: 7, SampleRate: 48000, BitDepth: 24 },
       { Type: "Audio", Codec: "aac", Index: 2, BitRate: 256_000 },
     ]);
-    expect(slipstreamTierBandwidth(withTwoTracks)).toBe(6_000_000 + 96_000 + 24_000);
+    expect(slipstreamTierBandwidth(withTwoTracks)).toBe(6_100_000 + 96_000 + 24_000);
   });
 
   it("offers the ladder with a server-backed track first in the complete catalogue", () => {
@@ -2447,7 +2584,7 @@ describe("slipstreamTierBandwidth", () => {
       { Type: "Audio", Codec: "dsd_lsbf", Index: 1, Channels: 2, SampleRate: 44100, BitDepth: 24 },
       { Type: "Audio", Codec: "ac3", Index: 2, BitRate: 640_000 },
     ]);
-    expect(slipstreamTierBandwidth(uncarriableFirst)).toBe(6_000_000 + 96_000 + 24_000);
+    expect(slipstreamTierBandwidth(uncarriableFirst)).toBe(6_100_000 + 96_000 + 24_000);
   });
 });
 
@@ -2885,7 +3022,7 @@ describe("updateSessionSubtitles", () => {
     expect((subtitles as { index: number }[]).map((sub) => sub.index)).toEqual([2, 100000]);
   });
 
-  it("a server-video session gets no engine-decoded track, as its open did", async () => {
+  it("a server-video session keeps its carried tracks, as its open listed them", async () => {
     mockUpdateSubtitles.mockResolvedValueOnce("http://127.0.0.1:50000/tok1/master2.m3u8");
     mockDeviceSubtitles.mockReturnValueOnce([{ ordinal: 0, language: "es", name: "Kept", forced: false, hearingImpaired: false, uri: "file:///doc/subtitles/s_i/sub.0.vtt" }]);
     const video = item({
@@ -2896,7 +3033,8 @@ describe("updateSessionSubtitles", () => {
     });
     await updateSessionSubtitles(video, "tok1", 10, { serverVideoOnly: true });
     const [, subtitles] = mockUpdateSubtitles.mock.calls[0];
-    expect((subtitles as { index: number }[]).map((sub) => sub.index)).toEqual([100000]);
+    expect((subtitles as { index: number }[]).map((sub) => sub.index)).toEqual([2, 100000]);
+    expect((subtitles as { serverTrackUrl?: string }[])[0].serverTrackUrl).toContain("SubtitleStreamIndex=2");
   });
 
   it("answers null for a live channel without asking the engine", async () => {

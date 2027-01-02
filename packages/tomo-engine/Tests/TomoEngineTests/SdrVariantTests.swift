@@ -425,6 +425,18 @@ final class SdrVariantTests: XCTestCase {
         }
     }
 
+    func testProgressReportsAnSdrVariantFromTheSelectionOrALiveConverter() throws {
+        let session = try RemuxSession(config: makeConfig(durationSeconds: 24))
+        defer { session.stop() }
+        XCTAssertEqual(session.progress()["hasSdrVariant"] as? Bool, false)
+        session.sdrSelection = makeSdrSelection()
+        XCTAssertEqual(session.progress()["hasSdrVariant"] as? Bool, true)
+        session.sdrPipeline = VideoRenditionPipeline(directory: session.dir, prefix: "sdr", header: Data(),
+                                                     source: { _ in nil }, factory: { _ in nil })
+        session.sdrSelection = nil
+        XCTAssertEqual(session.progress()["hasSdrVariant"] as? Bool, true)
+    }
+
     private func checkPacketContinuation(header: Data, url: URL) throws {
         let input = SDRPacketInput(index: 3, budget: SDRPacketBudget(limit: 32 * 1024))
         var expected = [Int64]()

@@ -514,6 +514,8 @@ export type EngineProgress = {
   sourceState?: string;
   recovering?: boolean;
   hasPlayableSupplier?: boolean;
+  /** The session can convert the picture to SDR on the device, or holds a converter that did. */
+  hasSdrVariant?: boolean;
   sourceRetryAfterSeconds?: number;
   /** Live: seconds of output a player bound now would hold ahead of it. */
   bufferedSeconds?: number;
@@ -535,6 +537,7 @@ export async function engineProgress(token: string): Promise<EngineProgress | nu
       ...(typeof progress.sourceState === "string" ? { sourceState: progress.sourceState } : {}),
       ...(typeof progress.recovering === "boolean" ? { recovering: progress.recovering } : {}),
       ...(typeof progress.hasPlayableSupplier === "boolean" ? { hasPlayableSupplier: progress.hasPlayableSupplier } : {}),
+      ...(typeof progress.hasSdrVariant === "boolean" ? { hasSdrVariant: progress.hasSdrVariant } : {}),
       ...(typeof progress.sourceRetryAfterSeconds === "number" && Number.isFinite(progress.sourceRetryAfterSeconds) && progress.sourceRetryAfterSeconds >= 0
         ? { sourceRetryAfterSeconds: progress.sourceRetryAfterSeconds }
         : {}),
