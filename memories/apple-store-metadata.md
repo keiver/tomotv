@@ -11,7 +11,7 @@ Complete App Store metadata including app name, description, keywords, screensho
 
 ## Related Documentation
 
-- [`CLAUDE-tvos-icons.md`](./CLAUDE-tvos-icons.md) - Icon and Top Shelf asset generation
+- [`tvos-icons.md`](./tvos-icons.md) - Icon and Top Shelf asset generation
 
 ## Decisions of record (never re-propose)
 

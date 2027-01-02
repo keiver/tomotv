@@ -220,7 +220,7 @@ text. Both read the same API key.
 The text comes from `applestore/listing.json` (name, subtitle, promotional text,
 keywords, description) and `applestore/whats-new/<version>.json` (the release
 notes); the editorial record behind it is
-[`memories/CLAUDE-apple-store-metadata.md`](../memories/CLAUDE-apple-store-metadata.md).
+[`memories/apple-store-metadata.md`](../memories/apple-store-metadata.md).
 Name and subtitle go to the app info, description, keywords, promotional text and
 What's New to the version. A missing What's New for the version in `app.json`
 stops the offline check; during upload, the field is omitted for a platform's

@@ -10,7 +10,7 @@
 #
 # Detection is by node-path change, not by querying the firewall:
 # `socketfilterfw --listapps` is stale on macOS 26 (an allowed binary kept
-# missing from it, verified 2026-08-08). See memories/CLAUDE-lessons-learned.md.
+# missing from it, verified 2026-08-08). See memories/debugging.md.
 #
 # Warn-only: never blocks the start, never asks for sudo.
 

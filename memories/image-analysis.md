@@ -1,8 +1,8 @@
-# Image Analysis Skill for Claude
+# Image Analysis
 
 ## The Problem
 
-When processing large images (especially full-page screenshots), small UI elements like icons, buttons, and fine text become a tiny fraction of the total image data. Claude's holistic image processing loses these details, leading to:
+When processing large images (especially full-page screenshots), small UI elements like icons, buttons, and fine text become a tiny fraction of the total image data. Holistic image processing loses these details, leading to:
 
 - **Confabulation**: Stating details with confidence that are actually incorrect
 - **Assumption filling**: Guessing what icons/elements "should be" based on common patterns
@@ -16,7 +16,7 @@ This is unacceptable for UI review, design feedback, or any task requiring accur
 
 **Never interpret small details from large images. Always slice, crop, and zoom first.**
 
-Claude has access to ImageMagick and other image processing tools. Use them.
+The agent has access to ImageMagick and other image processing tools. Use them.
 
 ---
 
@@ -73,7 +73,7 @@ convert icon-region.png -resize 300% icon-zoomed.png
 view /path/to/processed-image.png
 ```
 
-Only after viewing the processed image should Claude make specific claims about what elements contain.
+Only after viewing the processed image should the agent make specific claims about what elements contain.
 
 ---
 
@@ -83,14 +83,14 @@ For screenshots taller than 1500px, automatically slice into manageable sections
 
 ```bash
 # Create output directory
-mkdir -p /home/claude/image-slices
+mkdir -p /tmp/image-slices
 
 # Get image dimensions
 HEIGHT=$(identify -format "%h" input.png)
 WIDTH=$(identify -format "%w" input.png)
 
 # Slice into 500px tall sections
-convert input.png -crop ${WIDTH}x500 /home/claude/image-slices/slice-%02d.png
+convert input.png -crop ${WIDTH}x500 /tmp/image-slices/slice-%02d.png
 ```
 
 Then view each slice as needed for the analysis.
@@ -117,7 +117,7 @@ view icons-zoomed.png
 
 ---
 
-## What Claude Must NOT Do
+## What Agents Must NOT Do
 
 1. **Never claim to identify small UI elements from full-page screenshots without cropping/zooming first**
 
@@ -217,4 +217,4 @@ Then: "Looking at the zoomed footer, I can see a crescent moon icon (dark mode t
 
 **The rule is simple: If you can't see it clearly, process it until you can — or admit you can't.**
 
-Claude has the tools. Use them. Never guess.
+The agent has the tools. Use them. Never guess.

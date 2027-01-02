@@ -14,7 +14,7 @@ import { getCachedConfig, getQualitySettings, type JellyfinConfig } from "./sess
 
 /**
  * Slipstream: the server tier's media playlist URL for the loopback gateway
- * (memories/CLAUDE-slipstream.md). main.m3u8, not master: the engine adopts
+ * (memories/slipstream.md). main.m3u8, not master: the engine adopts
  * its segment list as the session grid and uses its segment URLs verbatim.
  * TS container + h264/aac at the tier bitrate; the engine rewraps to fMP4.
  */

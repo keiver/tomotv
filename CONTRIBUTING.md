@@ -4,7 +4,7 @@ Thank you for your interest in contributing to TomoTV! This document provides gu
 
 ## Development Setup
 
-See [CLAUDE-development.md](./memories/CLAUDE-development.md) for detailed setup instructions.
+See [development.md](./memories/development.md) for detailed setup instructions.
 
 **Quick Start:**
 

@@ -11,9 +11,9 @@ Runtime configuration backed by SecureStore, with demo mode support. Users conne
 
 ## Related Documentation
 
-- [`CLAUDE-api-reference.md`](./CLAUDE-api-reference.md) - Configuration API methods
-- [`CLAUDE-security.md`](./CLAUDE-security.md) - Credential security
-- [`CLAUDE-development.md`](./CLAUDE-development.md) - Development environment setup
+- [`api-reference.md`](./api-reference.md) - Configuration API methods
+- [`security.md`](./security.md) - Credential security
+- [`development.md`](./development.md) - Development environment setup
 
 ---
 
@@ -162,3 +162,10 @@ Home carries nothing about the demo (decided 2026-10-23). The Settings connected
 ### Who's watching (the logged-out root, decided 2026-10-23)
 
 Signed out with nothing downloaded, the tabs leave the root stack (`Stack.Protected` in `app/_layout.tsx`, guard `utils/rootRoutes.ts` `tabsAvailable`) and `app/who-is-watching.tsx` is the root: the saved accounts as `AccountAvatar` faces, most recently used first, a Demo face while none is saved, and Add Account (pushes `/connect/servers`, which carries the language, appearance and About rows while signed out). A signed-out phone with a finished download keeps the tabs, and each tab renders the same screen in its logged-out state. Logins end in `unwindToLibrary` (pop to the first route, then to the Library root); Sign Out lands on Who's watching.
+
+## Connection and storage
+
+- Every "server did not answer" path tries `findServerById` before it shows an error.
+- Split host from path before adding a port, use the device's real netmask, and never skip the device's own address in a scan.
+- tvOS has no Documents folder. On TV, write files to `Paths.cache` and expect the system to clear them.
+- `keychain-access-groups` in `app.json` is required: without it every Keychain write fails on tvOS (-34018).

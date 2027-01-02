@@ -162,7 +162,7 @@ const REMUX_READ_AHEAD_SEGMENTS = 20;
 /** Segments a prewarm cuts before the player asks: the open done, about 12 s of source read. */
 const PREWARM_IDLE_SEGMENTS = 2;
 
-// Slipstream (memories/CLAUDE-slipstream.md): one loopback master carrying the
+// Slipstream (memories/slipstream.md): one loopback master carrying the
 // device's stream copy and this server-fed ladder, AVPlayer switching natively
 // between them. Every eligible item declares the ladder; the engine's measured
 // link decides which rungs the master lists and which one leads.

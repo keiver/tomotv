@@ -15,3 +15,4 @@
 - Device logs: `xcrun devicectl device process launch --console --payload-url "tomotv://player?videoId=<id>&probe=1" dev.keiver.tomotv` (only when asked).
 - Sign a sim into any server: `tomotv://dev-session?...` (dev builds), then route links like `tomotv:///settings`. macOS 27 has no Simulator.app: drive the tvOS sim with `simctl openurl`, the Metro inspector and lldb `UIFocusDebugger`.
 - JS thread profiling: Metro inspector at `http://localhost:8081/json` with `Origin: http://127.0.0.1:8081`, `Tracing` domain.
+- Each Node version installed by nvm is a new binary to the macOS firewall: run `scripts/check-firewall.sh` again.

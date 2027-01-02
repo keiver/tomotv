@@ -39,6 +39,11 @@ The playback suite and device checks stay out of CI, which holds only the manife
 - Tests live in a `__tests__` folder beside the source, named `*.test.ts` or `*.test.tsx`. Release script tests are
   `scripts/release-tests/*.test.mjs` and run on `node --test`.
 - Mocks every suite needs are in `jest.setup.js`.
+- Test a native field by what the native side sends, never by filling it in on the JS side. T43 is the fixture for image subtitles in a download.
+- Check what was drawn, not what was listed: `expect.imageSubtitleSets` fails on a subtitle track that decodes to nothing.
+- A test name says plainly what it checks.
+- Leave no open handles: clear timers, `.unref()` them, remove listeners.
+- The `test` and `engine` CI checks on `main` stay required.
 
 ## Playback suite
 

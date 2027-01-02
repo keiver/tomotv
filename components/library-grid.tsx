@@ -277,8 +277,7 @@ export function LibraryGrid({
 
   // The Menu key is deliberately NOT handled here (no BackHandler, no enableTVMenuKey, no
   // usePreventRemove): the nested Stack pops it natively. Any handler dual-fires with the
-  // native delivery (double pop / visible pop-start) — see memories/CLAUDE-lessons-learned.md,
-  // the e136575 Menu lesson and its August 2026 confirmations.
+  // native delivery (double pop / visible pop-start): see memories/patterns.md.
 
   // insets.top ALREADY clears the tvOS top tab bar — measured on an Apple TV 4K: the bar's bottom
   // edge sits at 105pt and the inset is 157pt. Phone takes no manual vertical inset at all: its

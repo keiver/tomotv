@@ -10,9 +10,9 @@ for months, and the gaps that produced were invisible until audited.
 
 ## Related
 
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - architecture and the playback flow
-- [`CLAUDE-multi-audio.md`](./CLAUDE-multi-audio.md) - the server lane's audio switching
-- [`CLAUDE-testing.md`](./CLAUDE-testing.md) - the playback regression suite
+- [`patterns.md`](./patterns.md) - architecture and the playback flow
+- [`multi-audio.md`](./multi-audio.md) - the server lane's audio switching
+- [`testing.md`](./testing.md) - the playback regression suite
 
 ---
 
@@ -86,7 +86,7 @@ by the session itself.
   **A session that offers Slipstream rungs skips this timing entirely**
   (`preflight.keptForTier`): the master opens on a rung, so the engine's own
   segment 0 is not the startup gate and a slow link is not a verdict against
-  the device. See `memories/CLAUDE-slipstream.md`.
+  the device. See `memories/slipstream.md`.
 - **Remembered per file.** `packages/tomo-engine/src/verdicts.ts` keeps
   `Documents/engine-verdicts.json`, keyed by server, item and media source
   (`services/engineVerdicts.ts` builds the key). A
@@ -462,7 +462,7 @@ Three rungs, in order: **direct, engine, server.**
 
 Inside the engine lane sits a ladder of its own: the master carries the device's
 stream copy and the server-fed rungs together, and AVPlayer moves between them
-without a reload (`memories/CLAUDE-slipstream.md`). The server lane below is
+without a reload (`memories/slipstream.md`). The server lane below is
 reached only when the engine lane as a whole cannot hold the item.
 
 A failed direct play tries the engine before the server. AVPlayer refusing a
@@ -564,6 +564,37 @@ against `scripts/demo-livetv/relay.py` with `RELAY_CAP_STATUS` 403, 429, 503 and
 `RELAY_RELEASE_LAG_MS` and `RELAY_HOLD_MS` (admitted, silent, then closed). Issue 104 was a 429
 answered by a one-connection provider's server.
 
+## Where the app's code lives
+
+- Screen `app/player.tsx`. The `<Video>` lives in `components/player-host.tsx` (calls `useVideoPlayback`, draws `ImageSubtitleOverlay`), mounted once in `app/_layout.tsx` as `PlayerHost`, outside the navigator `Stack`, driven through `contexts/PlayerSessionContext.tsx` `usePlayerSessionHost`.
+- Playback state and open: `hooks/useVideoPlayback.ts` `useVideoPlayback`, with its pure helpers in `hooks/videoPlayback/`. Its reducer is `hooks/videoPlayback/machine.ts` `videoPlayerReducer`.
+- Lane pick (direct, `localRemux` engine, server `transcode`): `hooks/videoPlayback/laneDecision.ts` `planLaneGates`, `selectLane`. A live channel picks the engine or nothing, never the server.
+- Engine gate: `services/localRemux.ts` `canRemuxLocally` (every decline goes to the probe as a `decline` line), `predictPlaybackLane` (the item page and download planner's prediction, same gates), `startLocalRemux` (opens the session).
+- Below-realtime memory: `services/engineVerdicts.ts` `rememberedVerdict`, `recordVerdict`. Server transcode permission: `services/transcodePolicy.ts` `serverTranscodeAllowed`.
+- The code is in the package: `services/playbackHold.ts`, `services/livePreview.ts`, `services/liveRing.ts` and `utils/guideMatch.ts` only re-export or wrap package symbols. Fix the package file.
+
+## Platform facts
+
+- Subtitles never route playback to the server. The lane is picked by codec, measurement, verdict or the Always level; name that, never a fixture nickname.
+- `isReadyForDisplay` never fires for audio-only; gate reveal on it only for video.
+- Dolby Vision proof is only `hdrMode = Dolby` in Console.app (needs Match Dynamic Range on). The in-app DV badge proves nothing. Profile 7 converts in our FFmpeg, no libdovi.
+- Atmos: the AirPods Control Center badge is conclusive when positive, not when negative.
+- The flash before playback on Apple TV is Match Content; ask its setting before hunting open-time artifacts.
+
+## Player rules
+
+- The server's session reports drop positions on short items, so the app writes user data itself. Every write goes through the one chain in `hooks/usePlaybackReporter.ts`, and a session closes once. The start position is seeded, because a `Stopped` at 0 erases the resume point.
+- Pass the position a card displays to the player (`startTicks`), and never read the player's clock during a seek.
+- Code that replaces or deletes a downloaded file checks `isPlaybackHeld()` first: the audio queue resolves its file URLs once, at start.
+- Chapter pictures are given to AVKit once, when playback starts, and load one at a time. Earlier delays the open, and waiting for the info panel draws nothing.
+- AVKit pauses the player when it is dismissed. Read the play state before (`playerViewControllerShouldDismiss` on tvOS, `viewWillDisappear` on iPhone) and resume after.
+- A seek from JS leaves the player paused while native controls are on. `onSeek` calls `resume()` unless the viewer paused.
+- `onTextTracks` can describe the previous item. A direct-play file with no subtitles ignores any track it reports.
+- In the engine's master, never write `FORCED=YES`: the track leaves the menu and is not drawn. One subtitle per language is `AUTOSELECT=YES`, an untagged one only as the default, and `DEFAULT=YES` needs `AUTOSELECT=YES`. Match a subtitle by position, never by label.
+- The init segment's color tags must match the variant's `VIDEO-RANGE`, or AVPlayer fails with -12927. `InitSegmentSdr` retags them.
+- While loading, the player waits at 1x1 on tvOS and at full size everywhere else, because AVKit uses that size as the output size.
+- AVKit's custom player buttons and panels exist only on tvOS. On iOS those actions go in the info panel.
+
 ## Package layout
 
 ### @keiver/tomo-engine
@@ -591,8 +622,8 @@ Live TV services over `@keiver/tomo-engine`. Imports nothing from the app (`@/`)
 ## Rules of engagement
 
 1. `ios/` and `tvos/` are generated and gitignored. Engine edits go in
-   `packages/tomo-engine/ios/`, Tomo-only native edits in `native/ios/`, and every one needs `npm run prebuild:tv`, which is Keiver's
-   command to run, never Claude's.
+   `packages/tomo-engine/ios/`, Tomo-only native edits in `native/ios/`, and every one needs `npm run prebuild:tv`, which is the
+   maintainer's command to run, never an agent's.
 2. Verify codec availability with `npm run probe:codecs`, never from memory and
    never from `nm`.
 3. Every coverage change gets a fixture whose manifest entry flips from

@@ -16,15 +16,14 @@ Seamless multi-audio track switching during transcoding using custom Swift modul
 > track into its own rendition directly (`Remuxer.masterPlaylist`), which is
 > why switching there needs no manifest rewriting and no restart. Both lanes
 > report `isSeamlessMode` to `useVideoPlayback`. See
-> [`CLAUDE-playback-engine.md`](./CLAUDE-playback-engine.md) for the engine's.
+> [`playback-engine.md`](./playback-engine.md) for the engine's.
 
 ## Related Documentation
 
-- [`CLAUDE-playback-engine.md`](./CLAUDE-playback-engine.md) - the on-device engine's own audio path
-- [`CLAUDE-api-reference.md`](./CLAUDE-api-reference.md) - Transcoding API functions
-- [`CLAUDE-external-dependencies.md`](./CLAUDE-external-dependencies.md) - Swift module architecture
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - Multi-audio implementation patterns
-- [`CLAUDE-lessons-learned.md`](./CLAUDE-lessons-learned.md) - Audio track debugging cases
+- [`playback-engine.md`](./playback-engine.md) - the on-device engine's own audio path
+- [`api-reference.md`](./api-reference.md) - Transcoding API functions
+- [`external-dependencies.md`](./external-dependencies.md) - Swift module architecture
+- [`patterns.md`](./patterns.md) - Multi-audio implementation patterns
 
 ---
 
@@ -62,7 +61,7 @@ TomoTV uses a custom Swift module (`MultiAudioResourceLoader`) that intercepts H
   image tracks drawn by the app, text sidecars as renditions the engine serves from Jellyfin's `Stream.vtt`
 - Decoders open at start only for the tracks flagged default or forced and the one the stored
   choice lands on; any other in-file track gets its decoder when picked, on one restart at the
-  playhead (`memories/CLAUDE-playback-engine.md`, "not converted whole at start")
+  playhead (`memories/playback-engine.md`, "not converted whole at start")
 - The server lane shows no text subtitle; only a PGS/DVD/DVB track may burn in, which Jellyfin
   overlays from the input it is already transcoding
 
@@ -163,3 +162,7 @@ http://jellyfin:8096/Videos/abc123/video.m3u8?api_key=...
 - **Accessibility** for users who need different audio tracks
 - **Familiar UX** - Audio switching behaves like users expect from premium streaming apps
 - **Technical innovation** - Custom Swift implementation with AVPlayer integration for seamless switching
+
+## Track names
+
+- In the server lane's master, leave `LANGUAGE` out for an untagged track, or the menu shows "Unknown language" in place of its name.

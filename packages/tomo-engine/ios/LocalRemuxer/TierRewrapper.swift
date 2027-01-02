@@ -2,7 +2,7 @@
 //  TierRewrapper.swift
 //  TomoTV
 //
-//  Slipstream (memories/CLAUDE-slipstream.md): stateless per-segment rewrap of
+//  Slipstream (memories/slipstream.md): stateless per-segment rewrap of
 //  a server tier's MPEG-TS segment into an fMP4 media segment on the session
 //  timeline. The server cuts on the source-keyframe grid the session adopted,
 //  so segment n here IS segment n of the primary variant's timeline; this only

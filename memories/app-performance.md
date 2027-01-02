@@ -14,8 +14,8 @@ Memory analysis, optimization strategies, and threading safety patterns with ind
 
 ## Related Documentation
 
-- [`CLAUDE-components.md`](./CLAUDE-components.md) - Component optimizations
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - Performance patterns
+- [`components.md`](./components.md) - Component optimizations
+- [`patterns.md`](./patterns.md) - Performance patterns
 
 ---
 

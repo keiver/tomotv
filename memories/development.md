@@ -9,9 +9,9 @@ Run the app and connect to a Jellyfin server from the in-app Settings screen, th
 
 ## Related Documentation
 
-- [`CLAUDE-configuration.md`](./CLAUDE-configuration.md) - Development configuration
-- [`CLAUDE-patterns.md`](./CLAUDE-patterns.md) - Development workflow
-- [`CLAUDE-apple-store-metadata.md`](./CLAUDE-apple-store-metadata.md) - Submission metadata and review notes
+- [`configuration.md`](./configuration.md) - Development configuration
+- [`patterns.md`](./patterns.md) - Development workflow
+- [`apple-store-metadata.md`](./apple-store-metadata.md) - Submission metadata and review notes
 
 ---
 
@@ -110,3 +110,9 @@ Before submitting to App Store, verify:
 
 The app is designed to be **safe for App Store distribution** with a single runtime
 connect flow shared by developers and end users.
+
+## Build machine
+
+- Export fails with "Copy failed": read `IDEDistributionPipeline.log`. The cause was Homebrew's `rsync` on PATH, which `scripts/archive-both.sh` avoids.
+- On a clean Mac, point `xcode-select` at Xcode.app. `scripts/check-cocoapods.sh` installs CocoaPods.
+- Never add a `dark` block to the splash config: it switches the whole app to the automatic light and dark style.

@@ -210,7 +210,7 @@ function buildProvenance() {
     else if (/Cosmos Laundromat/i.test(tags))
       items[it.id] = { origin: "blender-open-movie", evidence: "embedded title tag: Cosmos Laundromat: First Cycle", redistributable: "license version unverified" };
     else if (sintel.has(it.id))
-      items[it.id] = { origin: "blender-open-movie", evidence: "Sintel, per memories/CLAUDE-testing.md; container retagged by the 2026-08-07 merge", redistributable: "license version unverified" };
+      items[it.id] = { origin: "blender-open-movie", evidence: "Sintel, per memories/testing.md; container retagged by the 2026-08-07 merge", redistributable: "license version unverified" };
     else if (/Matroska Validation File/i.test(tags))
       items[it.id] = { origin: "matroska-test-suite", evidence: "embedded title tag names the Matroska validation set", redistributable: "license unverified" };
     else items[it.id] = { origin: "unverified", evidence: null, redistributable: false };
@@ -360,7 +360,7 @@ function main() {
   L.push("npm run report:playback -- --run tvOS=run.json");
   L.push("```");
   L.push("");
-  L.push("Setup, the fixture roots, and what a misconfigured Jellyfin does to a run are in [`test/playback/CLAUDE.md`](../test/playback/CLAUDE.md).");
+  L.push("Setup, the fixture roots, and what a misconfigured Jellyfin does to a run are in [`test/playback/AGENTS.md`](../test/playback/AGENTS.md).");
   L.push("");
 
   fs.mkdirSync(path.dirname(OUT), { recursive: true });
